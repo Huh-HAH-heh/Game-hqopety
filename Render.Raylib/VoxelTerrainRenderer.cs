@@ -723,7 +723,11 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                 out long freeIndices,
                 out long largestFreeIndexRange,
                 out int indexFreeRanges);
-            long gpuLiveBytes = EstimateGpuPayloadBytes(gpuLiveVertices, gpuLiveIndices);
+            GetGpuGeometryUsage(
+                out long gpuActualVertices,
+                out long gpuActualIndices);
+            long gpuLiveBytes = EstimateGpuPayloadBytes(gpuActualVertices, gpuActualIndices);
+            long gpuReservedBytes = EstimateGpuPayloadBytes(gpuLiveVertices, gpuLiveIndices);
             long gpuPhysicalBytes = EstimateGpuPayloadBytes(gpuPhysicalVertices, gpuPhysicalIndices);
             long gpuFreeBytes = EstimateGpuPayloadBytes(freeVertices, freeIndices);
             string summary =
@@ -733,7 +737,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                 $"gpuVFree={freeVertices / 1_000_000d:0.0}M largest={largestFreeVertexRange / 1_000_000d:0.000}M ranges={vertexFreeRanges} " +
                 $"gpuIReserved={gpuLiveIndices / 1_000_000d:0.0}/{gpuPhysicalIndices / 1_000_000d:0.0}M " +
                 $"gpuIFree={freeIndices / 1_000_000d:0.0}M largest={largestFreeIndexRange / 1_000_000d:0.000}M ranges={indexFreeRanges} " +
-                $"gpuMiB=live:{ToMiB(gpuLiveBytes):0.0}/free:{ToMiB(gpuFreeBytes):0.0}/physical:{ToMiB(gpuPhysicalBytes):0.0} " +
+                $"gpuMiB=live:{ToMiB(gpuLiveBytes):0.0}/reserved:{ToMiB(gpuReservedBytes):0.0}/free:{ToMiB(gpuFreeBytes):0.0}/physical:{ToMiB(gpuPhysicalBytes):0.0} " +
                 $"uploadMiB={ToMiB(_gpuUploadPayloadBytesLastFrame):0.00}/total:{ToMiB(_totalGpuUploadPayloadBytes):0.0} " +
                 $"pageBuffers={GpuPageBuffersCreatedLastFrame}/total:{_totalGpuPageBufferCreations} " +
                 $"builds={_totalBuildCompleted}/{_totalBuildRequests} uploads={_totalGpuUploads} unloads={_totalGpuUnloads} uploadFail={_totalGpuUploadFailures}";
