@@ -16,6 +16,7 @@ internal static class Program
 
         Run("Chunk input captures a flat 67^3 density window", TestDensityCapture, ref failures);
         Run("Base surface snapshot copies exact height and material anchors", TestBaseSurfaceCopy, ref failures);
+        Run("GPU base-field formula matches the authoritative 10 cm density samples", TestBaseDensityParity, ref failures);
         Run("Adjacent chunks sample the same shared halo plane", TestSharedHalo, ref failures);
         Run("Flat procedural density produces a continuous horizontal surface", TestFlatSurface, ref failures);
         Run("Naive face mesher emits only exposed cubes for a flat surface", TestNaiveFlatSurface, ref failures);
@@ -97,6 +98,187 @@ internal static class Program
             copied,
             $"tiles={count} first=({heights[0]},{materials[0]}) " +
             $"last=({heights[^1]},{materials[^1]}) baseVersion={baseVersion}->{world.Voxels.BaseVersion}");
+    }
+
+
+    private static (bool Passed, string Detail) TestBaseDensityParity()
+    {
+        WorldMap world = new(regionsX: 1, regionsY: 1, layerCount: 128);
+
+        int[] anchorX = [0, 37, 91, 145, 191];
+        int[] anchorZ = [0, 43, 88, 139, 191];
+        foreach (int z in anchorZ)
+        foreach (int x in anchorX)
+        {
+            ushort height = (ushort)(55 + ((x * 7 + z * 11) % 55));
+            world.SetSolidHeight(x, z, height, materialId: 1);
+        }
+
+        int tileCount = world.TileWidth * world.TileHeight;
+        ushort[] heights = new ushort[tileCount];
+        ushort[] materials = new ushort[tileCount];
+        world.CopyBaseSurfaceData(heights, materials);
+
+        int[] sampleX = [0, 1, 49, 370, 915, 1450, 1910, 1919];
+        int[] sampleZ = [0, 7, 430, 880, 1390, 1900, 1919];
+        int compared = 0;
+        int mismatches = 0;
+        float maximumError = 0f;
+
+        foreach (int z in sampleZ)
+        foreach (int x in sampleX)
+        for (int y = 0; y < world.Voxels.Height; y++)
+        {
+            float shaderDensity = SampleShaderBaseDensity(
+                heights,
+                world.TileWidth,
+                world.TileHeight,
+                (x + 0.5f) * SparseVoxelField.VoxelSizeMeters,
+                (y + 0.5f) * SparseVoxelField.VoxelSizeMeters,
+                (z + 0.5f) * SparseVoxelField.VoxelSizeMeters);
+
+            float sourceDensity = world.Voxels.GetDensity(x, y, z);
+            float error = MathF.Abs(shaderDensity - sourceDensity);
+            maximumError = MathF.Max(maximumError, error);
+            compared++;
+
+            if (error > 0.0001f)
+                mismatches++;
+        }
+
+        return (
+            mismatches == 0,
+            $"samples={compared} mismatches={mismatches} maxError={maximumError:0.000000}");
+    }
+
+    private static float SampleShaderBaseDensity(
+        ushort[] heights,
+        int width,
+        int depth,
+        float worldX,
+        float worldY,
+        float worldZ)
+    {
+        float gridX = worldX - 0.5f;
+        float gridZ = worldZ - 0.5f;
+        int rawX = (int)MathF.Floor(gridX);
+        int rawZ = (int)MathF.Floor(gridZ);
+        float tx = gridX - rawX;
+        float tz = gridZ - rawZ;
+
+        int x0 = Math.Clamp(rawX, 0, width - 1);
+        int x1 = Math.Clamp(rawX + 1, 0, width - 1);
+        int z0 = Math.Clamp(rawZ, 0, depth - 1);
+        int z1 = Math.Clamp(rawZ + 1, 0, depth - 1);
+
+        float h00 = heights[x0 + z0 * width];
+        float h10 = heights[x1 + z0 * width];
+        float h01 = heights[x0 + z1 * width];
+        float h11 = heights[x1 + z1 * width];
+
+        float h0 = h00 + (h10 - h00) * tx;
+        float h1 = h01 + (h11 - h01) * tx;
+        float surfaceHeight = h0 + (h1 - h0) * tz;
+
+        float derivativeX =
+            ((h10 - h00) * (1f - tz) + (h11 - h01) * tz);
+        float derivativeZ =
+            ((h01 - h00) * (1f - tx) + (h11 - h10) * tx);
+        float slopeX = derivativeX * 0.1f;
+        float slopeZ = derivativeZ * 0.1f;
+        float gradientLength = MathF.Sqrt(
+            1f + slopeX * slopeX + slopeZ * slopeZ);
+
+        float voxelX = worldX * 10f - 0.5f;
+        float voxelY = worldY * 10f - 0.5f;
+        float voxelZ = worldZ * 10f - 0.5f;
+        float baseDistance = (surfaceHeight - (voxelY + 0.5f)) /
+            gradientLength;
+
+        if (baseDistance >= -24f && baseDistance <= 24f)
+        {
+            float displacement = SampleShaderNoise(
+                voxelX * 0.014f,
+                voxelY * 0.020f,
+                voxelZ * 0.014f);
+            return baseDistance + displacement * 4f;
+        }
+
+        if (baseDistance > 24f &&
+            baseDistance < SparseVoxelField.ProceduralCaveDepthVoxels)
+        {
+            float tunnelA = SampleShaderNoise(
+                voxelX * 0.022f,
+                voxelY * 0.037f,
+                voxelZ * 0.022f);
+            float tunnelB = SampleShaderNoise(
+                voxelX * 0.022f + 19.1f,
+                voxelY * 0.037f - 31.7f,
+                voxelZ * 0.022f + 7.3f);
+            float tunnelField = MathF.Abs(tunnelA) +
+                MathF.Abs(tunnelB) * 0.72f;
+            return MathF.Min(
+                baseDistance,
+                (tunnelField - 0.24f) * 24f);
+        }
+
+        return baseDistance;
+    }
+
+    private static float SampleShaderNoise(float x, float y, float z)
+    {
+        int x0 = (int)MathF.Floor(x);
+        int y0 = (int)MathF.Floor(y);
+        int z0 = (int)MathF.Floor(z);
+
+        float tx = SmoothShaderNoise(x - x0);
+        float ty = SmoothShaderNoise(y - y0);
+        float tz = SmoothShaderNoise(z - z0);
+
+        float x00 = LerpShaderNoise(
+            HashShaderNoise(x0, y0, z0),
+            HashShaderNoise(x0 + 1, y0, z0),
+            tx);
+        float x10 = LerpShaderNoise(
+            HashShaderNoise(x0, y0 + 1, z0),
+            HashShaderNoise(x0 + 1, y0 + 1, z0),
+            tx);
+        float x01 = LerpShaderNoise(
+            HashShaderNoise(x0, y0, z0 + 1),
+            HashShaderNoise(x0 + 1, y0, z0 + 1),
+            tx);
+        float x11 = LerpShaderNoise(
+            HashShaderNoise(x0, y0 + 1, z0 + 1),
+            HashShaderNoise(x0 + 1, y0 + 1, z0 + 1),
+            tx);
+
+        return LerpShaderNoise(
+            LerpShaderNoise(x00, x10, ty),
+            LerpShaderNoise(x01, x11, ty),
+            tz);
+    }
+
+    private static float SmoothShaderNoise(float value) =>
+        value * value * (3f - 2f * value);
+
+    private static float LerpShaderNoise(float a, float b, float t) =>
+        a + (b - a) * t;
+
+    private static float HashShaderNoise(int x, int y, int z)
+    {
+        unchecked
+        {
+            uint hash = (uint)x * 0x8DA6B343u ^
+                        (uint)y * 0xD8163841u ^
+                        (uint)z * 0xCB1AB31Fu;
+            hash ^= hash >> 16;
+            hash *= 0x7FEB352Du;
+            hash ^= hash >> 15;
+            hash *= 0x846CA68Bu;
+            hash ^= hash >> 16;
+            return (hash & 0x00FFFFFFu) *
+                (2f / 16777215f) - 1f;
+        }
     }
 
     private static (bool Passed, string Detail) TestSharedHalo()
