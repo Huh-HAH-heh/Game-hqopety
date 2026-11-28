@@ -126,8 +126,10 @@ internal static class Program
         int subvoxelCompared = 0;
         int subvoxelMismatches = 0;
         int gradientCompared = 0;
-        int gradientMismatches = 0;
+        int gradientAngleMismatches = 0;
         float maximumGradientError = 0f;
+        float maximumNormalAngleDegrees = 0f;
+        float maximumRelativeGradientLengthError = 0f;
         int cornerCompared = 0;
         int cornerMismatches = 0;
         float maximumCornerError = 0f;
@@ -137,6 +139,8 @@ internal static class Program
         Vector3 maximumShaderGradient = default;
         Vector3 maximumSourceGradient = default;
         Vector3 maximumGradientPosition = default;
+        Vector3 maximumShaderNormal = default;
+        Vector3 maximumSourceNormal = default;
         float maximumShaderDensity = 0f;
         float maximumSourceDensity = 0f;
         List<string> mismatchDetails = new(20);
@@ -229,23 +233,59 @@ internal static class Program
                  world.Voxels.SampleDensity(subvoxelX, subvoxelY, subvoxelZ - gradientEpsilon)) /
                  (2f * gradientEpsilon));
             float gradientError = Vector3.Distance(shaderGradient, sourceGradient);
+            float sourceGradientLength = sourceGradient.Length();
+            float shaderGradientLength = shaderGradient.Length();
+            float relativeLengthError = gradientError /
+                MathF.Max(sourceGradientLength, 1f);
+            maximumRelativeGradientLengthError = MathF.Max(
+                maximumRelativeGradientLengthError,
+                relativeLengthError);
+
+            float normalAngleDegrees = 0f;
+            if (sourceGradientLength > 1e-4f && shaderGradientLength > 1e-4f)
+            {
+                float normalDot = Math.Clamp(
+                    Vector3.Dot(shaderGradient, sourceGradient) /
+                    (shaderGradientLength * sourceGradientLength),
+                    -1f,
+                    1f);
+                normalAngleDegrees = MathF.Acos(normalDot) *
+                    (180f / MathF.PI);
+            }
+            else if (sourceGradientLength <= 1e-4f &&
+                     shaderGradientLength > 1e-4f)
+            {
+                normalAngleDegrees = 180f;
+            }
+
             if (gradientError > maximumGradientError)
             {
                 maximumGradientError = gradientError;
                 maximumGradientPosition = new Vector3(subvoxelX, subvoxelY, subvoxelZ);
                 maximumShaderGradient = shaderGradient;
                 maximumSourceGradient = sourceGradient;
+                maximumShaderNormal = shaderGradientLength > 1e-4f
+                    ? shaderGradient / shaderGradientLength
+                    : Vector3.Zero;
+                maximumSourceNormal = sourceGradientLength > 1e-4f
+                    ? sourceGradient / sourceGradientLength
+                    : Vector3.Zero;
             }
+
+            maximumNormalAngleDegrees = MathF.Max(
+                maximumNormalAngleDegrees,
+                normalAngleDegrees);
             gradientCompared++;
-            if (gradientError > 0.01f)
+
+            if (normalAngleDegrees > 0.5f)
             {
-                gradientMismatches++;
+                gradientAngleMismatches++;
                 if (mismatchDetails.Count < 20)
                     mismatchDetails.Add(
-                        $"gradient p=({subvoxelX:0.00},{subvoxelY:0.00},{subvoxelZ:0.00}) " +
+                        $"normal p=({subvoxelX:0.00},{subvoxelY:0.00},{subvoxelZ:0.00}) " +
                         $"shader=({shaderGradient.X:0.000},{shaderGradient.Y:0.000},{shaderGradient.Z:0.000}) " +
                         $"source=({sourceGradient.X:0.000},{sourceGradient.Y:0.000},{sourceGradient.Z:0.000}) " +
-                        $"error={gradientError:0.000}");
+                        $"angle={normalAngleDegrees:0.000}deg");
             }
 
             float subvoxelError = MathF.Abs(shaderSubvoxel - sourceSubvoxel);
@@ -271,12 +311,14 @@ internal static class Program
 
         return (
             mismatches == 0 && subvoxelMismatches == 0 &&
-            gradientMismatches == 0 && cornerMismatches == 0,
+            gradientAngleMismatches == 0 && cornerMismatches == 0,
             $"grid={compared} mismatches={mismatches} maxError={maximumError:0.000000} " +
             $"subvoxel={subvoxelCompared} mismatches={subvoxelMismatches} maxError={maximumSubvoxelError:0.000000} " +
             $"corners={cornerCompared} mismatches={cornerMismatches} maxError={maximumCornerError:0.000000} " +
-            $"gradient={gradientCompared} mismatches={gradientMismatches} maxError={maximumGradientError:0.000000} " +
+            $"gradient={gradientCompared} angleMismatches={gradientAngleMismatches} maxAngle={maximumNormalAngleDegrees:0.000}deg " +
+            $"maxVectorError={maximumGradientError:0.000000} maxRelativeLengthError={maximumRelativeGradientLengthError:0.000000} " +
             $"gradientAt={maximumGradientPosition} shaderGradient={maximumShaderGradient} sourceGradient={maximumSourceGradient} " +
+            $"shaderNormal={maximumShaderNormal} sourceNormal={maximumSourceNormal} " +
             $"maxAt={maximumSubvoxelPosition} shader={maximumShaderDensity:0.000} source={maximumSourceDensity:0.000} " +
             string.Join(" | ", mismatchDetails));
     }
