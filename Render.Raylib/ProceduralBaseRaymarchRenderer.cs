@@ -114,15 +114,19 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
         float BaseVoxelDensity(
             ivec3 voxel,
             float surfaceHeight,
-            vec2 slope)
+            vec2 slope,
+            out float baseDistance)
         {
             ivec3 sampleSize = ivec3(round(uWorldSize * 10.0));
             if (any(lessThan(voxel, ivec3(0))) ||
                 any(greaterThanEqual(voxel, sampleSize)))
+            {
+                baseDistance = -1.0;
                 return -1.0;
+            }
 
             float gradientLength = sqrt(1.0 + dot(slope, slope));
-            float baseDistance =
+            baseDistance =
                 (surfaceHeight - (float(voxel.y) + 0.5)) / gradientLength;
 
             if (baseDistance >= -24.0 && baseDistance <= 24.0)
@@ -151,10 +155,15 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             return baseDistance;
         }
 
-        float SampleBaseTrilinearDensity(vec3 voxel)
+        float SampleBaseTrilinearDensity(
+            vec3 voxel,
+            out float baseDistance,
+            out vec3 densityGradient)
         {
             ivec3 cell = ivec3(floor(voxel));
             vec3 blend = fract(voxel);
+            baseDistance = -1.0;
+            densityGradient = vec3(0.0);
 
             // The eight density corners use only four unique XZ columns.
             // Reconstruct their height/slope once and reuse them for both Y
@@ -181,28 +190,61 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
                 (vec2(cell.x + 1, cell.z + 1) + vec2(0.5)) * 0.1,
                 h11, slope11);
 
-            float d000 = BaseVoxelDensity(cell, h00, slope00);
-            float d100 = BaseVoxelDensity(cell + ivec3(1, 0, 0), h10, slope10);
-            float d010 = BaseVoxelDensity(cell + ivec3(0, 1, 0), h00, slope00);
-            float d110 = BaseVoxelDensity(cell + ivec3(1, 1, 0), h10, slope10);
-            float d001 = BaseVoxelDensity(cell + ivec3(0, 0, 1), h01, slope01);
-            float d101 = BaseVoxelDensity(cell + ivec3(1, 0, 1), h11, slope11);
-            float d011 = BaseVoxelDensity(cell + ivec3(0, 1, 1), h01, slope01);
-            float d111 = BaseVoxelDensity(cell + ivec3(1, 1, 1), h11, slope11);
+            float b000;
+            float b100;
+            float b010;
+            float b110;
+            float b001;
+            float b101;
+            float b011;
+            float b111;
+            float d000 = BaseVoxelDensity(cell, h00, slope00, b000);
+            float d100 = BaseVoxelDensity(cell + ivec3(1, 0, 0), h10, slope10, b100);
+            float d010 = BaseVoxelDensity(cell + ivec3(0, 1, 0), h00, slope00, b010);
+            float d110 = BaseVoxelDensity(cell + ivec3(1, 1, 0), h10, slope10, b110);
+            float d001 = BaseVoxelDensity(cell + ivec3(0, 0, 1), h01, slope01, b001);
+            float d101 = BaseVoxelDensity(cell + ivec3(1, 0, 1), h11, slope11, b101);
+            float d011 = BaseVoxelDensity(cell + ivec3(0, 1, 1), h01, slope01, b011);
+            float d111 = BaseVoxelDensity(cell + ivec3(1, 1, 1), h11, slope11, b111);
 
             float x00 = mix(d000, d100, blend.x);
             float x10 = mix(d010, d110, blend.x);
             float x01 = mix(d001, d101, blend.x);
             float x11 = mix(d011, d111, blend.x);
+
+            float b00 = mix(b000, b100, blend.x);
+            float b10 = mix(b010, b110, blend.x);
+            float b01 = mix(b001, b101, blend.x);
+            float b11 = mix(b011, b111, blend.x);
+            baseDistance = mix(
+                mix(b00, b10, blend.y),
+                mix(b01, b11, blend.y),
+                blend.z);
+
+            float dx0 = mix(d100 - d000, d110 - d010, blend.y);
+            float dx1 = mix(d101 - d001, d111 - d011, blend.y);
+            float dy0 = mix(d010 - d000, d110 - d100, blend.x);
+            float dy1 = mix(d011 - d001, d111 - d101, blend.x);
+            float dz0 = mix(x00, x10, blend.y);
+            float dz1 = mix(x01, x11, blend.y);
+            densityGradient = vec3(
+                mix(dx0, dx1, blend.z),
+                mix(dy0, dy1, blend.z),
+                dz1 - dz0);
+
             return mix(
                 mix(x00, x10, blend.y),
                 mix(x01, x11, blend.y),
                 blend.z);
         }
 
-        float TerrainDensity(vec3 worldPosition, out float baseDistance)
+        float TerrainDensity(
+            vec3 worldPosition,
+            out float baseDistance,
+            out vec3 densityGradient)
         {
             baseDistance = -1.0;
+            densityGradient = vec3(0.0);
 
             if (uCutEnabled != 0 && worldPosition.y > uCutHeight)
                 return -1.0;
@@ -213,25 +255,10 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
                 any(greaterThanEqual(voxel, sampleSize)))
                 return -1.0;
 
-            vec3 clampedVoxel = clamp(
-                voxel,
-                vec3(0.0),
-                sampleSize - vec3(1.0));
-            vec2 surfaceWorldXZ =
-                (clampedVoxel.xz + vec2(0.5)) * 0.1;
-            float surfaceHeight;
-            vec2 slope;
-            SampleBaseSurface(surfaceWorldXZ, surfaceHeight, slope);
-
-            float gradientLength = sqrt(1.0 + dot(slope, slope));
-            baseDistance =
-                (surfaceHeight - (clampedVoxel.y + 0.5)) / gradientLength;
-
-            // This is the same eight-node trilinear interpolation used by
-            // SparseVoxelField.SampleDensity. Never evaluate the continuous
-            // formula at the interpolated point: its branch transitions are
-            // not equivalent to interpolating the eight source samples.
-            return SampleBaseTrilinearDensity(voxel);
+            // The interpolated base distance is returned from the same
+            // eight corners; no extra height-texture lookup is needed here.
+            return SampleBaseTrilinearDensity(
+                voxel, baseDistance, densityGradient);
         }
 
         bool IntersectWorld(
@@ -264,20 +291,10 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
 
         vec3 TerrainNormal(vec3 p)
         {
-            const float e = 0.035;
-            const vec3 k1 = vec3(1.0, -1.0, -1.0);
-            const vec3 k2 = vec3(-1.0, -1.0, 1.0);
-            const vec3 k3 = vec3(-1.0, 1.0, -1.0);
-            const vec3 k4 = vec3(1.0, 1.0, 1.0);
-            float d1;
-            float d2;
-            float d3;
-            float d4;
-            float a = TerrainDensity(p + k1 * e, d1);
-            float b = TerrainDensity(p + k2 * e, d2);
-            float c = TerrainDensity(p + k3 * e, d3);
-            float d = TerrainDensity(p + k4 * e, d4);
-            vec3 gradient = k1 * a + k2 * b + k3 * c + k4 * d;
+            float baseDistance;
+            vec3 gradient;
+            TerrainDensity(p, baseDistance, gradient);
+
             float lengthSquared = dot(gradient, gradient);
             return lengthSquared > 0.0000001
                 ? -gradient * inversesqrt(lengthSquared)
@@ -314,9 +331,11 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             float t = max(nearDistance, 0.0);
             float previousT = t;
             float previousBaseDistance;
+            vec3 previousGradient;
             float previousDensity = TerrainDensity(
                 uCameraPosition + rayDirection * t,
-                previousBaseDistance);
+                previousBaseDistance,
+                previousGradient);
 
             bool found = abs(previousDensity) < 0.015;
             float hitT = t;
@@ -346,9 +365,11 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
                 t += stepLength;
 
                 float currentBaseDistance;
+                vec3 currentGradient;
                 float currentDensity = TerrainDensity(
                     uCameraPosition + rayDirection * t,
-                    currentBaseDistance);
+                    currentBaseDistance,
+                    currentGradient);
 
                 if ((currentDensity > 0.0) != (previousDensity > 0.0) ||
                     abs(currentDensity) < 0.015)
@@ -361,9 +382,11 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
                     {
                         float middle = (low + high) * 0.5;
                         float middleBaseDistance;
+                        vec3 middleGradient;
                         float middleDensity = TerrainDensity(
                             uCameraPosition + rayDirection * middle,
-                            middleBaseDistance);
+                            middleBaseDistance,
+                            middleGradient);
 
                         if ((middleDensity > 0.0) == previousInside)
                             low = middle;
