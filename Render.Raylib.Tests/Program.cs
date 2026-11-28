@@ -210,12 +210,6 @@ internal static class Program
         float voxelY = worldY * 10f - 0.5f;
         float voxelZ = worldZ * 10f - 0.5f;
 
-        if (voxelX < -1f || voxelY < -1f || voxelZ < -1f ||
-            voxelX >= sampleWidth ||
-            voxelY >= sampleHeight ||
-            voxelZ >= sampleDepth)
-            return -1f;
-
         return SampleShaderTrilinearDensity(
             heights,
             width,
