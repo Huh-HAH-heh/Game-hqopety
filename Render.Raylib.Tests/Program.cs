@@ -125,6 +125,9 @@ internal static class Program
         int mismatches = 0;
         int subvoxelCompared = 0;
         int subvoxelMismatches = 0;
+        int gradientCompared = 0;
+        int gradientMismatches = 0;
+        float maximumGradientError = 0f;
         float maximumError = 0f;
         float maximumSubvoxelError = 0f;
         Vector3 maximumSubvoxelPosition = default;
@@ -166,6 +169,33 @@ internal static class Program
                 (subvoxelZ + 0.5f) * SparseVoxelField.VoxelSizeMeters);
             float sourceSubvoxel = world.Voxels.SampleDensity(
                 subvoxelX, subvoxelY, subvoxelZ);
+            Vector3 shaderGradient = SampleShaderTrilinearGradient(
+                heights,
+                world.TileWidth,
+                world.TileHeight,
+                world.Voxels.Width,
+                world.Voxels.Height,
+                world.Voxels.Depth,
+                subvoxelX,
+                subvoxelY,
+                subvoxelZ);
+            const float gradientEpsilon = 0.001f;
+            Vector3 sourceGradient = new(
+                (world.Voxels.SampleDensity(subvoxelX + gradientEpsilon, subvoxelY, subvoxelZ) -
+                 world.Voxels.SampleDensity(subvoxelX - gradientEpsilon, subvoxelY, subvoxelZ)) /
+                 (2f * gradientEpsilon),
+                (world.Voxels.SampleDensity(subvoxelX, subvoxelY + gradientEpsilon, subvoxelZ) -
+                 world.Voxels.SampleDensity(subvoxelX, subvoxelY - gradientEpsilon, subvoxelZ)) /
+                 (2f * gradientEpsilon),
+                (world.Voxels.SampleDensity(subvoxelX, subvoxelY, subvoxelZ + gradientEpsilon) -
+                 world.Voxels.SampleDensity(subvoxelX, subvoxelY, subvoxelZ - gradientEpsilon)) /
+                 (2f * gradientEpsilon));
+            float gradientError = Vector3.Distance(shaderGradient, sourceGradient);
+            maximumGradientError = MathF.Max(maximumGradientError, gradientError);
+            gradientCompared++;
+            if (gradientError > 0.01f)
+                gradientMismatches++;
+
             float subvoxelError = MathF.Abs(shaderSubvoxel - sourceSubvoxel);
             maximumSubvoxelError = MathF.Max(maximumSubvoxelError, subvoxelError);
             if (subvoxelError > maximumSubvoxelError - 1e-7f)
@@ -188,9 +218,10 @@ internal static class Program
         }
 
         return (
-            mismatches == 0 && subvoxelMismatches == 0,
+            mismatches == 0 && subvoxelMismatches == 0 && gradientMismatches == 0,
             $"grid={compared} mismatches={mismatches} maxError={maximumError:0.000000} " +
             $"subvoxel={subvoxelCompared} mismatches={subvoxelMismatches} maxError={maximumSubvoxelError:0.000000} " +
+            $"gradient={gradientCompared} mismatches={gradientMismatches} maxError={maximumGradientError:0.000000} " +
             $"maxAt={maximumSubvoxelPosition} shader={maximumShaderDensity:0.000} source={maximumSourceDensity:0.000} " +
             string.Join(" | ", mismatchDetails));
     }
@@ -220,6 +251,50 @@ internal static class Program
             voxelX,
             voxelY,
             voxelZ);
+    }
+
+    private static Vector3 SampleShaderTrilinearGradient(
+        ushort[] heights,
+        int width,
+        int depth,
+        int sampleWidth,
+        int sampleHeight,
+        int sampleDepth,
+        float x,
+        float y,
+        float z)
+    {
+        int x0 = (int)MathF.Floor(x);
+        int y0 = (int)MathF.Floor(y);
+        int z0 = (int)MathF.Floor(z);
+        float tx = x - x0;
+        float ty = y - y0;
+        float tz = z - z0;
+
+        float d000 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0, y0, z0);
+        float d100 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0 + 1, y0, z0);
+        float d010 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0, y0 + 1, z0);
+        float d110 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0 + 1, y0 + 1, z0);
+        float d001 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0, y0, z0 + 1);
+        float d101 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0 + 1, y0, z0 + 1);
+        float d011 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0, y0 + 1, z0 + 1);
+        float d111 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0 + 1, y0 + 1, z0 + 1);
+
+        float x00 = LerpShaderNoise(d000, d100, tx);
+        float x10 = LerpShaderNoise(d010, d110, tx);
+        float x01 = LerpShaderNoise(d001, d101, tx);
+        float x11 = LerpShaderNoise(d011, d111, tx);
+        float dx0 = LerpShaderNoise(d100 - d000, d110 - d010, ty);
+        float dx1 = LerpShaderNoise(d101 - d001, d111 - d011, ty);
+        float dy0 = LerpShaderNoise(d010 - d000, d110 - d100, tx);
+        float dy1 = LerpShaderNoise(d011 - d001, d111 - d101, tx);
+        float dz0 = LerpShaderNoise(x00, x10, ty);
+        float dz1 = LerpShaderNoise(x01, x11, ty);
+
+        return new Vector3(
+            LerpShaderNoise(dx0, dx1, tz),
+            LerpShaderNoise(dy0, dy1, tz),
+            dz1 - dz0);
     }
 
     private static float SampleShaderTrilinearDensity(
