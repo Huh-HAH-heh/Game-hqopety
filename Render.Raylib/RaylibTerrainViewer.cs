@@ -368,7 +368,7 @@ public static class RaylibTerrainViewer
                             voxelBrushRadiusMeters = Math.Min(
                                 4f, voxelBrushRadiusMeters + 0.25f);
 
-                        if (IsKeyPressed(KeyboardKey.F7) && !renderer.IsMergingFragments)
+                        if (IsKeyPressed(KeyboardKey.F7) && !renderer!.IsMergingFragments)
                         {
                             if (worldMap.Voxels.Undo())
                                 renderer.UndoVoxelEdit();
@@ -376,7 +376,7 @@ public static class RaylibTerrainViewer
                                 Console.WriteLine("[Voxel] Nothing to undo.");
                         }
 
-                        if (IsKeyPressed(KeyboardKey.F8) && !controlDown && !renderer.IsMergingFragments)
+                        if (IsKeyPressed(KeyboardKey.F8) && !controlDown && !renderer!.IsMergingFragments)
                         {
                             if (worldMap.Voxels.Redo())
                                 renderer.RedoVoxelEdit();
@@ -385,7 +385,7 @@ public static class RaylibTerrainViewer
                         }
 
                         if (voxelEditMode != VoxelEditMode.Off &&
-                            !renderer.IsMergingFragments &&
+                            !renderer!.IsMergingFragments &&
                             IsMouseButtonPressed(MouseButton.Left) &&
                             !layerPanel.IsPointerOverPanel(GetMousePosition()))
                         {
@@ -435,11 +435,11 @@ public static class RaylibTerrainViewer
                             }
                         }
 
-                        if (renderer.IsMergingFragments)
+                        if (renderer!.IsMergingFragments)
                             voxelStrokeActive = false;
 
                         if (voxelStrokeActive &&
-                            !renderer.IsMergingFragments &&
+                            !renderer!.IsMergingFragments &&
                             IsMouseButtonReleased(MouseButton.Left))
                         {
                             Ray editRay = GetScreenToWorldRay(GetMousePosition(), camera.Camera);
@@ -644,7 +644,7 @@ public static class RaylibTerrainViewer
                     long hudStarted = Stopwatch.GetTimestamp();
                     DrawHud(
                         terrain,
-                        renderer,
+                        renderer!,
                         cutawayMode,
                         focusName,
                         menu.Settings,
