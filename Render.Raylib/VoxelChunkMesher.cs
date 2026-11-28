@@ -1122,7 +1122,6 @@ internal static class VoxelChunkMesher
             Array.Empty<int>(),
             Array.Empty<int>());
 
-        int faceCount = 0;
         float voxelSize = SparseVoxelField.VoxelSizeMeters;
         float halfSize = input.Step * voxelSize * 0.5f;
 
@@ -1170,37 +1169,31 @@ internal static class VoxelChunkMesher
                     if (negativeX)
                     {
                         AddNaiveFace(batch, minimum, maximum, 0, color);
-                        faceCount++;
                     }
 
                     if (positiveX)
                     {
                         AddNaiveFace(batch, minimum, maximum, 1, color);
-                        faceCount++;
                     }
 
                     if (negativeY)
                     {
                         AddNaiveFace(batch, minimum, maximum, 2, color);
-                        faceCount++;
                     }
 
                     if (positiveY)
                     {
                         AddNaiveFace(batch, minimum, maximum, 3, color);
-                        faceCount++;
                     }
 
                     if (negativeZ)
                     {
                         AddNaiveFace(batch, minimum, maximum, 4, color);
-                        faceCount++;
                     }
 
                     if (positiveZ)
                     {
                         AddNaiveFace(batch, minimum, maximum, 5, color);
-                        faceCount++;
                     }
                 }
             }
