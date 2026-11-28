@@ -4,6 +4,7 @@
 **Branch inspected:** feature/raylib-terrain-renderer  
 **Runtime configuration baseline:** 45f86734ef7373be9a6a0160d59dd7256e27ed2e  
 **CPU test harness extended through:** 6b5b51cfeaf472802376c5f08a460264dc9e6445  
+**GPU byte diagnostics added through:** 3ce9998952e3fac567017d5685d4f4695d302305  
 **Inspection date:** 2026-11-28
 
 This document records source-level facts. It does not claim that GPU behaviour or target-PC performance was measured during this inspection.
@@ -175,6 +176,28 @@ The worst-case test also prints density capture time, mesh time, approximate man
 
 The console harness deliberately does not create a Raylib window. GPU upload, draw time, physical GPU page capacity, driver overhead, staging copies and cache-eviction behaviour are not measured by these CPU tests. They remain explicit runtime acceptance work.
 
-## 9. Baseline rule
+
+## 9. GPU byte diagnostics added after the baseline
+
+File: Render.Raylib/VoxelTerrainRenderer.cs
+
+The renderer now reports payload estimates using the current vertex layout:
+
+- 28 bytes per vertex: position 12 + normal 12 + RGBA color 4.
+- 2 bytes per index: ushort.
+
+Frame diagnostics distinguish:
+- live: actual vertices/indices referenced by committed chunk regions;
+- reserved: capacities reserved by committed page regions;
+- physical: total allocated page buffer capacities;
+- free: reusable free ranges plus unused page tails;
+- uploadMiB: geometry payload bytes successfully submitted during this frame and lifetime total;
+- pageBuffers: number of new page buffers created this frame and lifetime total.
+
+The geometry upload counter no longer counts empty page-buffer creation as a mesh upload. Page buffer creations have a separate counter.
+
+These are payload/capacity estimates derived from the four Raylib Mesh arrays. They do not include OpenGL driver metadata, alignment overhead, hidden staging copies or other non-terrain GPU resources. A live viewer run is still required to verify physical GPU behaviour.
+
+## 10. Baseline rule
 
 Do not silently treat this diagnostic baseline as the target design. The roadmap must remove the full-field work queue, replace the active naive mesher, add explicit byte budgets and preserve the sparse field as the only terrain source of truth.

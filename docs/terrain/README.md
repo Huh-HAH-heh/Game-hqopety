@@ -8,6 +8,7 @@ This directory contains the authoritative design and execution context for the n
 2. [Target architecture](target-architecture.md) — the chosen data model and rendering pipeline.
 3. [Performance and buffer contract](performance-contract.md) — memory ceilings, packet limits, backpressure and overflow behaviour.
 4. [Execution roadmap](execution-roadmap.md) — ordered implementation phases, tests and acceptance gates.
+5. [Phase-1 CI baseline](performance-results/phase-1-ci-baseline.md) — verified CPU geometry/packet results and their limits.
 
 ## Core decision
 
@@ -27,6 +28,6 @@ Camera visibility may decide which exact geometry is needed now. It must never c
 
 ## Status
 
-The documents are a plan and a source-grounded audit, not a claim that the target renderer has already been implemented. Phase 1 now has deterministic CPU geometry/packet tests and per-stage capture/mesh byte/time reporting. GPU upload/draw measurements and target-PC performance are still pending. The active runtime path remains the temporary fixed-step exposed-face baseline until the roadmap phases are completed and accepted.
+The documents are a plan and a source-grounded audit, not a claim that the target renderer has already been implemented. Phase 1 now has deterministic CPU geometry/packet tests, per-stage capture/mesh byte/time reporting and renderer-side GPU byte diagnostics. A live GPU measurement and target-PC performance run are still pending. The active runtime path remains the temporary fixed-step exposed-face baseline until the roadmap phases are completed and accepted.
 
 When an older terrain document conflicts with these files, this directory's README, baseline, architecture and performance contract take precedence. Historical notes remain useful for understanding earlier experiments.

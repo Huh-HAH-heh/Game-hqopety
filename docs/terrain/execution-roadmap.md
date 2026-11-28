@@ -34,7 +34,7 @@ Gate:
 
 ## Phase 1 — Reproducible performance harness
 
-**Status: CPU geometry/packet harness implemented; final CI result for the latest commit and live-GPU acceptance are pending.**
+**Status: CPU geometry/packet harness passes CI; renderer-side GPU byte diagnostics compile, but live-GPU acceptance remains pending.**
 
 **Purpose:** establish a trustworthy CPU and geometry baseline before replacing the mesher.
 
@@ -51,7 +51,7 @@ Implemented in Render.Raylib.Tests/Program.cs and Render.Raylib/VoxelChunkMesher
 
 Remaining Phase-1 work:
 - Inspect the final CI log and preserve exact terrain-test output.
-- Add a live Raylib runtime measurement for upload bytes/time, draw time, physical page capacity and cache reuse. The console CPU test deliberately has no graphics context, so it cannot claim GPU acceptance.
+- Run the viewer and capture the new gpuMiB, uploadMiB and pageBuffers fields. Measure upload time, draw time, physical page capacity and cache reuse. The console CPU test deliberately has no graphics context, so it cannot claim GPU acceptance.
 - Add explicit allocation-failure injection for the GPU page replacement transaction before declaring the page allocator acceptance gate complete.
 - Keep the headless tests deterministic; do not make time thresholds a pass/fail condition on shared CI runners.
 
@@ -68,8 +68,9 @@ Geometry/packet tests:
 
 Phase-1 gate:
 - CI builds the solution;
-- all Render.Raylib.Tests cases pass;
-- exact CPU payload/capacity and timing output is retained;
+- all Render.Raylib.Tests cases pass in CI;
+- exact CPU payload/capacity and timing output is retained in performance-results/phase-1-ci-baseline.md;
+- renderer logs distinguish live, reserved and physical GPU payload bytes;
 - GPU upload/draw and failure-injection items remain clearly marked pending until tested on a live Raylib context.
 
 Do not change the production mesher, scheduler or page allocator in the same phase-1 harness change.

@@ -174,7 +174,23 @@ The checkerboard case deliberately produces many exposed faces to force packet s
 
 Live GPU upload/draw metrics and injected page-allocation failure tests remain pending.
 
-## 10. Acceptance thresholds
+
+### Renderer-side GPU byte diagnostics
+
+The Raylib renderer now emits the following values in frame and periodic summaries:
+
+- gpuMiB.live: used vertex/index payload belonging to committed chunk regions;
+- gpuMiB.reserved: capacities reserved by committed page regions;
+- gpuMiB.physical: all allocated GPU page capacities, including free space;
+- gpuMiB.free: free ranges plus unused page tails;
+- uploadMiB: mesh payload successfully written during the frame and lifetime total;
+- pageBuffers: newly allocated page buffers, counted separately from mesh uploads.
+
+The estimate assumes the current Mesh layout: 28 bytes per vertex (position, normal, RGBA) and 2 bytes per ushort index. It is a resource-accounting estimate, not a direct reading of VRAM from the driver. It excludes driver overhead, alignment, other game resources and staging allocations.
+
+The code-level instrumentation is present, but no live Raylib viewer/GPU log has yet been captured. Do not claim a 512 MiB physical-GPU acceptance result from CI's headless CPU test.
+
+## 11. Acceptance thresholds
 
 Initial release gate on the target PC:
 
