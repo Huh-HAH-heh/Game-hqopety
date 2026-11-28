@@ -457,6 +457,8 @@ internal sealed class VoxelTerrainRenderer : IDisposable
     private long _totalQueueSaturated;
     private long _totalRepeatedBuilds;
     private long _totalGpuUploads;
+    private long _totalGpuUploadPayloadBytes;
+    private long _gpuUploadPayloadBytesLastFrame;
     private long _totalGpuUnloads;
     private long _totalGpuUploadFailures;
     private long _gpuCapacityVersion;
@@ -498,6 +500,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
     public int LastBuildVertices { get; private set; }
     public int LastBuildTriangles { get; private set; }
     public int GpuUploadsLastFrame { get; private set; }
+    public long GpuUploadPayloadBytesLastFrame => _gpuUploadPayloadBytesLastFrame;
 
     public long TotalBuildRequests => _totalBuildRequests;
     public long TotalBuildStarted => _totalBuildStarted;
@@ -509,6 +512,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
     public long TotalQueueSaturated => _totalQueueSaturated;
     public long TotalRepeatedBuilds => _totalRepeatedBuilds;
     public long TotalGpuUploads => _totalGpuUploads;
+    public long TotalGpuUploadPayloadBytes => _totalGpuUploadPayloadBytes;
     public long TotalGpuUnloads => _totalGpuUnloads;
     public long TotalIdenticalSurfaceSkips => _totalIdenticalSurfaceSkips;
     public long TotalIdenticalCutSkips => _totalIdenticalCutSkips;
@@ -636,6 +640,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         WorkerBuildMillisecondsLastFrame = 0d;
         BuildsCompletedLastFrame = 0;
         GpuUploadsLastFrame = 0;
+        GpuUploadPayloadBytesLastFrame = 0;
         GpuUploadMillisecondsLastFrame = 0d;
 
         Step1ChunksLastFrame = 0;
@@ -714,6 +719,9 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                 out long freeIndices,
                 out long largestFreeIndexRange,
                 out int indexFreeRanges);
+            long gpuLiveBytes = EstimateGpuPayloadBytes(gpuLiveVertices, gpuLiveIndices);
+            long gpuPhysicalBytes = EstimateGpuPayloadBytes(gpuPhysicalVertices, gpuPhysicalIndices);
+            long gpuFreeBytes = EstimateGpuPayloadBytes(freeVertices, freeIndices);
             string summary =
                 $"mode=fixed step={FixedRenderStep} candidates={_candidateScratch.Count} " +
                 $"cached={_chunks.Count} pending={_buildQueue.Count} " +
@@ -721,6 +729,8 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                 $"gpuVFree={freeVertices / 1_000_000d:0.0}M largest={largestFreeVertexRange / 1_000_000d:0.000}M ranges={vertexFreeRanges} " +
                 $"gpuIReserved={gpuLiveIndices / 1_000_000d:0.0}/{gpuPhysicalIndices / 1_000_000d:0.0}M " +
                 $"gpuIFree={freeIndices / 1_000_000d:0.0}M largest={largestFreeIndexRange / 1_000_000d:0.000}M ranges={indexFreeRanges} " +
+                $"gpuMiB=live:{ToMiB(gpuLiveBytes):0.0}/free:{ToMiB(gpuFreeBytes):0.0}/physical:{ToMiB(gpuPhysicalBytes):0.0} " +
+                $"uploadMiB={ToMiB(_gpuUploadPayloadBytesLastFrame):0.00}/total:{ToMiB(_totalGpuUploadPayloadBytes):0.0} " +
                 $"builds={_totalBuildCompleted}/{_totalBuildRequests} uploads={_totalGpuUploads} unloads={_totalGpuUnloads} uploadFail={_totalGpuUploadFailures}";
             _logger.Write("FRAME_SUMMARY", summary);
             Console.WriteLine($"[TERRAIN][PERF] {summary}");
@@ -784,6 +794,9 @@ internal sealed class VoxelTerrainRenderer : IDisposable
             GetGpuGeometryUsage(
                 out long actualVertices,
                 out long actualIndices);
+            long actualGpuBytes = EstimateGpuPayloadBytes(actualVertices, actualIndices);
+            long reservedGpuBytes = EstimateGpuPayloadBytes(reservedVertices, reservedIndices);
+            long physicalGpuBytes = EstimateGpuPayloadBytes(physicalVertices, physicalIndices);
             _logger.Write(RenderLogMode.FrameSummary, "VOXEL_FRAME",
                 $"elapsedMs={Stopwatch.GetElapsedTime(frameStarted).TotalMilliseconds:0.000} " +
                 $"mode=fixed step={FixedRenderStep} " +
@@ -792,6 +805,8 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                 $"rebuilt={RebuiltChunks} uploadsFrame={GpuUploadsLastFrame} buildQueue={PendingMeshJobs} " +
                 $"gpuVertices={actualVertices}/{reservedVertices}/{physicalVertices} " +
                 $"gpuIndices={actualIndices}/{reservedIndices}/{physicalIndices} " +
+                $"gpuMiB=live:{ToMiB(actualGpuBytes):0.0}/reserved:{ToMiB(reservedGpuBytes):0.0}/physical:{ToMiB(physicalGpuBytes):0.0} " +
+                $"uploadMiB={ToMiB(_gpuUploadPayloadBytesLastFrame):0.00}/total:{ToMiB(_totalGpuUploadPayloadBytes):0.0} " +
                 $"uploads={_totalGpuUploads} unloads={_totalGpuUnloads} " +
                 $"captureMs={CpuCaptureMillisecondsLastFrame:0.00} gpuMs={GpuUploadMillisecondsLastFrame:0.00}");
         }
@@ -1977,6 +1992,20 @@ internal sealed class VoxelTerrainRenderer : IDisposable
             _cutSurfaceBuildTasks.TryDequeue(out _);
     }
 
+    private static long SumMeshPayloadBytes(VoxelMeshData[] meshes)
+    {
+        long bytes = 0;
+        foreach (VoxelMeshData mesh in meshes)
+            bytes = checked(bytes + mesh.CpuPayloadBytes);
+        return bytes;
+    }
+
+    private static long EstimateGpuPayloadBytes(long vertices, long indices) =>
+        checked(vertices * 28L + indices * sizeof(ushort));
+
+    private static double ToMiB(long bytes) =>
+        bytes / (1024d * 1024d);
+
     private void GetGpuVertexUsage(
         out long physicalVertices,
         out long liveVertices,
@@ -2092,6 +2121,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                 VoxelMeshData[] pending = entry.PendingSurface;
                 int vertexCount = VoxelChunkMesher.CountVertices(pending);
                 int indexCount = VoxelChunkMesher.CountIndices(pending);
+                long pendingPayloadBytes = SumMeshPayloadBytes(pending);
 
                 try
                 {
@@ -2174,6 +2204,8 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                     DiscardLegacyCutCap(key, entry);
                     SetSurfaceGpuHash(key, entry.PendingSurfaceHash);
                     ReturnMeshData(pending);
+                    _gpuUploadPayloadBytesLastFrame += pendingPayloadBytes;
+                    _totalGpuUploadPayloadBytes += pendingPayloadBytes;
 
                     RebuiltChunks++;
                     if (entry.PendingSurfaceCutLayer != int.MinValue)
@@ -3067,8 +3099,11 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                 while (result.HasCutCap && entry.CutUploadIndex < result.CutCap.Length)
                 {
                     VoxelMeshData source = result.CutCap[entry.CutUploadIndex];
+                    long payloadBytes = source.CpuPayloadBytes;
                     Mesh mesh = VoxelChunkMesher.UploadOne(source);
                     source.ReturnCpuArrays();
+                    _gpuUploadPayloadBytesLastFrame += payloadBytes;
+                    _totalGpuUploadPayloadBytes += payloadBytes;
                     entry.CutUploadIndex++;
                     entry.UploadingCutCap.Add(mesh);
                     GpuUploadsLastFrame++;
