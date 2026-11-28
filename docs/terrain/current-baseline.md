@@ -2,7 +2,8 @@
 
 **Repository:** Huh-HAH-heh/Game-hqopety  
 **Branch inspected:** feature/raylib-terrain-renderer  
-**Source HEAD inspected:** 45f86734ef7373be9a6a0160d59dd7256e27ed2e  
+**Runtime configuration baseline:** 45f86734ef7373be9a6a0160d59dd7256e27ed2e  
+**CPU test harness extended through:** 6b5b51cfeaf472802376c5f08a460264dc9e6445  
 **Inspection date:** 2026-11-28
 
 This document records source-level facts. It does not claim that GPU behaviour or target-PC performance was measured during this inspection.
@@ -150,6 +151,30 @@ Its large scratch arrays would approach tens of MiB per worker at this chunk siz
 8. The renderer log currently identifies the builder as Surface Nets even though the active worker path calls BuildNaiveSurfaceData; correct diagnostics when the mesher path is changed.
 9. The target machine's frame-time, CPU memory, GPU memory and upload measurements remain unverified.
 
-## 8. Baseline rule
+## 8. Phase-1 CPU harness additions
+
+File: Render.Raylib.Tests/Program.cs
+
+The deterministic console suite now includes:
+
+- A procedural box-union arch with two supports and a lintel. The test checks that the central opening remains air, the supports and lintel remain solid, the produced surface is genuinely three-dimensional, and every packet/index/normal is valid.
+- Shared density halo comparisons across X, Y and Z neighbouring render tiles.
+- A solid block ending exactly on an X tile boundary. The test checks the shared plane is emitted once, with no duplicate opposite-facing surface in the adjacent empty tile.
+- A 32³ checkerboard worst-case field. It has 16,384 solid samples and 98,304 exposed quads. The exact expected result is 393,216 vertices, 589,824 indices and 196,608 triangles. The result must split into multiple packets without exceeding the 60,000-vertex and 270,000-index limits.
+- Pre-cancelled density capture and mesher work.
+- Existing flat surface, empty/enclosed field, internal tunnel, cut geometry, interpolation, normal and QEM boundary tests remain in the suite.
+
+Byte counters were added to VoxelChunkBuildInput and VoxelMeshData:
+
+- DensityPayloadBytes: used sample count × 4.
+- DensityArrayCapacityBytes: actual rented float-array length × 4.
+- CpuPayloadBytes: used vertices × 28 + used indices × 2.
+- CpuArrayCapacityBytes: actual backing-array lengths for position, normal, color and index arrays.
+
+The worst-case test also prints density capture time, mesh time, approximate managed allocations during meshing, used payload bytes and actual ArrayPool array capacities. The managed allocation delta is diagnostic, not a peak-memory measurement.
+
+The console harness deliberately does not create a Raylib window. GPU upload, draw time, physical GPU page capacity, driver overhead, staging copies and cache-eviction behaviour are not measured by these CPU tests. They remain explicit runtime acceptance work.
+
+## 9. Baseline rule
 
 Do not silently treat this diagnostic baseline as the target design. The roadmap must remove the full-field work queue, replace the active naive mesher, add explicit byte budgets and preserve the sparse field as the only terrain source of truth.

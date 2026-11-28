@@ -155,6 +155,25 @@ Log at least:
 
 A test that passes without these counters cannot demonstrate the resource contract.
 
+### Current CPU harness instrumentation
+
+The CPU test harness measures capture and meshing separately on a deterministic 32³ checkerboard field.
+
+It reports:
+- used density payload bytes and actual rented float-array capacity;
+- capture milliseconds;
+- used mesh payload bytes;
+- actual ArrayPool backing-array capacity for vertices, normals, colors and indices;
+- mesh milliseconds;
+- approximate managed allocation delta around meshing;
+- packet count, vertex/index/triangle totals and invalid index/normal counts.
+
+These counters do not include the complete process working set, retained capacity inside all shared ArrayPool buckets, GPU driver allocation, GPU staging copies or draw time. They are useful for CPU builder comparison, not a substitute for live renderer profiling.
+
+The checkerboard case deliberately produces many exposed faces to force packet splitting. Expected exact geometry is 98,304 quads, 393,216 vertices, 589,824 indices and 196,608 triangles. Any lower count is a failed test, not an acceptable memory optimization.
+
+Live GPU upload/draw metrics and injected page-allocation failure tests remain pending.
+
 ## 10. Acceptance thresholds
 
 Initial release gate on the target PC:

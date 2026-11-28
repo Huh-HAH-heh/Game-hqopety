@@ -34,30 +34,45 @@ Gate:
 
 ## Phase 1 — Reproducible performance harness
 
-**Purpose:** establish a trustworthy CPU/GPU and geometry baseline before replacing the mesher.
+**Status: CPU geometry/packet harness implemented; final CI result for the latest commit and live-GPU acceptance are pending.**
 
-Tasks:
-1. Add deterministic synthetic fields: plane, sphere, sloped plane, sharp ledge, cave tunnel, arch/overhang, intersecting volumes, thin wall and material boundary.
-2. Add cross-chunk variants where every feature crosses a render boundary.
-3. Measure field capture, classification, meshing, packetization, upload and draw separately.
-4. Record output triangles, vertices, indices and actual bytes.
-5. Add a stress field with checkerboard or maximum transition density to exercise worst-case packet splitting and memory backpressure.
-6. Verify that a failed or cancelled build returns all pooled buffers.
+**Purpose:** establish a trustworthy CPU and geometry baseline before replacing the mesher.
 
-Tests:
-- 16³ storage boundary and render-tile boundary.
-- one-sample halo correctness on all six directions;
-- deterministic geometry hashes;
-- no NaN/Infinity vertices or normals;
-- no missing face, duplicate face or reversed winding;
-- cancellation during capture and meshing;
-- packet vertex and index limits.
+Implemented in Render.Raylib.Tests/Program.cs and Render.Raylib/VoxelChunkMesher.cs:
 
-Gate:
-- CPU results are deterministic;
-- all packets pass bounds validation;
-- baseline measurements and exact test scenes are saved;
-- no renderer algorithm change is mixed into the harness commit.
+1. Existing flat plane, cut, empty/enclosed volume, tunnel, normal, interpolation and QEM-boundary cases are retained.
+2. Added a deterministic 3D arch made from an implicit union of three box shapes. The test verifies the opening, the solid supports/lintel and non-flat 3D surface bounds.
+3. Expanded shared one-sample halo checks to X, Y and Z adjacent render tiles.
+4. Added a render-tile boundary case proving one shared block face is emitted once, not twice.
+5. Added a 32³ checkerboard worst-case field. Expected result: 16,384 solid samples, 98,304 exposed quads, 393,216 vertices, 589,824 indices and 196,608 triangles.
+6. Added per-object byte counters for used density/mesh payload and actual ArrayPool backing-array capacity.
+7. Added capture-time, mesh-time and approximate managed allocation reporting to the worst-case CPU run.
+8. Added pre-cancelled mesher coverage in addition to capture cancellation.
+
+Remaining Phase-1 work:
+- Inspect the final CI log and preserve exact terrain-test output.
+- Add a live Raylib runtime measurement for upload bytes/time, draw time, physical page capacity and cache reuse. The console CPU test deliberately has no graphics context, so it cannot claim GPU acceptance.
+- Add explicit allocation-failure injection for the GPU page replacement transaction before declaring the page allocator acceptance gate complete.
+- Keep the headless tests deterministic; do not make time thresholds a pass/fail condition on shared CI runners.
+
+Geometry/packet tests:
+- shared halo equality on X/Y/Z;
+- one-sided chunk-boundary face ownership;
+- arbitrary arch field with a real opening;
+- no NaN/Infinity positions or normals;
+- finite unit normals;
+- every packet within the vertex/index limits;
+- every index references a vertex in its own packet;
+- exact worst-case output counts;
+- cancellation before capture or meshing.
+
+Phase-1 gate:
+- CI builds the solution;
+- all Render.Raylib.Tests cases pass;
+- exact CPU payload/capacity and timing output is retained;
+- GPU upload/draw and failure-injection items remain clearly marked pending until tested on a live Raylib context.
+
+Do not change the production mesher, scheduler or page allocator in the same phase-1 harness change.
 
 ## Phase 2 — Bounded streaming scheduler
 
@@ -193,10 +208,10 @@ Do not keep layering patches onto a failing assumption. Return to the last accep
 
 ## Immediate next implementation task
 
-Start Phase 1 only:
-- inspect existing terrain self-tests;
-- add the deterministic geometry and worst-case packet scenes;
-- add per-stage byte/time counters;
-- do not yet re-enable Surface Nets, enable LOD or change the GPU page allocator in the same commit.
+Finish Phase 1 acceptance:
+1. Read the CI log for the current branch HEAD and confirm the new arch, X/Y/Z halo, boundary ownership, cancellation and worst-case packet tests.
+2. Keep unrelated simulation/Behaviac test failures separate from the terrain-test result.
+3. Add the live Raylib GPU metrics and page-allocation failure-injection path, or document the exact reason and machine requirement if they cannot run in CI.
+4. Run a local viewer test that proves unchanged meshes are not uploaded again and a failed replacement leaves the previous mesh visible.
 
-After Phase 1 passes, proceed to Phase 2.
+Only after these checks pass should Phase 2 change the scheduler and tile size. Do not combine a mesher rewrite, scheduler rewrite and GPU allocator rewrite into one commit.
