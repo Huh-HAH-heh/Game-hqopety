@@ -111,18 +111,15 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             slope = vec2(derivativeX, derivativeZ) * 0.1;
         }
 
-        float BaseVoxelDensity(ivec3 voxel)
+        float BaseVoxelDensity(
+            ivec3 voxel,
+            float surfaceHeight,
+            vec2 slope)
         {
             ivec3 sampleSize = ivec3(round(uWorldSize * 10.0));
             if (any(lessThan(voxel, ivec3(0))) ||
                 any(greaterThanEqual(voxel, sampleSize)))
                 return -1.0;
-
-            vec2 sampleWorldXZ =
-                (vec2(voxel.xz) + vec2(0.5)) * 0.1;
-            float surfaceHeight;
-            vec2 slope;
-            SampleBaseSurface(sampleWorldXZ, surfaceHeight, slope);
 
             float gradientLength = sqrt(1.0 + dot(slope, slope));
             float baseDistance =
@@ -159,14 +156,39 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             ivec3 cell = ivec3(floor(voxel));
             vec3 blend = fract(voxel);
 
-            float d000 = BaseVoxelDensity(cell);
-            float d100 = BaseVoxelDensity(cell + ivec3(1, 0, 0));
-            float d010 = BaseVoxelDensity(cell + ivec3(0, 1, 0));
-            float d110 = BaseVoxelDensity(cell + ivec3(1, 1, 0));
-            float d001 = BaseVoxelDensity(cell + ivec3(0, 0, 1));
-            float d101 = BaseVoxelDensity(cell + ivec3(1, 0, 1));
-            float d011 = BaseVoxelDensity(cell + ivec3(0, 1, 1));
-            float d111 = BaseVoxelDensity(cell + ivec3(1, 1, 1));
+            // The eight density corners use only four unique XZ columns.
+            // Reconstruct their height/slope once and reuse them for both Y
+            // samples, halving repeated height-texture fetches.
+            float h00;
+            float h10;
+            float h01;
+            float h11;
+            vec2 slope00;
+            vec2 slope10;
+            vec2 slope01;
+            vec2 slope11;
+
+            SampleBaseSurface(
+                (vec2(cell.xz) + vec2(0.5)) * 0.1,
+                h00, slope00);
+            SampleBaseSurface(
+                (vec2(cell.x + 1, cell.z) + vec2(0.5)) * 0.1,
+                h10, slope10);
+            SampleBaseSurface(
+                (vec2(cell.x, cell.z + 1) + vec2(0.5)) * 0.1,
+                h01, slope01);
+            SampleBaseSurface(
+                (vec2(cell.x + 1, cell.z + 1) + vec2(0.5)) * 0.1,
+                h11, slope11);
+
+            float d000 = BaseVoxelDensity(cell, h00, slope00);
+            float d100 = BaseVoxelDensity(cell + ivec3(1, 0, 0), h10, slope10);
+            float d010 = BaseVoxelDensity(cell + ivec3(0, 1, 0), h00, slope00);
+            float d110 = BaseVoxelDensity(cell + ivec3(1, 1, 0), h10, slope10);
+            float d001 = BaseVoxelDensity(cell + ivec3(0, 0, 1), h01, slope01);
+            float d101 = BaseVoxelDensity(cell + ivec3(1, 0, 1), h11, slope11);
+            float d011 = BaseVoxelDensity(cell + ivec3(0, 1, 1), h01, slope01);
+            float d111 = BaseVoxelDensity(cell + ivec3(1, 1, 1), h11, slope11);
 
             float x00 = mix(d000, d100, blend.x);
             float x10 = mix(d010, d110, blend.x);
