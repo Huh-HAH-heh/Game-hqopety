@@ -618,7 +618,7 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             _logger.Write(
                 RenderLogMode.FrameSummary,
                 "PROCEDURAL_RAYMARCH_FRAME",
-                $"elapsedMs={timer.Elapsed.TotalMilliseconds:0.000} draws=1 textureMiB={BaseTextureBytes / (1024d * 1024d):0.00} " +
+                $"cpuSubmitMs={timer.Elapsed.TotalMilliseconds:0.000} draws=1 textureMiB={BaseTextureBytes / (1024d * 1024d):0.00} " +
                 $"baseVersion={_baseVersion} textureUploads={_baseTextureUploads} cut={cutEnabled}");
         }
     }
