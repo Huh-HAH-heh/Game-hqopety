@@ -231,7 +231,7 @@ internal static class Program
         DelegateDensityField field = new(
             64, 40, 40,
             static (x, y, z) =>
-                x < cells &&
+                x < 32 &&
                 y >= 4 && y < 28 &&
                 z >= 4 && z < 28
                     ? 1f
