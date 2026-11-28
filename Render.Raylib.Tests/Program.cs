@@ -214,7 +214,10 @@ internal static class Program
                 subvoxelX,
                 subvoxelY,
                 subvoxelZ);
-            const float gradientEpsilon = 0.001f;
+            // Keep both probes inside the same trilinear cell. A 0.001
+            // step magnifies float rounding in density values; 0.05 remains
+            // below every test fraction's distance to a cell boundary.
+            const float gradientEpsilon = 0.05f;
             Vector3 sourceGradient = new(
                 (world.Voxels.SampleDensity(subvoxelX + gradientEpsilon, subvoxelY, subvoxelZ) -
                  world.Voxels.SampleDensity(subvoxelX - gradientEpsilon, subvoxelY, subvoxelZ)) /
