@@ -16,6 +16,7 @@ internal static class Program
         Run("Chunk input captures a flat 67^3 density window", TestDensityCapture, ref failures);
         Run("Adjacent chunks sample the same shared halo plane", TestSharedHalo, ref failures);
         Run("Flat procedural density produces a continuous horizontal surface", TestFlatSurface, ref failures);
+        Run("Naive face mesher emits only exposed cubes for a flat surface", TestNaiveFlatSurface, ref failures);
         Run("Cut plane does not modify or regenerate the terrain surface", TestCutSurface, ref failures);
         Run("Density-derived cut geometry fills solids and preserves tunnel openings", TestCutSurfaceGeometry, ref failures);
         Run("Cut contour uses linear density interpolation", TestCutSurfaceInterpolation, ref failures);
@@ -106,6 +107,41 @@ internal static class Program
             return (
                 vertices > 0 && triangles > 0 && flat && upward,
                 $"meshes={meshes.Length} vertices={vertices} triangles={triangles} y=8m flat={flat} upward={upward}");
+        }
+        finally
+        {
+            ReturnMeshData(meshes);
+        }
+    }
+
+    private static (bool Passed, string Detail) TestNaiveFlatSurface()
+    {
+        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 80);
+        using VoxelChunkBuildInput input = Capture(field, 1, 1, 1);
+        VoxelMeshData[] meshes = VoxelChunkMesher.BuildNaiveSurfaceData(
+            input,
+            new TerrainPalette(),
+            out VoxelMeshDecimationStats stats);
+
+        try
+        {
+            int vertices = CountVertices(meshes);
+            int triangles = CountTriangles(meshes);
+            bool flat = AllVerticesAtHeight(meshes, 8f);
+            bool upward = AllNormalsPointUp(meshes);
+
+            bool correct =
+                vertices == 64 * 64 * 4 &&
+                triangles == 64 * 64 * 2 &&
+                flat &&
+                upward &&
+                stats.Collapses == 0 &&
+                stats.OriginalVertices == stats.OptimizedVertices;
+
+            return (
+                correct,
+                $"meshes={meshes.Length} vertices={vertices} triangles={triangles} " +
+                $"expectedFaces={64 * 64} flat={flat} upward={upward}");
         }
         finally
         {
