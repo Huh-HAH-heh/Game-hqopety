@@ -131,9 +131,12 @@ internal static class Program
         float maximumError = 0f;
         float maximumSubvoxelError = 0f;
         Vector3 maximumSubvoxelPosition = default;
+        Vector3 maximumShaderGradient = default;
+        Vector3 maximumSourceGradient = default;
+        Vector3 maximumGradientPosition = default;
         float maximumShaderDensity = 0f;
         float maximumSourceDensity = 0f;
-        List<string> mismatchDetails = new(12);
+        List<string> mismatchDetails = new(20);
 
         foreach (int z in sampleZ)
         foreach (int x in sampleX)
@@ -191,10 +194,24 @@ internal static class Program
                  world.Voxels.SampleDensity(subvoxelX, subvoxelY, subvoxelZ - gradientEpsilon)) /
                  (2f * gradientEpsilon));
             float gradientError = Vector3.Distance(shaderGradient, sourceGradient);
-            maximumGradientError = MathF.Max(maximumGradientError, gradientError);
+            if (gradientError > maximumGradientError)
+            {
+                maximumGradientError = gradientError;
+                maximumGradientPosition = new Vector3(subvoxelX, subvoxelY, subvoxelZ);
+                maximumShaderGradient = shaderGradient;
+                maximumSourceGradient = sourceGradient;
+            }
             gradientCompared++;
             if (gradientError > 0.01f)
+            {
                 gradientMismatches++;
+                if (mismatchDetails.Count < 20)
+                    mismatchDetails.Add(
+                        $"gradient p=({subvoxelX:0.00},{subvoxelY:0.00},{subvoxelZ:0.00}) " +
+                        $"shader=({shaderGradient.X:0.000},{shaderGradient.Y:0.000},{shaderGradient.Z:0.000}) " +
+                        $"source=({sourceGradient.X:0.000},{sourceGradient.Y:0.000},{sourceGradient.Z:0.000}) " +
+                        $"error={gradientError:0.000}");
+            }
 
             float subvoxelError = MathF.Abs(shaderSubvoxel - sourceSubvoxel);
             maximumSubvoxelError = MathF.Max(maximumSubvoxelError, subvoxelError);
@@ -222,6 +239,7 @@ internal static class Program
             $"grid={compared} mismatches={mismatches} maxError={maximumError:0.000000} " +
             $"subvoxel={subvoxelCompared} mismatches={subvoxelMismatches} maxError={maximumSubvoxelError:0.000000} " +
             $"gradient={gradientCompared} mismatches={gradientMismatches} maxError={maximumGradientError:0.000000} " +
+            $"gradientAt={maximumGradientPosition} shaderGradient={maximumShaderGradient} sourceGradient={maximumSourceGradient} " +
             $"maxAt={maximumSubvoxelPosition} shader={maximumShaderDensity:0.000} source={maximumSourceDensity:0.000} " +
             string.Join(" | ", mismatchDetails));
     }
