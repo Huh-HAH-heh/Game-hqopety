@@ -34,7 +34,7 @@ Gate:
 
 ## Phase 1 — Reproducible performance harness
 
-**Status: CPU geometry/packet harness passes CI; renderer-side GPU byte diagnostics compile, but live-GPU acceptance remains pending.**
+**Status: CPU geometry/packet, base-density and normal-direction parity suites pass CI; renderer-side GPU byte diagnostics compile. Live-GPU acceptance and sparse-edit rendering remain pending.**
 
 **Purpose:** establish a trustworthy CPU and geometry baseline before replacing the mesher.
 
@@ -213,6 +213,8 @@ Finish Phase 1 acceptance:
 1. Read the CI log for the current branch HEAD and confirm the new arch, X/Y/Z halo, boundary ownership, cancellation and worst-case packet tests.
 2. Keep unrelated simulation/Behaviac test failures separate from the terrain-test result.
 3. Add the live Raylib GPU metrics and page-allocation failure-injection path, or document the exact reason and machine requirement if they cannot run in CI.
-4. Run a local viewer test that proves unchanged meshes are not uploaded again and a failed replacement leaves the previous mesh visible.
+4. Run a local normal-viewer test that proves unchanged meshes are not uploaded again and a failed replacement leaves the previous mesh visible.
+5. Run the F10 base-raymarch experiment on the target GPU. Verify GLSL compilation, camera-ray orientation, surface/cave appearance, GPU frame time and physical allocation. Do not treat CPU submission time as GPU time.
+6. Design sparse-edit lookup/rendering as a separate, byte-budgeted step. Do not enable F10 as a complete renderer while edits, materials and cutaway are missing.
 
 Only after these checks pass should Phase 2 change the scheduler and tile size. Do not combine a mesher rewrite, scheduler rewrite and GPU allocator rewrite into one commit.
