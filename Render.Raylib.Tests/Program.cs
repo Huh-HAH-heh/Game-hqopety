@@ -150,16 +150,16 @@ internal static class Program
             if (y >= world.Voxels.Height - 2)
                 continue;
 
-            float sampleX = x + 0.23f;
-            float sampleY = y + 0.31f;
-            float sampleZValue = z + 0.67f;
+            float subvoxelX = x + 0.23f;
+            float subvoxelY = y + 0.31f;
+            float subvoxelZ = z + 0.67f;
             float shaderSubvoxel = SampleShaderBaseDensity(
                 heights, world.TileWidth, world.TileHeight,
-                (sampleX + 0.5f) * SparseVoxelField.VoxelSizeMeters,
-                (sampleY + 0.5f) * SparseVoxelField.VoxelSizeMeters,
-                (sampleZValue + 0.5f) * SparseVoxelField.VoxelSizeMeters);
+                (subvoxelX + 0.5f) * SparseVoxelField.VoxelSizeMeters,
+                (subvoxelY + 0.5f) * SparseVoxelField.VoxelSizeMeters,
+                (subvoxelZ + 0.5f) * SparseVoxelField.VoxelSizeMeters);
             float sourceSubvoxel = world.Voxels.SampleDensity(
-                sampleX, sampleY, sampleZValue);
+                subvoxelX, subvoxelY, subvoxelZ);
             float subvoxelError = MathF.Abs(shaderSubvoxel - sourceSubvoxel);
             maximumSubvoxelError = MathF.Max(maximumSubvoxelError, subvoxelError);
             subvoxelCompared++;
