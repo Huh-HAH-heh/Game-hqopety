@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Diagnostics;
 using System.Numerics;
 using System.Threading;
 using Core.Map;
@@ -10,13 +11,16 @@ internal static class Program
     private static int Main()
     {
         int failures = 0;
-        Console.WriteLine("=== RimClone Surface Nets and density cut-section tests ===");
+        Console.WriteLine("=== RimClone voxel terrain geometry and packet tests ===");
         Console.WriteLine($"Runtime: {Environment.Version} | CPU: {Environment.ProcessorCount}");
 
         Run("Chunk input captures a flat 67^3 density window", TestDensityCapture, ref failures);
         Run("Adjacent chunks sample the same shared halo plane", TestSharedHalo, ref failures);
         Run("Flat procedural density produces a continuous horizontal surface", TestFlatSurface, ref failures);
         Run("Naive face mesher emits only exposed cubes for a flat surface", TestNaiveFlatSurface, ref failures);
+        Run("Arbitrary arch field preserves its opening and 3D geometry", TestArbitraryArchSurface, ref failures);
+        Run("Shared chunk boundary emits its surface exactly once", TestChunkBoundarySurface, ref failures);
+        Run("Worst-case checkerboard stays inside packet limits and reports memory", TestWorstCasePacketSplitting, ref failures);
         Run("Cut plane does not modify or regenerate the terrain surface", TestCutSurface, ref failures);
         Run("Density-derived cut geometry fills solids and preserves tunnel openings", TestCutSurfaceGeometry, ref failures);
         Run("Cut contour uses linear density interpolation", TestCutSurfaceInterpolation, ref failures);
@@ -147,6 +151,282 @@ internal static class Program
         {
             ReturnMeshData(meshes);
         }
+    }
+
+
+    private static (bool Passed, string Detail) TestArbitraryArchSurface()
+    {
+        DelegateDensityField field = new(
+            40, 40, 40,
+            static (x, y, z) =>
+            {
+                float px = x + 0.5f;
+                float py = y + 0.5f;
+                float pz = z + 0.5f;
+
+                float leftPillar = PositiveBoxSdf(
+                    px, py, pz,
+                    centerX: 7.5f, centerY: 16.5f, centerZ: 16.5f,
+                    halfX: 3f, halfY: 12f, halfZ: 3f);
+                float rightPillar = PositiveBoxSdf(
+                    px, py, pz,
+                    centerX: 24.5f, centerY: 16.5f, centerZ: 16.5f,
+                    halfX: 3f, halfY: 12f, halfZ: 3f);
+                float lintel = PositiveBoxSdf(
+                    px, py, pz,
+                    centerX: 16f, centerY: 28.5f, centerZ: 16.5f,
+                    halfX: 11f, halfY: 3f, halfZ: 3f);
+
+                // Positive-inside union of three independent boxes.
+                return MathF.Max(leftPillar, MathF.Max(rightPillar, lintel));
+            });
+
+        using VoxelChunkBuildInput input = Capture(field, 0, 0, 0, cellsPerAxis: 32);
+        VoxelMeshData[] meshes = VoxelChunkMesher.BuildSurfaceData(
+            input, new TerrainPalette());
+
+        try
+        {
+            bool openingIsAir = field.GetDensity(16, 16, 16) < 0f;
+            bool pillarIsSolid = field.GetDensity(7, 16, 16) > 0f;
+            bool lintelIsSolid = field.GetDensity(16, 28, 16) > 0f;
+            bool pillarSurface = HasVertexNear(
+                meshes, new Vector3(0.45f, 1.65f, 1.65f), 0.25f);
+            bool lintelSurface = HasVertexNear(
+                meshes, new Vector3(1.65f, 2.55f, 1.65f), 0.25f);
+            bool validGeometry = ValidateMeshPackets(
+                meshes, out int invalidIndices, out int invalidNormals);
+
+            bool passed = openingIsAir && pillarIsSolid && lintelIsSolid &&
+                pillarSurface && lintelSurface && validGeometry &&
+                CountTriangles(meshes) > 0;
+
+            return (
+                passed,
+                $"packets={meshes.Length} vertices={CountVertices(meshes)} triangles={CountTriangles(meshes)} " +
+                $"openingAir={openingIsAir} pillar={pillarIsSolid}/{pillarSurface} " +
+                $"lintel={lintelIsSolid}/{lintelSurface} invalidIndices={invalidIndices} invalidNormals={invalidNormals}");
+        }
+        finally
+        {
+            ReturnMeshData(meshes);
+        }
+    }
+
+    private static float PositiveBoxSdf(
+        float x, float y, float z,
+        float centerX, float centerY, float centerZ,
+        float halfX, float halfY, float halfZ) =>
+        MathF.Min(
+            halfX - MathF.Abs(x - centerX),
+            MathF.Min(
+                halfY - MathF.Abs(y - centerY),
+                halfZ - MathF.Abs(z - centerZ)));
+
+    private static (bool Passed, string Detail) TestChunkBoundarySurface()
+    {
+        const int cells = 32;
+        const int faceWidth = 24;
+
+        DelegateDensityField field = new(
+            64, 40, 40,
+            static (x, y, z) =>
+                x < cells &&
+                y >= 4 && y < 28 &&
+                z >= 4 && z < 28
+                    ? 1f
+                    : -1f);
+
+        using VoxelChunkBuildInput leftInput = Capture(
+            field, 0, 0, 0, cellsPerAxis: cells);
+        using VoxelChunkBuildInput rightInput = Capture(
+            field, 1, 0, 0, cellsPerAxis: cells);
+
+        VoxelMeshData[] left = VoxelChunkMesher.BuildNaiveSurfaceData(
+            leftInput, new TerrainPalette(), out _);
+        VoxelMeshData[] right = VoxelChunkMesher.BuildNaiveSurfaceData(
+            rightInput, new TerrainPalette(), out _);
+
+        try
+        {
+            int positiveBoundaryVertices = CountPlaneVertices(
+                left, x: cells * SparseVoxelField.VoxelSizeMeters, positiveX: true);
+            int negativeBoundaryVertices = CountPlaneVertices(
+                right, x: cells * SparseVoxelField.VoxelSizeMeters, positiveX: false);
+
+            int expectedVertices = faceWidth * faceWidth * 4;
+            bool passed = positiveBoundaryVertices == expectedVertices &&
+                negativeBoundaryVertices == 0 &&
+                right.Length == 0;
+
+            return (
+                passed,
+                $"boundaryX={cells * SparseVoxelField.VoxelSizeMeters:0.00}m " +
+                $"expectedVertices={expectedVertices} positiveSide={positiveBoundaryVertices} " +
+                $"duplicateOppositeSide={negativeBoundaryVertices} rightPackets={right.Length}");
+        }
+        finally
+        {
+            ReturnMeshData(left);
+            ReturnMeshData(right);
+        }
+    }
+
+    private static int CountPlaneVertices(
+        VoxelMeshData[] meshes,
+        float x,
+        bool positiveX)
+    {
+        int count = 0;
+        foreach (VoxelMeshData mesh in meshes)
+        {
+            ReadOnlySpan<Vector3> vertices = mesh.Vertices;
+            ReadOnlySpan<Vector3> normals = mesh.Normals;
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                if (MathF.Abs(vertices[i].X - x) > 0.0001f)
+                    continue;
+
+                if (positiveX ? normals[i].X > 0.99f : normals[i].X < -0.99f)
+                    count++;
+            }
+        }
+
+        return count;
+    }
+
+    private static (bool Passed, string Detail) TestWorstCasePacketSplitting()
+    {
+        const int cells = 32;
+        const int expectedSolidCells = cells * cells * cells / 2;
+        const int expectedQuads = expectedSolidCells * 6;
+        const int expectedVertices = expectedQuads * 4;
+        const int expectedIndices = expectedQuads * 6;
+
+        DelegateDensityField field = new(
+            40, 40, 40,
+            static (x, y, z) => ((x + y + z) & 1) == 0 ? 1f : -1f);
+
+        using VoxelChunkBuildInput input = new(
+            field, 0, 0, 0, step: 1, cellsPerAxis: cells);
+
+        Stopwatch captureTimer = Stopwatch.StartNew();
+        input.CaptureAll();
+        captureTimer.Stop();
+
+        long managedBytesBefore = GC.GetTotalAllocatedBytes(precise: false);
+        Stopwatch meshTimer = Stopwatch.StartNew();
+        VoxelMeshData[] meshes = VoxelChunkMesher.BuildNaiveSurfaceData(
+            input, new TerrainPalette(), out _);
+        meshTimer.Stop();
+        long managedBytesAllocated = Math.Max(
+            0L,
+            GC.GetTotalAllocatedBytes(precise: false) - managedBytesBefore);
+
+        try
+        {
+            int vertices = CountVertices(meshes);
+            int triangles = CountTriangles(meshes);
+            int indices = CountIndices(meshes);
+            long payloadBytes = 0;
+            long rentedArrayBytes = 0;
+            foreach (VoxelMeshData mesh in meshes)
+            {
+                payloadBytes += mesh.CpuPayloadBytes;
+                rentedArrayBytes += mesh.CpuArrayCapacityBytes;
+            }
+
+            bool validPackets = ValidateMeshPackets(
+                meshes, out int invalidIndices, out int invalidNormals);
+            bool countsMatch = vertices == expectedVertices &&
+                indices == expectedIndices &&
+                triangles == expectedQuads * 2;
+            bool splitOccurred = meshes.Length > 1;
+            bool memoryAccountingValid = rentedArrayBytes >= payloadBytes;
+
+            bool passed = validPackets && countsMatch && splitOccurred &&
+                memoryAccountingValid && input.IsCaptured;
+
+            return (
+                passed,
+                $"cells={cells}^3 solids={expectedSolidCells} quads={expectedQuads} " +
+                $"packets={meshes.Length} vertices={vertices}/{expectedVertices} " +
+                $"indices={indices}/{expectedIndices} triangles={triangles} " +
+                $"captureMs={captureTimer.Elapsed.TotalMilliseconds:0.000} " +
+                $"meshMs={meshTimer.Elapsed.TotalMilliseconds:0.000} " +
+                $"densityPayload={FormatBytes(input.DensityPayloadBytes)} " +
+                $"densityRental={FormatBytes(input.DensityArrayCapacityBytes)} " +
+                $"meshPayload={FormatBytes(payloadBytes)} meshRentals={FormatBytes(rentedArrayBytes)} " +
+                $"managedAllocated~={FormatBytes(managedBytesAllocated)} " +
+                $"invalidIndices={invalidIndices} invalidNormals={invalidNormals}");
+        }
+        finally
+        {
+            ReturnMeshData(meshes);
+        }
+    }
+
+    private static int CountIndices(VoxelMeshData[] meshes)
+    {
+        int count = 0;
+        foreach (VoxelMeshData mesh in meshes)
+            count += mesh.IndexCount;
+        return count;
+    }
+
+    private static string FormatBytes(long bytes) =>
+        $"{bytes / (1024d * 1024d):0.00} MiB";
+
+    private static bool ValidateMeshPackets(
+        VoxelMeshData[] meshes,
+        out int invalidIndices,
+        out int invalidNormals)
+    {
+        invalidIndices = 0;
+        invalidNormals = 0;
+
+        foreach (VoxelMeshData mesh in meshes)
+        {
+            if (mesh.VertexCount <= 0 ||
+                mesh.VertexCount > VoxelChunkMesher.MaximumVerticesPerMesh ||
+                mesh.IndexCount <= 0 ||
+                mesh.IndexCount > VoxelChunkMesher.MaximumIndicesPerMesh ||
+                mesh.IndexCount % 3 != 0 ||
+                mesh.CpuArrayCapacityBytes < mesh.CpuPayloadBytes)
+            {
+                invalidIndices++;
+                continue;
+            }
+
+            ReadOnlySpan<ushort> indices = mesh.Indices;
+            foreach (ushort index in indices)
+            {
+                int localIndex = index - mesh.IndexBase;
+                if ((uint)localIndex >= (uint)mesh.VertexCount)
+                    invalidIndices++;
+            }
+
+            ReadOnlySpan<Vector3> vertices = mesh.Vertices;
+            ReadOnlySpan<Vector3> normals = mesh.Normals;
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                Vector3 position = vertices[i];
+                Vector3 normal = normals[i];
+
+                if (!float.IsFinite(position.X) ||
+                    !float.IsFinite(position.Y) ||
+                    !float.IsFinite(position.Z) ||
+                    !float.IsFinite(normal.X) ||
+                    !float.IsFinite(normal.Y) ||
+                    !float.IsFinite(normal.Z) ||
+                    MathF.Abs(normal.LengthSquared() - 1f) > 0.02f)
+                {
+                    invalidNormals++;
+                }
+            }
+        }
+
+        return invalidIndices == 0 && invalidNormals == 0;
     }
 
     private static (bool Passed, string Detail) TestQemPreservesBoundariesAndHole()
@@ -685,9 +965,19 @@ internal static class Program
         IVoxelFieldSource source,
         int chunkX,
         int chunkY,
-        int chunkZ)
+        int chunkZ) =>
+        Capture(source, chunkX, chunkY, chunkZ, VoxelChunkBuildInput.DefaultCellsPerAxis);
+
+    private static VoxelChunkBuildInput Capture(
+        IVoxelFieldSource source,
+        int chunkX,
+        int chunkY,
+        int chunkZ,
+        int cellsPerAxis)
     {
-        VoxelChunkBuildInput input = new(source, chunkX, chunkY, chunkZ);
+        VoxelChunkBuildInput input = new(
+            source, chunkX, chunkY, chunkZ,
+            cellsPerAxis: cellsPerAxis);
         input.CaptureAll(source);
         return input;
     }
@@ -696,6 +986,40 @@ internal static class Program
     {
         foreach (VoxelMeshData mesh in meshes)
             mesh.ReturnCpuArrays();
+    }
+
+    private sealed class DelegateDensityField : IVoxelFieldSource
+    {
+        private readonly Func<int, int, int, float> _density;
+
+        public int Width { get; }
+        public int Height { get; }
+        public int Depth { get; }
+
+        public DelegateDensityField(
+            int width,
+            int height,
+            int depth,
+            Func<int, int, int, float> density)
+        {
+            Width = width;
+            Height = height;
+            Depth = depth;
+            _density = density;
+        }
+
+        public float GetDensity(int x, int y, int z)
+        {
+            if ((uint)x >= (uint)Width ||
+                (uint)y >= (uint)Height ||
+                (uint)z >= (uint)Depth)
+                return -1f;
+
+            return _density(x, y, z);
+        }
+
+        public ushort GetMaterialId(int x, int y, int z) =>
+            GetDensity(x, y, z) > 0f ? (ushort)1 : (ushort)0;
     }
 
     private sealed class LinearCutField : IVoxelFieldSource
