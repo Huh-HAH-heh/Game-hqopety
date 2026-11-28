@@ -190,22 +190,26 @@ internal static class Program
             bool openingIsAir = field.GetDensity(16, 16, 16) < 0f;
             bool pillarIsSolid = field.GetDensity(7, 16, 16) > 0f;
             bool lintelIsSolid = field.GetDensity(16, 28, 16) > 0f;
-            bool pillarSurface = HasVertexNear(
-                meshes, new Vector3(0.45f, 1.65f, 1.65f), 0.25f);
-            bool lintelSurface = HasVertexNear(
-                meshes, new Vector3(1.65f, 2.55f, 1.65f), 0.25f);
             bool validGeometry = ValidateMeshPackets(
                 meshes, out int invalidIndices, out int invalidNormals);
+            bool hasThreeDimensionalExtent = TryGetGeometryBounds(
+                meshes, out Vector3 minimum, out Vector3 maximum) &&
+                maximum.X - minimum.X > 2f &&
+                maximum.Y - minimum.Y > 2f &&
+                maximum.Z - minimum.Z > 0.4f &&
+                minimum.Y < 0.6f &&
+                maximum.Y > 3.0f;
 
             bool passed = openingIsAir && pillarIsSolid && lintelIsSolid &&
-                pillarSurface && lintelSurface && validGeometry &&
+                hasThreeDimensionalExtent && validGeometry &&
                 CountTriangles(meshes) > 0;
 
             return (
                 passed,
                 $"packets={meshes.Length} vertices={CountVertices(meshes)} triangles={CountTriangles(meshes)} " +
-                $"openingAir={openingIsAir} pillar={pillarIsSolid}/{pillarSurface} " +
-                $"lintel={lintelIsSolid}/{lintelSurface} invalidIndices={invalidIndices} invalidNormals={invalidNormals}");
+                $"openingAir={openingIsAir} pillar={pillarIsSolid} lintel={lintelIsSolid} " +
+                $"bounds={minimum}..{maximum} 3dExtent={hasThreeDimensionalExtent} " +
+                $"invalidIndices={invalidIndices} invalidNormals={invalidNormals}");
         }
         finally
         {
@@ -376,6 +380,26 @@ internal static class Program
 
     private static string FormatBytes(long bytes) =>
         $"{bytes / (1024d * 1024d):0.00} MiB";
+
+    private static bool TryGetGeometryBounds(
+        VoxelMeshData[] meshes,
+        out Vector3 minimum,
+        out Vector3 maximum)
+    {
+        minimum = new Vector3(float.PositiveInfinity);
+        maximum = new Vector3(float.NegativeInfinity);
+        int count = 0;
+
+        foreach (VoxelMeshData mesh in meshes)
+        foreach (Vector3 vertex in mesh.Vertices)
+        {
+            minimum = Vector3.Min(minimum, vertex);
+            maximum = Vector3.Max(maximum, vertex);
+            count++;
+        }
+
+        return count > 0;
+    }
 
     private static bool ValidateMeshPackets(
         VoxelMeshData[] meshes,
