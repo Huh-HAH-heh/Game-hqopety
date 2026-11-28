@@ -192,12 +192,8 @@ internal static class Program
         float voxelZ = worldZ * 10f - 0.5f;
 
         if (voxelX < -1f || voxelY < -1f || voxelZ < -1f ||
-            voxelX >= sampleWidth ||
-            voxelY >= sampleHeight ||
-            voxelZ >= sampleDepth)
-        {
+            voxelX >= sampleWidth || voxelY >= sampleHeight || voxelZ >= sampleDepth)
             return -1f;
-        }
 
         float edgeBlend =
             BoundaryWeightShader(voxelX, sampleWidth - 1) *
@@ -209,7 +205,6 @@ internal static class Program
         float baseZ = Math.Clamp(voxelZ, 0f, sampleDepth - 1);
         float surfaceWorldX = (baseX + 0.5f) * 0.1f;
         float surfaceWorldZ = (baseZ + 0.5f) * 0.1f;
-
         float gridX = surfaceWorldX - 0.5f;
         float gridZ = surfaceWorldZ - 0.5f;
         int rawX = (int)MathF.Floor(gridX);
@@ -221,7 +216,6 @@ internal static class Program
         int x1 = Math.Clamp(rawX + 1, 0, width - 1);
         int z0 = Math.Clamp(rawZ, 0, depth - 1);
         int z1 = Math.Clamp(rawZ + 1, 0, depth - 1);
-
         float h00 = heights[x0 + z0 * width];
         float h10 = heights[x1 + z0 * width];
         float h01 = heights[x0 + z1 * width];
@@ -230,47 +224,122 @@ internal static class Program
         float h0 = h00 + (h10 - h00) * tx;
         float h1 = h01 + (h11 - h01) * tx;
         float surfaceHeight = h0 + (h1 - h0) * tz;
-
-        float derivativeX =
-            ((h10 - h00) * (1f - tz) + (h11 - h01) * tz);
-        float derivativeZ =
-            ((h01 - h00) * (1f - tx) + (h11 - h10) * tx);
+        float derivativeX = (h10 - h00) * (1f - tz) + (h11 - h01) * tz;
+        float derivativeZ = (h01 - h00) * (1f - tx) + (h11 - h10) * tx;
         float slopeX = derivativeX * 0.1f;
         float slopeZ = derivativeZ * 0.1f;
-        float gradientLength = MathF.Sqrt(
-            1f + slopeX * slopeX + slopeZ * slopeZ);
+        float gradientLength = MathF.Sqrt(1f + slopeX * slopeX + slopeZ * slopeZ);
+        float baseDistance = (surfaceHeight - (baseY + 0.5f)) / gradientLength;
 
-        float baseDistance = (surfaceHeight - (baseY + 0.5f)) /
-            gradientLength;
-        float density = baseDistance;
+        float branchDistance = MathF.Min(
+            MathF.Abs(baseDistance + 24f),
+            MathF.Min(MathF.Abs(baseDistance - 24f), MathF.Abs(baseDistance - 128f)));
+        float branchGuard = 2f + MathF.Abs(slopeX) + MathF.Abs(slopeZ);
+        if (branchDistance < branchGuard)
+        {
+            return SampleShaderTrilinearDensity(
+                heights, width, depth, sampleWidth, sampleHeight, sampleDepth,
+                voxelX, voxelY, voxelZ);
+        }
 
+        float density = SampleShaderContinuousBaseDensity(
+            voxelX, baseY, voxelZ, baseDistance);
+        return -1f + (density + 1f) * edgeBlend;
+    }
+
+    private static float SampleShaderTrilinearDensity(
+        ushort[] heights, int width, int depth,
+        int sampleWidth, int sampleHeight, int sampleDepth,
+        float x, float y, float z)
+    {
+        int x0 = (int)MathF.Floor(x);
+        int y0 = (int)MathF.Floor(y);
+        int z0 = (int)MathF.Floor(z);
+        float tx = x - x0;
+        float ty = y - y0;
+        float tz = z - z0;
+
+        float d000 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0, y0, z0);
+        float d100 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0 + 1, y0, z0);
+        float d010 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0, y0 + 1, z0);
+        float d110 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0 + 1, y0 + 1, z0);
+        float d001 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0, y0, z0 + 1);
+        float d101 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0 + 1, y0, z0 + 1);
+        float d011 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0, y0 + 1, z0 + 1);
+        float d111 = SampleShaderBaseVoxelDensity(heights, width, depth, sampleWidth, sampleHeight, sampleDepth, x0 + 1, y0 + 1, z0 + 1);
+
+        float x00 = LerpShaderNoise(d000, d100, tx);
+        float x10 = LerpShaderNoise(d010, d110, tx);
+        float x01 = LerpShaderNoise(d001, d101, tx);
+        float x11 = LerpShaderNoise(d011, d111, tx);
+        return LerpShaderNoise(
+            LerpShaderNoise(x00, x10, ty),
+            LerpShaderNoise(x01, x11, ty),
+            tz);
+    }
+
+    private static float SampleShaderBaseVoxelDensity(
+        ushort[] heights, int width, int depth,
+        int sampleWidth, int sampleHeight, int sampleDepth,
+        int voxelX, int voxelY, int voxelZ)
+    {
+        if (voxelX < 0 || voxelY < 0 || voxelZ < 0 ||
+            voxelX >= sampleWidth || voxelY >= sampleHeight || voxelZ >= sampleDepth)
+            return -1f;
+
+        float worldX = (voxelX + 0.5f) * 0.1f;
+        float worldZ = (voxelZ + 0.5f) * 0.1f;
+        float gridX = worldX - 0.5f;
+        float gridZ = worldZ - 0.5f;
+        int rawX = (int)MathF.Floor(gridX);
+        int rawZ = (int)MathF.Floor(gridZ);
+        float tx = gridX - rawX;
+        float tz = gridZ - rawZ;
+        int x0 = Math.Clamp(rawX, 0, width - 1);
+        int x1 = Math.Clamp(rawX + 1, 0, width - 1);
+        int z0 = Math.Clamp(rawZ, 0, depth - 1);
+        int z1 = Math.Clamp(rawZ + 1, 0, depth - 1);
+        float h00 = heights[x0 + z0 * width];
+        float h10 = heights[x1 + z0 * width];
+        float h01 = heights[x0 + z1 * width];
+        float h11 = heights[x1 + z1 * width];
+        float h0 = h00 + (h10 - h00) * tx;
+        float h1 = h01 + (h11 - h01) * tx;
+        float surfaceHeight = h0 + (h1 - h0) * tz;
+        float derivativeX = (h10 - h00) * (1f - tz) + (h11 - h01) * tz;
+        float derivativeZ = (h01 - h00) * (1f - tx) + (h11 - h10) * tx;
+        float slopeX = derivativeX * 0.1f;
+        float slopeZ = derivativeZ * 0.1f;
+        float gradientLength = MathF.Sqrt(1f + slopeX * slopeX + slopeZ * slopeZ);
+        float baseDistance = (surfaceHeight - (voxelY + 0.5f)) / gradientLength;
+
+        return SampleShaderContinuousBaseDensity(
+            voxelX, voxelY, voxelZ, baseDistance);
+    }
+
+    private static float SampleShaderContinuousBaseDensity(
+        float voxelX, float voxelY, float voxelZ, float baseDistance)
+    {
         if (baseDistance >= -24f && baseDistance <= 24f)
         {
             float displacement = SampleShaderNoise(
-                baseX * 0.014f,
-                baseY * 0.020f,
-                baseZ * 0.014f);
-            density = baseDistance + displacement * 4f;
-        }
-        else if (baseDistance > 24f &&
-                 baseDistance < SparseVoxelField.ProceduralCaveDepthVoxels)
-        {
-            float tunnelA = SampleShaderNoise(
-                baseX * 0.022f,
-                baseY * 0.037f,
-                baseZ * 0.022f);
-            float tunnelB = SampleShaderNoise(
-                baseX * 0.022f + 19.1f,
-                baseY * 0.037f - 31.7f,
-                baseZ * 0.022f + 7.3f);
-            float tunnelField = MathF.Abs(tunnelA) +
-                MathF.Abs(tunnelB) * 0.72f;
-            density = MathF.Min(
-                baseDistance,
-                (tunnelField - 0.24f) * 24f);
+                voxelX * 0.014f, voxelY * 0.020f, voxelZ * 0.014f);
+            return baseDistance + displacement * 4f;
         }
 
-        return -1f + (density + 1f) * edgeBlend;
+        if (baseDistance > 24f && baseDistance < 128f)
+        {
+            float tunnelA = SampleShaderNoise(
+                voxelX * 0.022f, voxelY * 0.037f, voxelZ * 0.022f);
+            float tunnelB = SampleShaderNoise(
+                voxelX * 0.022f + 19.1f,
+                voxelY * 0.037f - 31.7f,
+                voxelZ * 0.022f + 7.3f);
+            float tunnelField = MathF.Abs(tunnelA) + MathF.Abs(tunnelB) * 0.72f;
+            return MathF.Min(baseDistance, (tunnelField - 0.24f) * 24f);
+        }
+
+        return baseDistance;
     }
 
     private static float BoundaryWeightShader(float coordinate, float maximumSample)
