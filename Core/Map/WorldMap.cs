@@ -578,6 +578,25 @@ public sealed class WorldMap
         return top + (bottom - top) * ty;
     }
 
+    /// <summary>
+    /// Copies the compact 1 m procedural base grid. Heights are decimetres;
+    /// material IDs are separate. No vertical voxel storage is materialized.
+    /// </summary>
+    public void CopyBaseSurfaceData(
+        Span<ushort> heights,
+        Span<ushort> materialIds)
+    {
+        if (heights.Length < _surfaceHeights.Length ||
+            materialIds.Length < _columnMaterialIds.Length)
+        {
+            throw new ArgumentException(
+                "Base surface buffers are smaller than the world tile grid.");
+        }
+
+        _surfaceHeights.AsSpan().CopyTo(heights);
+        _columnMaterialIds.AsSpan().CopyTo(materialIds);
+    }
+
     // ============================================================
     // VOXEL STORAGE AND COMPATIBILITY VIEWS
     // SparseVoxelField owns density/material overrides. Height anchors are its

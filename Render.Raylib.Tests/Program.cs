@@ -15,6 +15,7 @@ internal static class Program
         Console.WriteLine($"Runtime: {Environment.Version} | CPU: {Environment.ProcessorCount}");
 
         Run("Chunk input captures a flat 67^3 density window", TestDensityCapture, ref failures);
+        Run("Base surface snapshot copies exact height and material anchors", TestBaseSurfaceCopy, ref failures);
         Run("Adjacent chunks sample the same shared halo plane", TestSharedHalo, ref failures);
         Run("Flat procedural density produces a continuous horizontal surface", TestFlatSurface, ref failures);
         Run("Naive face mesher emits only exposed cubes for a flat surface", TestNaiveFlatSurface, ref failures);
@@ -73,6 +74,29 @@ internal static class Program
         return (
             correct,
             $"cells={input.CellsPerAxis}^3 samples={input.SampleSide}^3 total={input.TotalSamples} potential={input.HasPotentialSurface}");
+    }
+
+    private static (bool Passed, string Detail) TestBaseSurfaceCopy()
+    {
+        WorldMap world = new(regionsX: 1, regionsY: 1, layerCount: 16);
+        long baseVersion = world.Voxels.BaseVersion;
+        world.SetRegionSolidHeight(0, 0, height: 12, materialId: 7);
+
+        int count = world.TileWidth * world.TileHeight;
+        ushort[] heights = new ushort[count];
+        ushort[] materials = new ushort[count];
+        world.CopyBaseSurfaceData(heights, materials);
+
+        bool copied = world.Voxels.BaseVersion > baseVersion &&
+            heights[0] == 12 &&
+            heights[count - 1] == 12 &&
+            materials[0] == 7 &&
+            materials[count - 1] == 7;
+
+        return (
+            copied,
+            $"tiles={count} first=({heights[0]},{materials[0]}) " +
+            $"last=({heights[^1]},{materials[^1]}) baseVersion={baseVersion}->{world.Voxels.BaseVersion}");
     }
 
     private static (bool Passed, string Detail) TestSharedHalo()
