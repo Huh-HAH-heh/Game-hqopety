@@ -262,10 +262,9 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
                     stepLength = min(stepLength, 0.10);
                 }
 
-                // Match the march interval to the ray's pixel footprint. This
-                // does not alter field data or replace geometry with a lower LOD.
-                float pixelFootprint = t * 2.0 * tangent / max(uResolution.y, 1.0);
-                stepLength = min(stepLength, max(0.10, pixelFootprint * 0.5));
+                // Step is bounded by the conservative field-distance estimate.
+                // Do not cap it by pixel footprint: that would exhaust the fixed
+                // iteration budget before a ray crosses a large world.
                 stepLength = min(stepLength, farDistance - t);
 
                 previousT = t;
