@@ -31,6 +31,14 @@ internal sealed class VoxelMeshData
     public int IndexCount { get; }
     public int TriangleCount => IndexCount / 3;
 
+    // Payload counts live geometry; capacity counts the actual ArrayPool rentals.
+    internal long CpuPayloadBytes => (long)VertexCount * 28L + (long)IndexCount * sizeof(ushort);
+    internal long CpuArrayCapacityBytes =>
+        (long)_vertices.Length * 12L +
+        (long)_normals.Length * 12L +
+        _colors.Length +
+        (long)_indices.Length * sizeof(ushort);
+
     public VoxelMeshData(
         Vector3[] vertices, Vector3[] normals, byte[] colors, ushort[] indices,
         int vertexCount, int indexCount)
@@ -112,6 +120,8 @@ internal sealed class VoxelChunkBuildInput : IDisposable
     public int SamplePlane { get; }
     public int TotalSamples { get; }
     public int Step { get; }
+    internal long DensityPayloadBytes => (long)TotalSamples * sizeof(float);
+    internal long DensityArrayCapacityBytes => (long)Densities.Length * sizeof(float);
     public bool IsCaptured { get; private set; }
     public bool HasPotentialSurface { get; private set; }
 
