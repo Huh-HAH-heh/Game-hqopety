@@ -111,52 +111,73 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             slope = vec2(derivativeX, derivativeZ) * 0.1;
         }
 
+        float BoundaryWeight(float coordinate, float maximumSample)
+        {
+            if (coordinate < 0.0)
+                return clamp(coordinate + 1.0, 0.0, 1.0);
+            if (coordinate > maximumSample)
+                return clamp(maximumSample + 1.0 - coordinate, 0.0, 1.0);
+            return 1.0;
+        }
+
         float TerrainDensity(vec3 worldPosition, out float baseDistance)
         {
             baseDistance = -1.0;
-
-            if (worldPosition.x < 0.0 ||
-                worldPosition.y < 0.0 ||
-                worldPosition.z < 0.0 ||
-                worldPosition.x > uWorldSize.x ||
-                worldPosition.y > uWorldSize.y ||
-                worldPosition.z > uWorldSize.z)
-            {
-                return -1.0;
-            }
 
             if (uCutEnabled != 0 && worldPosition.y > uCutHeight)
                 return -1.0;
 
             vec3 voxel = worldPosition * 10.0 - vec3(0.5);
+            vec3 sampleSize = uWorldSize * 10.0;
+            if (any(lessThan(voxel, vec3(-1.0))) ||
+                any(greaterThanEqual(voxel, sampleSize)))
+                return -1.0;
+
+            vec3 boundaryVoxel = clamp(
+                voxel,
+                vec3(0.0),
+                sampleSize - vec3(1.0));
+            float boundaryBlend =
+                BoundaryWeight(voxel.x, sampleSize.x - 1.0) *
+                BoundaryWeight(voxel.y, sampleSize.y - 1.0) *
+                BoundaryWeight(voxel.z, sampleSize.z - 1.0);
+
+            vec2 surfaceWorldXZ =
+                (boundaryVoxel.xz + vec2(0.5)) * 0.1;
             float surfaceHeight;
             vec2 slope;
-            SampleBaseSurface(worldPosition.xz, surfaceHeight, slope);
+            SampleBaseSurface(surfaceWorldXZ, surfaceHeight, slope);
 
             float gradientLength = sqrt(1.0 + dot(slope, slope));
-            baseDistance = (surfaceHeight - (voxel.y + 0.5)) / gradientLength;
+            baseDistance =
+                (surfaceHeight - (boundaryVoxel.y + 0.5)) / gradientLength;
 
+            float density = baseDistance;
             if (baseDistance >= -24.0 && baseDistance <= 24.0)
             {
-                float surfaceNoise = Noise3D(
-                    vec3(voxel.x * 0.014, voxel.y * 0.020, voxel.z * 0.014));
-                return baseDistance + surfaceNoise * 4.0;
+                float surfaceNoise = Noise3D(vec3(
+                    boundaryVoxel.x * 0.014,
+                    boundaryVoxel.y * 0.020,
+                    boundaryVoxel.z * 0.014));
+                density = baseDistance + surfaceNoise * 4.0;
             }
-
-            if (baseDistance > 24.0 && baseDistance < 128.0)
+            else if (baseDistance > 24.0 && baseDistance < 128.0)
             {
-                float tunnelA = Noise3D(
-                    vec3(voxel.x * 0.022, voxel.y * 0.037, voxel.z * 0.022));
-                float tunnelB = Noise3D(
-                    vec3(
-                        voxel.x * 0.022 + 19.1,
-                        voxel.y * 0.037 - 31.7,
-                        voxel.z * 0.022 + 7.3));
+                float tunnelA = Noise3D(vec3(
+                    boundaryVoxel.x * 0.022,
+                    boundaryVoxel.y * 0.037,
+                    boundaryVoxel.z * 0.022));
+                float tunnelB = Noise3D(vec3(
+                    boundaryVoxel.x * 0.022 + 19.1,
+                    boundaryVoxel.y * 0.037 - 31.7,
+                    boundaryVoxel.z * 0.022 + 7.3));
                 float tunnelField = abs(tunnelA) + abs(tunnelB) * 0.72;
-                return min(baseDistance, (tunnelField - 0.24) * 24.0);
+                density = min(baseDistance, (tunnelField - 0.24) * 24.0);
             }
 
-            return baseDistance;
+            // SparseVoxelField returns air (-1) for out-of-range samples.
+            // Trilinear sampling therefore blends the final half-cell with air.
+            return mix(-1.0, density, boundaryBlend);
         }
 
         bool IntersectWorld(
