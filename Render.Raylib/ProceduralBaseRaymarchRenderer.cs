@@ -111,6 +111,73 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             slope = vec2(derivativeX, derivativeZ) * 0.1;
         }
 
+        float BaseVoxelDensity(ivec3 voxel)
+        {
+            ivec3 sampleSize = ivec3(round(uWorldSize * 10.0));
+            if (any(lessThan(voxel, ivec3(0))) ||
+                any(greaterThanEqual(voxel, sampleSize)))
+                return -1.0;
+
+            vec2 sampleWorldXZ =
+                (vec2(voxel.xz) + vec2(0.5)) * 0.1;
+            float surfaceHeight;
+            vec2 slope;
+            SampleBaseSurface(sampleWorldXZ, surfaceHeight, slope);
+
+            float gradientLength = sqrt(1.0 + dot(slope, slope));
+            float baseDistance =
+                (surfaceHeight - (float(voxel.y) + 0.5)) / gradientLength;
+
+            if (baseDistance >= -24.0 && baseDistance <= 24.0)
+            {
+                float surfaceNoise = Noise3D(vec3(
+                    float(voxel.x) * 0.014,
+                    float(voxel.y) * 0.020,
+                    float(voxel.z) * 0.014));
+                return baseDistance + surfaceNoise * 4.0;
+            }
+
+            if (baseDistance > 24.0 && baseDistance < 128.0)
+            {
+                float tunnelA = Noise3D(vec3(
+                    float(voxel.x) * 0.022,
+                    float(voxel.y) * 0.037,
+                    float(voxel.z) * 0.022));
+                float tunnelB = Noise3D(vec3(
+                    float(voxel.x) * 0.022 + 19.1,
+                    float(voxel.y) * 0.037 - 31.7,
+                    float(voxel.z) * 0.022 + 7.3));
+                float tunnelField = abs(tunnelA) + abs(tunnelB) * 0.72;
+                return min(baseDistance, (tunnelField - 0.24) * 24.0);
+            }
+
+            return baseDistance;
+        }
+
+        float SampleBaseTrilinearDensity(vec3 voxel)
+        {
+            ivec3 cell = ivec3(floor(voxel));
+            vec3 blend = fract(voxel);
+
+            float d000 = BaseVoxelDensity(cell);
+            float d100 = BaseVoxelDensity(cell + ivec3(1, 0, 0));
+            float d010 = BaseVoxelDensity(cell + ivec3(0, 1, 0));
+            float d110 = BaseVoxelDensity(cell + ivec3(1, 1, 0));
+            float d001 = BaseVoxelDensity(cell + ivec3(0, 0, 1));
+            float d101 = BaseVoxelDensity(cell + ivec3(1, 0, 1));
+            float d011 = BaseVoxelDensity(cell + ivec3(0, 1, 1));
+            float d111 = BaseVoxelDensity(cell + ivec3(1, 1, 1));
+
+            float x00 = mix(d000, d100, blend.x);
+            float x10 = mix(d010, d110, blend.x);
+            float x01 = mix(d001, d101, blend.x);
+            float x11 = mix(d011, d111, blend.x);
+            return mix(
+                mix(x00, x10, blend.y),
+                mix(x01, x11, blend.y),
+                blend.z);
+        }
+
         float BoundaryWeight(float coordinate, float maximumSample)
         {
             if (coordinate < 0.0)
@@ -151,6 +218,13 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             float gradientLength = sqrt(1.0 + dot(slope, slope));
             baseDistance =
                 (surfaceHeight - (boundaryVoxel.y + 0.5)) / gradientLength;
+
+            float branchDistance = min(
+                abs(baseDistance + 24.0),
+                min(abs(baseDistance - 24.0), abs(baseDistance - 128.0)));
+            float branchGuard = 2.0 + abs(slope.x) + abs(slope.y);
+            if (branchDistance < branchGuard)
+                return SampleBaseTrilinearDensity(voxel);
 
             float density = baseDistance;
             if (baseDistance >= -24.0 && baseDistance <= 24.0)
