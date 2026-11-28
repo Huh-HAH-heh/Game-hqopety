@@ -22,8 +22,8 @@ The voxel field, 3D mesher, sphere/capsule/box/ramp CSG, plane flattening, paint
 | Sparse large-world storage | 16³ bricks only where edits exist; sparse entries per channel with dense promotion/demotion | Implemented in source; target memory measurement pending |
 | Expandable voxel bounds | Field grows logically without allocating full volume; new space is air | Implemented; legacy tile/nav dimensions remain fixed |
 | Save migration | Compact v3 overrides; v2 dense-brick saves accepted by loader | Implemented in source; existing files not locally exercised |
-| Real 3D surface | Surface Nets isosurface from the signed-density field, not XY height extrusion | Met in source; visual seam acceptance remains pending |
-| Smooth surface normals | Density-gradient normals | Met in source; visual verification pending |
+| Real 3D surface | Active runtime baseline emits exposed cube faces from positive/negative density samples. The previous Surface Nets builder remains in source but is bypassed by the renderer. | Naive block geometry is intentional for this experiment; visual acceptance pending |
+| Smooth surface normals | Active baseline uses six axis-aligned face normals. Density-gradient Surface Nets normals remain in the bypassed builder. | Deliberately disabled for the naive baseline |
 | Overhangs and arches | Additive sphere/capsule/box CSG can create disconnected solid volumes and air underneath | Met in source |
 | Tunnels and caves | Subtractive sphere/capsule/box CSG | Met in source |
 | Material painting | PaintSphere writes per-cell material IDs | Met in source |
@@ -33,13 +33,13 @@ The voxel field, 3D mesher, sphere/capsule/box/ramp CSG, plane flattening, paint
 | Camera editing | Camera raycast into the same density field; F3 tool cycle and mouse application | Met in source |
 | Horizontal cutaway | Temporarily disabled in the renderer acceptance path. Shader clipping is forced off; cut-cap build, upload and draw are not scheduled. Previous cap implementation remains dormant for later rework. | Intentionally disabled while validating full-field rendering |
 | Local mesh rebuild | Field bounds dirty only intersecting cached 3D chunks and sampling neighbours | Met in source |
-| Feature-preserving mesh decimation | Per-packet conservative QEM after Surface Nets. Only manifold interior edges with compatible vertex normals are candidates; packet boundaries/non-manifold edges and per-vertex material/color seams are locked. Link condition, incident-face normal/area checks and a 0.02 m plane-deviation ceiling gate collapses. | CI build and synthetic planar-hole/material-seam test pass; target-terrain visual acceptance pending |
+| Feature-preserving mesh decimation | QEM is bypassed by the active naive exposed-face builder. The previous Surface Nets + QEM implementation remains available in source but is not called by the renderer. | Deliberately disabled for the simple baseline |
 | Distance LOD | Temporarily disabled. Every chunk across the complete field bounds is built at fixed Step=4 (0.4 m sample interval), independent of camera distance. Camera distance only prioritizes build order; it does not cull chunks. | Fixed-step mode retained; compile/runtime verification belongs to the active CI run |
 | Multi-level navigation | `VoxelNavigationSystem` samples multiple upward surfaces in edited regions and runs local 0.5 m A* on `(X,Y,floor)` nodes; portal-linked routes cross adjacent 128 m regions and local edits invalidate only affected routes | Partially met: portal corridor selection tries two Manhattan orders, not a global portal-graph optimum |
 | Physics/collision from voxels | Movement in edited regions queries SDF support surfaces and a vertical capsule against the same 3D field; unsupported pawns integrate gravity and land on voxel floors | Partially met: pawn-pawn contact remains the horizontal crowd solver; no rigid-body/rolling terrain debris |
 | Save/load of edited chunks | Compressed versioned chunk serializer plus atomic world-file save/load; Raylib viewer autosaves edits and restores them at startup | Met for the Raylib terrain viewer; campaign/world seed migration still needs integration |
 | Undo/redo and edit history | Bounded 16-step / 64 MiB chunk-snapshot history; F7 undo and F8 redo in the Raylib editor | Met for in-session edit operations; history is intentionally not persisted between launches |
-| Indexed mesh packets | `MaximumVerticesPerMesh=60,000`, `MaximumIndicesPerMesh=270,000`; Surface Nets reuses existing packet vertices before flushing; QEM can lower packet index payload without changing Step=4 | Release build and CPU terrain suite pass in CI; Raylib upload/draw and target-GPU behavior still require runtime validation |
+| Indexed mesh packets | Active baseline emits four independent vertices and six indices per exposed cube face; packets still use 60,000-vertex / 270,000-index limits. No cross-face vertex reuse or QEM reduction. | Current CI run pending; Raylib upload/draw and target-GPU behavior still require runtime validation |
 | GPU page allocator | Region reserve reduced from 12.5% to about 3.125%; same-mesh cache/hash path retained; replacement appends new ranges before releasing old regions; frame diagnostics separate actual, reserved and physical counts | Implemented in source; index-space fragmentation and transactional replacement still need runtime measurements |
 | Measured performance | Sparse storage and per-frame build budgets exist; no target-PC benchmark has been run | Unverified |
 
@@ -50,6 +50,12 @@ The renderer currently uses one fixed Step=4 sampling interval (0.4 m) for every
 Cutaway is also bypassed: the cut uniform is always disabled, and no cap build, upload or draw is requested. The cut implementation remains in the source but is dormant.
 
 This is a diagnostic mode to establish stable full-map coverage before reintroducing optional features. Step=4 is the current finest configured whole-world mode, not the native 0.1 m voxel interval. Do not describe it as full native voxel resolution. LOD must not be re-enabled until mixed-step transition geometry is implemented and visually accepted. Cutaway must be reintroduced separately without rebuilding or re-uploading the outer terrain mesh.
+
+### Temporary naive geometry baseline
+
+The renderer currently calls `BuildNaiveSurfaceData` instead of the Surface Nets + QEM path. It scans every sampled solid cell in a chunk, checks its six density neighbours and emits one independent quad for each exposed side. Vertices are not shared between faces; there is no greedy face merging, Surface Nets, QEM or distance-dependent LOD in this build path. The density snapshot, build queue, chunk cache, GPU page allocator and indexed upload path remain unchanged.
+
+At Step=4 this creates blocky geometry at a 0.4 m sampling interval. Small features narrower than that interval can disappear. This is a deliberately crude diagnostic baseline, not the final terrain representation. A flat 64×64 sample plane produces 4,096 quads, 16,384 vertices and 8,192 triangles in the CPU test.
 
 ## Architecture
 
