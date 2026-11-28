@@ -5,6 +5,8 @@
 **Runtime configuration baseline:** 45f86734ef7373be9a6a0160d59dd7256e27ed2e  
 **CPU test harness extended through:** 6b5b51cfeaf472802376c5f08a460264dc9e6445  
 **GPU byte diagnostics added through:** 3ce9998952e3fac567017d5685d4f4695d302305  
+**Base raymarch prototype:** b000ed2488e99ca191f34b19e2c91aecb25216f0  
+**Verified parity run:** 46203859368  
 **Inspection date:** 2026-11-28
 
 This document records source-level facts. It does not claim that GPU behaviour or target-PC performance was measured during this inspection.
@@ -198,6 +200,57 @@ The geometry upload counter no longer counts empty page-buffer creation as a mes
 
 These are payload/capacity estimates derived from the four Raylib Mesh arrays. They do not include OpenGL driver metadata, alignment overhead, hidden staging copies or other non-terrain GPU resources. A live viewer run is still required to verify physical GPU behaviour.
 
-## 10. Baseline rule
+
+## 11. Experimental full-world procedural base raymarch
+
+Files:
+- `Core/Map/WorldMap.cs`: `CopyBaseSurfaceData` exports compact 1 m height/material anchors.
+- `Render.Raylib/ProceduralBaseRaymarchRenderer.cs`: one fullscreen shader pass over the procedural base field.
+- `Render.Raylib/RaylibTerrainViewer.cs`: F10-only experiment toggle.
+
+This is an isolated base terrain experiment. It is not the active renderer and is not the complete terrain solution.
+
+### Source texture and memory
+
+The 2304 × 2304 m world has one compact height/material anchor per 1 m tile. The experiment uploads these anchors into one 2304 × 2304 RGBA8 texture:
+
+- R/G encode the 16-bit height value.
+- B/A encode the 16-bit material ID payload.
+- Raw payload: 21,233,664 bytes = 20.25 MiB.
+
+The shader currently reads the height channels only. Material-specific shading is not implemented. The texture is refreshed only when `Voxels.BaseVersion` changes; ordinary sparse-edit revisions do not upload it again.
+
+### Density and normal parity
+
+Every ray sample evaluates the eight surrounding 0.1 m base-density lattice samples, then applies the same X → Y → Z trilinear interpolation as `SparseVoxelField.SampleDensity`. The eight corners share four unique XZ columns, so height/slope data is fetched once per column and reused for both Y layers.
+
+CI run `46203859368` completed the Release build and terrain suite successfully:
+
+- Lattice samples: 21,632; mismatches: 0; maximum density error: 0.000034.
+- Subvoxel samples: 21,294; mismatches: 0; maximum density error: 0.015236 voxel units (~1.52 mm).
+- Eight-corner samples: 170,352; mismatches: 0; maximum corner error: 0.
+- Normal direction: 21,294 samples; maximum angle error: 0.048° (acceptance limit: 0.5°).
+- Relative gradient-length error: maximum 0.000981 (0.0981%).
+
+The gradient test compares the shader's analytic derivative of the trilinear field with a central-difference reference taken inside the same trilinear cell. The normal comparison uses direction because the renderer normalizes the gradient before lighting.
+
+These are CPU reference tests. The headless CI runner does not compile the GLSL string or execute it on a graphics driver.
+
+### F10 behaviour and limitations
+
+F10 toggles the experiment while the viewer menu is closed. It releases the normal voxel renderer and issues one fullscreen draw. Press F10 again to recreate the normal voxel renderer.
+
+While the experiment is active:
+- sparse edited density bricks and material overrides are not sampled or rendered;
+- voxel editing is disabled;
+- material IDs are uploaded but not used for surface shading;
+- cutaway is disabled;
+- no actual GPU frame-time or physical-VRAM measurement exists.
+
+The log field `cpuSubmitMs` measures CPU command submission around `DrawRectangle`, not GPU execution time.
+
+Do not replace the normal voxel renderer with this prototype until sparse-edit lookup/rendering and live-GPU acceptance tests are complete.
+
+## 12. Baseline rule
 
 Do not silently treat this diagnostic baseline as the target design. The roadmap must remove the full-field work queue, replace the active naive mesher, add explicit byte budgets and preserve the sparse field as the only terrain source of truth.
