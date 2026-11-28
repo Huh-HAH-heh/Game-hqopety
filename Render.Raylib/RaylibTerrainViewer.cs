@@ -111,6 +111,8 @@ public static class RaylibTerrainViewer
         RaylibPauseMenu menu = new(settings);
         RaylibLayerSlicePanel layerPanel = new();
         RaylibTerrainRenderer? renderer = null;
+        ProceduralBaseRaymarchRenderer? baseRaymarchRenderer = null;
+        bool baseRaymarchActive = false;
         bool cutawayMode = false;
         float maximumCutHeight = Math.Max(
             0f,
@@ -182,6 +184,61 @@ public static class RaylibTerrainViewer
 
 
                 RaylibMenuAction menuAction = menu.Update();
+
+                if (!menu.IsOpen && IsKeyPressed(KeyboardKey.F10))
+                {
+                    if (baseRaymarchActive)
+                    {
+                        try
+                        {
+                            terrain.RefreshFromWorld(worldMap);
+                            RaylibTerrainRenderer replacement = new(
+                                terrain,
+                                menu.Settings.Palette,
+                                menu.Settings.TerrainMode,
+                                renderLogger);
+                            renderer = replacement;
+                            baseRaymarchActive = false;
+                            baseRaymarchRenderer?.Dispose();
+                            baseRaymarchRenderer = null;
+                            voxelStrokeActive = false;
+                            renderLogger.Write(
+                                RenderLogMode.ErrorsOnly,
+                                "PROCEDURAL_RAYMARCH_TOGGLE",
+                                "enabled=false backend=voxel-renderer");
+                        }
+                        catch (Exception exception)
+                        {
+                            renderLogger.Error("VOXEL_RENDERER_RESTART_FAILED", exception.ToString());
+                            Console.Error.WriteLine($"[Terrain] Could not restore voxel renderer: {exception.Message}");
+                        }
+                    }
+                    else
+                    {
+                        try
+                        {
+                            baseRaymarchRenderer ??= new ProceduralBaseRaymarchRenderer(
+                                worldMap,
+                                menu.Settings.Palette,
+                                renderLogger);
+
+                            renderer?.Dispose();
+                            renderer = null;
+                            baseRaymarchActive = true;
+                            voxelStrokeActive = false;
+                            renderLogger.Write(
+                                RenderLogMode.ErrorsOnly,
+                                "PROCEDURAL_RAYMARCH_TOGGLE",
+                                "enabled=true source=procedural-base sparse-edits=not-rendered");
+                        }
+                        catch (Exception exception)
+                        {
+                            renderLogger.Error("PROCEDURAL_RAYMARCH_START_FAILED", exception.ToString());
+                            Console.Error.WriteLine($"[Raymarch] Could not start prototype: {exception.Message}");
+                        }
+                    }
+                }
+
                 if (menuAction != RaylibMenuAction.None)
                     renderLogger.Write(RenderLogMode.Detailed, "MENU_ACTION", $"action={menuAction}");
 
@@ -225,7 +282,11 @@ public static class RaylibTerrainViewer
                         break;
 
                     case RaylibMenuAction.RebuildTerrainMode:
-                        renderer.Dispose();
+                        renderer?.Dispose();
+                        renderer = null;
+                        baseRaymarchActive = false;
+                        baseRaymarchRenderer?.Dispose();
+                        baseRaymarchRenderer = null;
                         terrain = TerrainRenderSnapshot.Create(
                             worldMap,
                             menu.Settings.TerrainMode);
@@ -268,7 +329,8 @@ public static class RaylibTerrainViewer
 
                 if (menu.PaletteRevision != appliedPaletteRevision)
                 {
-                    renderer.SetPalette(menu.Settings.Palette);
+                    renderer?.SetPalette(menu.Settings.Palette);
+                    baseRaymarchRenderer?.SetPalette(menu.Settings.Palette);
                     appliedPaletteRevision = menu.PaletteRevision;
                 }
 
@@ -286,7 +348,8 @@ public static class RaylibTerrainViewer
                         cameraWheel,
                         mouseInputEnabled: !layerPanel.IsPointerOverPanel(GetMousePosition()));
 
-                    if (menu.Settings.TerrainMode == TerrainRenderMode.Voxel)
+                    if (!baseRaymarchActive &&
+                        menu.Settings.TerrainMode == TerrainRenderMode.Voxel)
                     {
                         if (IsKeyPressed(KeyboardKey.F3))
                         {
@@ -513,7 +576,7 @@ public static class RaylibTerrainViewer
                 bool terrainChanged = terrain.RefreshFromWorld(worldMap);
                 terrain.DisableCutaway();
                 if (terrainChanged)
-                    renderer.Synchronize(terrain);
+                    renderer?.Synchronize(terrain);
 
                 if (terrainChanged && renderLogger.IsEnabled(RenderLogMode.Detailed))
                     renderLogger.Write(RenderLogMode.Detailed, "WORLD_SYNC",
@@ -544,19 +607,39 @@ public static class RaylibTerrainViewer
                 ClearBackground(menu.Settings.Palette.Background.ToRaylibColor());
 
                 long terrainDrawStarted = Stopwatch.GetTimestamp();
-                renderer.Draw(
-                    terrain,
-                    camera.Camera,
-                    GetScreenWidth(),
-                    GetScreenHeight(),
-                    menu.Settings.RenderDistanceMeters);
+                if (baseRaymarchActive)
+                {
+                    baseRaymarchRenderer!.Draw(
+                        worldMap,
+                        camera.Camera,
+                        GetScreenWidth(),
+                        GetScreenHeight(),
+                        cutEnabled: false,
+                        cutHeightMeters: menu.Settings.CutawayHeightMeters);
+                    DrawText(
+                        "EXPERIMENTAL BASE RAYMARCH | SPARSE VOXEL EDITS NOT RENDERED | F10: RETURN",
+                        18, 18, 16, new Color(255, 190, 64, 255));
+                }
+                else
+                {
+                    renderer!.Draw(
+                        terrain,
+                        camera.Camera,
+                        GetScreenWidth(),
+                        GetScreenHeight(),
+                        menu.Settings.RenderDistanceMeters);
+                }
+
                 double terrainDrawMs = Stopwatch.GetElapsedTime(terrainDrawStarted).TotalMilliseconds;
                 if (renderLogger.IsEnabled(RenderLogMode.Detailed))
                     renderLogger.Write(RenderLogMode.Detailed, "RENDER_PASS",
-                        $"name=terrain-3d elapsedMs={terrainDrawMs:0.000} draws={renderer.DrawCallsLastFrame} visible={renderer.VisibleRegionsLastFrame} rebuilt={renderer.RebuiltRegions}");
+                        $"name={(baseRaymarchActive ? "procedural-base-raymarch" : "terrain-3d")} elapsedMs={terrainDrawMs:0.000} " +
+                        $"draws={(baseRaymarchActive ? 1 : renderer!.DrawCallsLastFrame)} " +
+                        $"visible={(baseRaymarchActive ? "full-world" : renderer!.VisibleRegionsLastFrame.ToString())} " +
+                        $"rebuilt={(baseRaymarchActive ? 0 : renderer!.RebuiltRegions)}");
 
                 double hudMs = 0d;
-                if (menu.ShowHud)
+                if (menu.ShowHud && !baseRaymarchActive)
                 {
                     long hudStarted = Stopwatch.GetTimestamp();
                     DrawHud(
@@ -577,7 +660,7 @@ public static class RaylibTerrainViewer
                 }
 
                 double layerPanelMs = 0d;
-                if (!menu.IsOpen)
+                if (!menu.IsOpen && !baseRaymarchActive)
                 {
                     long layerStarted = Stopwatch.GetTimestamp();
                     layerPanel.Draw(menu.Settings, maximumCutHeight, menu.HudFont);
@@ -600,7 +683,7 @@ public static class RaylibTerrainViewer
                         $"terrain3dMs={terrainDrawMs:0.000} hudMs={hudMs:0.000} layerPanelMs={layerPanelMs:0.000} menuMs={menuMs:0.000} totalMs={frameMs:0.000}");
                 if (renderLogger.IsEnabled(RenderLogMode.FrameSummary))
                     renderLogger.Write(RenderLogMode.FrameSummary, "FRAME",
-                        $"fps={GetFPS()} dtMs={deltaTime * 1000f:0.000} ms={frameMs:0.000} viewport={GetScreenWidth()}x{GetScreenHeight()} mode={menu.Settings.TerrainMode} cameraMode={menu.Settings.CameraMode} camera=({camera.Camera.Position.X:0.0},{camera.Camera.Position.Y:0.0},{camera.Camera.Position.Z:0.0}) target=({camera.Camera.Target.X:0.0},{camera.Camera.Target.Y:0.0},{camera.Camera.Target.Z:0.0}) cutaway=disabled visible={renderer.VisibleRegionsLastFrame} draws={renderer.DrawCallsLastFrame} rebuilt={renderer.RebuiltRegions} chunks={renderer.CachedVoxelChunks} workers={renderer.VoxelMeshWorkers} queue={renderer.VoxelPendingMeshJobs} results={renderer.VoxelCompletedMeshResultsPending} uploads={renderer.VoxelGpuUploadsLastFrame} gpuMs={renderer.VoxelGpuUploadMilliseconds:0.000}");
+                        $"fps={GetFPS()} dtMs={deltaTime * 1000f:0.000} ms={frameMs:0.000} viewport={GetScreenWidth()}x{GetScreenHeight()} mode={(baseRaymarchActive ? "BaseRaymarch" : menu.Settings.TerrainMode.ToString())} cameraMode={menu.Settings.CameraMode} camera=({camera.Camera.Position.X:0.0},{camera.Camera.Position.Y:0.0},{camera.Camera.Position.Z:0.0}) target=({camera.Camera.Target.X:0.0},{camera.Camera.Target.Y:0.0},{camera.Camera.Target.Z:0.0}) cutaway=disabled visible={(baseRaymarchActive ? "full-world" : renderer!.VisibleRegionsLastFrame.ToString())} draws={(baseRaymarchActive ? 1 : renderer!.DrawCallsLastFrame)} rebuilt={(baseRaymarchActive ? 0 : renderer!.RebuiltRegions)} chunks={(baseRaymarchActive ? 0 : renderer!.CachedVoxelChunks)} workers={(baseRaymarchActive ? 0 : renderer!.VoxelMeshWorkers)} queue={(baseRaymarchActive ? 0 : renderer!.VoxelPendingMeshJobs)} results={(baseRaymarchActive ? 0 : renderer!.VoxelCompletedMeshResultsPending)} uploads={(baseRaymarchActive ? 0 : renderer!.VoxelGpuUploadsLastFrame)} gpuMs={(baseRaymarchActive ? 0 : renderer!.VoxelGpuUploadMilliseconds):0.000}");
             }
         }
         catch (Exception exception)
@@ -628,6 +711,7 @@ public static class RaylibTerrainViewer
 
             camera.ReleaseMouse();
             menu.Dispose();
+            baseRaymarchRenderer?.Dispose();
             renderer?.Dispose();
             CloseWindow();
         }
