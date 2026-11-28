@@ -127,6 +127,10 @@ internal static class Program
         int subvoxelMismatches = 0;
         float maximumError = 0f;
         float maximumSubvoxelError = 0f;
+        Vector3 maximumSubvoxelPosition = default;
+        float maximumShaderDensity = 0f;
+        float maximumSourceDensity = 0f;
+        List<string> mismatchDetails = new(12);
 
         foreach (int z in sampleZ)
         foreach (int x in sampleX)
@@ -164,16 +168,31 @@ internal static class Program
                 subvoxelX, subvoxelY, subvoxelZ);
             float subvoxelError = MathF.Abs(shaderSubvoxel - sourceSubvoxel);
             maximumSubvoxelError = MathF.Max(maximumSubvoxelError, subvoxelError);
+            if (subvoxelError > maximumSubvoxelError - 1e-7f)
+            {
+                maximumSubvoxelPosition = new Vector3(subvoxelX, subvoxelY, subvoxelZ);
+                maximumShaderDensity = shaderSubvoxel;
+                maximumSourceDensity = sourceSubvoxel;
+            }
             subvoxelCompared++;
 
             if (subvoxelError > 0.05f)
+            {
                 subvoxelMismatches++;
+                if (mismatchDetails.Count < 12)
+                    mismatchDetails.Add(
+                        $"p=({subvoxelX:0.00},{subvoxelY:0.00},{subvoxelZ:0.00}) " +
+                        $"shader={shaderSubvoxel:0.000} source={sourceSubvoxel:0.000} " +
+                        $"error={subvoxelError:0.000}");
+            }
         }
 
         return (
             mismatches == 0 && subvoxelMismatches == 0,
             $"grid={compared} mismatches={mismatches} maxError={maximumError:0.000000} " +
-            $"subvoxel={subvoxelCompared} mismatches={subvoxelMismatches} maxError={maximumSubvoxelError:0.000000}");
+            $"subvoxel={subvoxelCompared} mismatches={subvoxelMismatches} maxError={maximumSubvoxelError:0.000000} " +
+            $"maxAt={maximumSubvoxelPosition} shader={maximumShaderDensity:0.000} source={maximumSourceDensity:0.000} " +
+            string.Join(" | ", mismatchDetails));
     }
 
     private static float SampleShaderBaseDensity(
