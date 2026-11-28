@@ -1096,6 +1096,216 @@ internal static class VoxelChunkMesher
         }
     }
 
+    /// <summary>
+    /// Deliberately simple exposed-face voxel mesher.
+    /// Every solid sample becomes a cube; each of its six faces is checked
+    /// against the neighbouring density sample. No shared vertices, greedy
+    /// merging, Surface Nets or QEM are used.
+    /// </summary>
+    public static VoxelMeshData[] BuildNaiveSurfaceData(
+        VoxelChunkBuildInput input,
+        TerrainPalette palette,
+        out VoxelMeshDecimationStats stats,
+        CancellationToken cancellationToken = default)
+    {
+        stats = default;
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(palette);
+        if (!input.IsCaptured)
+            throw new InvalidOperationException("Voxel density capture must complete before meshing.");
+        if (!input.HasPotentialSurface)
+            return Array.Empty<VoxelMeshData>();
+
+        List<VoxelMeshData> output = new(2);
+        using MeshBatch batch = new(
+            output,
+            Array.Empty<int>(),
+            Array.Empty<int>());
+
+        int faceCount = 0;
+        float voxelSize = SparseVoxelField.VoxelSizeMeters;
+        float halfSize = input.Step * voxelSize * 0.5f;
+
+        try
+        {
+            for (int z = 0; z < input.CellsPerAxis; z++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                for (int y = 0; y < input.CellsPerAxis; y++)
+                for (int x = 0; x < input.CellsPerAxis; x++)
+                {
+                    float density = input.GetDensity(x, y, z);
+                    if (density <= 0f)
+                        continue;
+
+                    bool negativeX = input.GetDensity(x - 1, y, z) <= 0f;
+                    bool positiveX = input.GetDensity(x + 1, y, z) <= 0f;
+                    bool negativeY = input.GetDensity(x, y - 1, z) <= 0f;
+                    bool positiveY = input.GetDensity(x, y + 1, z) <= 0f;
+                    bool negativeZ = input.GetDensity(x, y, z - 1) <= 0f;
+                    bool positiveZ = input.GetDensity(x, y, z + 1) <= 0f;
+
+                    if (!negativeX && !positiveX &&
+                        !negativeY && !positiveY &&
+                        !negativeZ && !positiveZ)
+                        continue;
+
+                    float centerX =
+                        (input.OriginX + x * input.Step + 0.5f) * voxelSize;
+                    float centerY =
+                        (input.OriginY + y * input.Step + 0.5f) * voxelSize;
+                    float centerZ =
+                        (input.OriginZ + z * input.Step + 0.5f) * voxelSize;
+
+                    Vector3 center = new(centerX, centerY, centerZ);
+                    Vector3 extent = new(halfSize, halfSize, halfSize);
+                    Vector3 minimum = center - extent;
+                    Vector3 maximum = center + extent;
+
+                    Color color = GetMaterialColor(
+                        palette,
+                        input.GetMaterialId(x, y, z));
+
+                    if (negativeX)
+                    {
+                        AddNaiveFace(batch, minimum, maximum, 0, color);
+                        faceCount++;
+                    }
+
+                    if (positiveX)
+                    {
+                        AddNaiveFace(batch, minimum, maximum, 1, color);
+                        faceCount++;
+                    }
+
+                    if (negativeY)
+                    {
+                        AddNaiveFace(batch, minimum, maximum, 2, color);
+                        faceCount++;
+                    }
+
+                    if (positiveY)
+                    {
+                        AddNaiveFace(batch, minimum, maximum, 3, color);
+                        faceCount++;
+                    }
+
+                    if (negativeZ)
+                    {
+                        AddNaiveFace(batch, minimum, maximum, 4, color);
+                        faceCount++;
+                    }
+
+                    if (positiveZ)
+                    {
+                        AddNaiveFace(batch, minimum, maximum, 5, color);
+                        faceCount++;
+                    }
+                }
+            }
+
+            batch.Flush();
+            VoxelMeshData[] meshes = output.ToArray();
+
+            int vertices = 0;
+            int indices = 0;
+            foreach (VoxelMeshData mesh in meshes)
+            {
+                vertices += mesh.VertexCount;
+                indices += mesh.IndexCount;
+            }
+
+            int triangles = indices / 3;
+            long bytes = (long)vertices * 28L + (long)indices * sizeof(ushort);
+            stats = new VoxelMeshDecimationStats(
+                vertices,
+                vertices,
+                triangles,
+                triangles,
+                indices,
+                indices,
+                bytes,
+                bytes,
+                0f,
+                0,
+                0);
+
+            return meshes;
+        }
+        catch
+        {
+            foreach (VoxelMeshData mesh in output)
+                mesh.ReturnCpuArrays();
+            throw;
+        }
+    }
+
+    private static void AddNaiveFace(
+        MeshBatch batch,
+        Vector3 minimum,
+        Vector3 maximum,
+        int face,
+        Color color)
+    {
+        switch (face)
+        {
+            case 0: // -X
+                batch.AddQuad(
+                    new Vector3(minimum.X, minimum.Y, minimum.Z),
+                    new Vector3(minimum.X, minimum.Y, maximum.Z),
+                    new Vector3(minimum.X, maximum.Y, maximum.Z),
+                    new Vector3(minimum.X, maximum.Y, minimum.Z),
+                    -Vector3.UnitX, color, frontFace: true);
+                break;
+
+            case 1: // +X
+                batch.AddQuad(
+                    new Vector3(maximum.X, minimum.Y, minimum.Z),
+                    new Vector3(maximum.X, maximum.Y, minimum.Z),
+                    new Vector3(maximum.X, maximum.Y, maximum.Z),
+                    new Vector3(maximum.X, minimum.Y, maximum.Z),
+                    Vector3.UnitX, color, frontFace: true);
+                break;
+
+            case 2: // -Y
+                batch.AddQuad(
+                    new Vector3(minimum.X, minimum.Y, minimum.Z),
+                    new Vector3(maximum.X, minimum.Y, minimum.Z),
+                    new Vector3(maximum.X, minimum.Y, maximum.Z),
+                    new Vector3(minimum.X, minimum.Y, maximum.Z),
+                    -Vector3.UnitY, color, frontFace: true);
+                break;
+
+            case 3: // +Y
+                batch.AddQuad(
+                    new Vector3(minimum.X, maximum.Y, minimum.Z),
+                    new Vector3(minimum.X, maximum.Y, maximum.Z),
+                    new Vector3(maximum.X, maximum.Y, maximum.Z),
+                    new Vector3(maximum.X, maximum.Y, minimum.Z),
+                    Vector3.UnitY, color, frontFace: true);
+                break;
+
+            case 4: // -Z
+                batch.AddQuad(
+                    new Vector3(minimum.X, minimum.Y, minimum.Z),
+                    new Vector3(minimum.X, maximum.Y, minimum.Z),
+                    new Vector3(maximum.X, maximum.Y, minimum.Z),
+                    new Vector3(maximum.X, minimum.Y, minimum.Z),
+                    -Vector3.UnitZ, color, frontFace: true);
+                break;
+
+            case 5: // +Z
+                batch.AddQuad(
+                    new Vector3(minimum.X, minimum.Y, maximum.Z),
+                    new Vector3(maximum.X, minimum.Y, maximum.Z),
+                    new Vector3(maximum.X, maximum.Y, maximum.Z),
+                    new Vector3(minimum.X, maximum.Y, maximum.Z),
+                    Vector3.UnitZ, color, frontFace: true);
+                break;
+        }
+    }
+
     private readonly record struct CutRunKey(
         int StartSampleX,
         int EndSampleX,
