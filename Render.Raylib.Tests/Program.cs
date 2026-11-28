@@ -128,6 +128,9 @@ internal static class Program
         int gradientCompared = 0;
         int gradientMismatches = 0;
         float maximumGradientError = 0f;
+        int cornerCompared = 0;
+        int cornerMismatches = 0;
+        float maximumCornerError = 0f;
         float maximumError = 0f;
         float maximumSubvoxelError = 0f;
         Vector3 maximumSubvoxelPosition = default;
@@ -170,6 +173,35 @@ internal static class Program
                 (subvoxelX + 0.5f) * SparseVoxelField.VoxelSizeMeters,
                 (subvoxelY + 0.5f) * SparseVoxelField.VoxelSizeMeters,
                 (subvoxelZ + 0.5f) * SparseVoxelField.VoxelSizeMeters);
+
+            int cornerX = (int)MathF.Floor(subvoxelX);
+            int cornerY = (int)MathF.Floor(subvoxelY);
+            int cornerZ = (int)MathF.Floor(subvoxelZ);
+            for (int dz = 0; dz <= 1; dz++)
+            for (int dy = 0; dy <= 1; dy++)
+            for (int dx = 0; dx <= 1; dx++)
+            {
+                int sx = cornerX + dx;
+                int sy = cornerY + dy;
+                int sz = cornerZ + dz;
+                float shaderNode = SampleShaderBaseVoxelDensity(
+                    heights, world.TileWidth, world.TileHeight,
+                    world.Voxels.Width, world.Voxels.Height, world.Voxels.Depth,
+                    sx, sy, sz);
+                float sourceNode = world.Voxels.GetDensity(sx, sy, sz);
+                float nodeError = MathF.Abs(shaderNode - sourceNode);
+                maximumCornerError = MathF.Max(maximumCornerError, nodeError);
+                cornerCompared++;
+                if (nodeError > 0.0001f)
+                {
+                    cornerMismatches++;
+                    if (mismatchDetails.Count < 20)
+                        mismatchDetails.Add(
+                            $"corner=({sx},{sy},{sz}) shader={shaderNode:0.000} " +
+                            $"source={sourceNode:0.000} error={nodeError:0.000}");
+                }
+            }
+
             float sourceSubvoxel = world.Voxels.SampleDensity(
                 subvoxelX, subvoxelY, subvoxelZ);
             Vector3 shaderGradient = SampleShaderTrilinearGradient(
@@ -235,9 +267,11 @@ internal static class Program
         }
 
         return (
-            mismatches == 0 && subvoxelMismatches == 0 && gradientMismatches == 0,
+            mismatches == 0 && subvoxelMismatches == 0 &&
+            gradientMismatches == 0 && cornerMismatches == 0,
             $"grid={compared} mismatches={mismatches} maxError={maximumError:0.000000} " +
             $"subvoxel={subvoxelCompared} mismatches={subvoxelMismatches} maxError={maximumSubvoxelError:0.000000} " +
+            $"corners={cornerCompared} mismatches={cornerMismatches} maxError={maximumCornerError:0.000000} " +
             $"gradient={gradientCompared} mismatches={gradientMismatches} maxError={maximumGradientError:0.000000} " +
             $"gradientAt={maximumGradientPosition} shaderGradient={maximumShaderGradient} sourceGradient={maximumSourceGradient} " +
             $"maxAt={maximumSubvoxelPosition} shader={maximumShaderDensity:0.000} source={maximumSourceDensity:0.000} " +
