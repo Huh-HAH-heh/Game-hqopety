@@ -28,6 +28,7 @@ internal static class Program
         Run("Three-dimensional tunnel walls are meshed inside solid terrain", TestTunnelSurface, ref failures);
         Run("Empty chunks exit before Surface Nets", TestEmptyField, ref failures);
         Run("Density capture observes cancellation", TestCaptureCancellation, ref failures);
+        Run("Mesher cancellation stops a stale build", TestMesherCancellation, ref failures);
         Run("Surface normals are finite and normalized", TestNormalQuality, ref failures);
         Run("QEM reduces planar geometry while preserving outer and hole boundaries", TestQemPreservesBoundariesAndHole, ref failures);
 
@@ -77,22 +78,38 @@ internal static class Program
     private static (bool Passed, string Detail) TestSharedHalo()
     {
         SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 80);
-        using VoxelChunkBuildInput left = Capture(field, 1, 1, 1);
-        using VoxelChunkBuildInput right = Capture(field, 2, 1, 1);
+        using VoxelChunkBuildInput center = Capture(field, 1, 1, 1);
+        using VoxelChunkBuildInput xNeighbor = Capture(field, 2, 1, 1);
+        using VoxelChunkBuildInput yNeighbor = Capture(field, 1, 2, 1);
+        using VoxelChunkBuildInput zNeighbor = Capture(field, 1, 1, 2);
 
-        int mismatches = 0;
-        for (int z = -1; z <= 65; z++)
-        for (int y = -1; y <= 65; y++)
+        int xMismatches = 0;
+        int yMismatches = 0;
+        int zMismatches = 0;
+
+        for (int b = -1; b <= 65; b++)
+        for (int a = -1; a <= 65; a++)
         {
             if (MathF.Abs(
-                left.GetDensity(64, y, z) -
-                right.GetDensity(0, y, z)) > 1e-6f)
-            {
-                mismatches++;
-            }
+                center.GetDensity(64, a, b) -
+                xNeighbor.GetDensity(0, a, b)) > 1e-6f)
+                xMismatches++;
+
+            if (MathF.Abs(
+                center.GetDensity(a, 64, b) -
+                yNeighbor.GetDensity(a, 0, b)) > 1e-6f)
+                yMismatches++;
+
+            if (MathF.Abs(
+                center.GetDensity(a, b, 64) -
+                zNeighbor.GetDensity(a, b, 0)) > 1e-6f)
+                zMismatches++;
         }
 
-        return (mismatches == 0, $"shared density samples mismatches={mismatches}");
+        int mismatches = xMismatches + yMismatches + zMismatches;
+        return (
+            mismatches == 0,
+            $"shared halo mismatches X={xMismatches} Y={yMismatches} Z={zMismatches}");
     }
 
     private static (bool Passed, string Detail) TestFlatSurface()
@@ -833,6 +850,28 @@ internal static class Program
         catch (OperationCanceledException)
         {
             return (true, "capture stopped before sampling");
+        }
+    }
+
+
+    private static (bool Passed, string Detail) TestMesherCancellation()
+    {
+        SyntheticDensityField field = new(96, 96, 96, surfaceHeight: 16);
+        using VoxelChunkBuildInput input = Capture(
+            field, 0, 0, 0, cellsPerAxis: 32);
+        using CancellationTokenSource cancellation = new();
+        cancellation.Cancel();
+
+        try
+        {
+            VoxelMeshData[] meshes = VoxelChunkMesher.BuildNaiveSurfaceData(
+                input, new TerrainPalette(), out _, cancellation.Token);
+            ReturnMeshData(meshes);
+            return (false, "mesher ignored a pre-cancelled token");
+        }
+        catch (OperationCanceledException)
+        {
+            return (true, "mesher stopped before emitting geometry");
         }
     }
 
