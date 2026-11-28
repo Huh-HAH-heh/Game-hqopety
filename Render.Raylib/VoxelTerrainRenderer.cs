@@ -2784,7 +2784,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
 
             token.ThrowIfCancellationRequested();
             if (request.BuildSurface && input.HasPotentialSurface)
-                surface = VoxelChunkMesher.BuildSurfaceData(
+                surface = VoxelChunkMesher.BuildNaiveSurfaceData(
                     input, request.Palette, out decimationStats, token);
 
             token.ThrowIfCancellationRequested();
@@ -2806,7 +2806,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
 
             if (_logger.IsEnabled(RenderLogMode.Detailed))
                 _logger.Write(RenderLogMode.Detailed, "MESH_BUILD_COMPLETED",
-                    $"mode=worker chunk=({request.Key.X},{request.Key.Y},{request.Key.Z}) step={request.Key.Step} " +
+                    $"mode=worker mesher=naive-exposed-faces chunk=({request.Key.X},{request.Key.Y},{request.Key.Z}) step={request.Key.Step} " +
                     $"ms={buildMs:0.000} captureMs={captureMs:0.000} submeshes={result.Surface.Length} " +
                     $"originalVertices={decimationStats.OriginalVertices} optimizedVertices={decimationStats.OptimizedVertices} " +
                     $"originalTriangles={decimationStats.OriginalTriangles} optimizedTriangles={decimationStats.OptimizedTriangles} " +
