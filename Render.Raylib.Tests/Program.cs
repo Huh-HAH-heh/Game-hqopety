@@ -123,19 +123,21 @@ internal static class Program
         int[] sampleZ = [0, 7, 430, 880, 1390, 1900, 1919];
         int compared = 0;
         int mismatches = 0;
+        int subvoxelCompared = 0;
+        int subvoxelMismatches = 0;
         float maximumError = 0f;
+        float maximumSubvoxelError = 0f;
 
         foreach (int z in sampleZ)
         foreach (int x in sampleX)
         for (int y = 0; y < world.Voxels.Height; y++)
         {
+            float worldX = (x + 0.5f) * SparseVoxelField.VoxelSizeMeters;
+            float worldY = (y + 0.5f) * SparseVoxelField.VoxelSizeMeters;
+            float worldZ = (z + 0.5f) * SparseVoxelField.VoxelSizeMeters;
             float shaderDensity = SampleShaderBaseDensity(
-                heights,
-                world.TileWidth,
-                world.TileHeight,
-                (x + 0.5f) * SparseVoxelField.VoxelSizeMeters,
-                (y + 0.5f) * SparseVoxelField.VoxelSizeMeters,
-                (z + 0.5f) * SparseVoxelField.VoxelSizeMeters);
+                heights, world.TileWidth, world.TileHeight,
+                worldX, worldY, worldZ);
 
             float sourceDensity = world.Voxels.GetDensity(x, y, z);
             float error = MathF.Abs(shaderDensity - sourceDensity);
@@ -144,11 +146,32 @@ internal static class Program
 
             if (error > 0.0001f)
                 mismatches++;
+
+            if (y >= world.Voxels.Height - 2)
+                continue;
+
+            float sampleX = x + 0.23f;
+            float sampleY = y + 0.31f;
+            float sampleZValue = z + 0.67f;
+            float shaderSubvoxel = SampleShaderBaseDensity(
+                heights, world.TileWidth, world.TileHeight,
+                (sampleX + 0.5f) * SparseVoxelField.VoxelSizeMeters,
+                (sampleY + 0.5f) * SparseVoxelField.VoxelSizeMeters,
+                (sampleZValue + 0.5f) * SparseVoxelField.VoxelSizeMeters);
+            float sourceSubvoxel = world.Voxels.SampleDensity(
+                sampleX, sampleY, sampleZValue);
+            float subvoxelError = MathF.Abs(shaderSubvoxel - sourceSubvoxel);
+            maximumSubvoxelError = MathF.Max(maximumSubvoxelError, subvoxelError);
+            subvoxelCompared++;
+
+            if (subvoxelError > 0.05f)
+                subvoxelMismatches++;
         }
 
         return (
-            mismatches == 0,
-            $"samples={compared} mismatches={mismatches} maxError={maximumError:0.000000}");
+            mismatches == 0 && subvoxelMismatches == 0,
+            $"grid={compared} mismatches={mismatches} maxError={maximumError:0.000000} " +
+            $"subvoxel={subvoxelCompared} mismatches={subvoxelMismatches} maxError={maximumSubvoxelError:0.000000}");
     }
 
     private static float SampleShaderBaseDensity(
