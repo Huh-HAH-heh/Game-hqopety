@@ -1,0 +1,155 @@
+# Terrain implementation — verified baseline
+
+**Repository:** Huh-HAH-heh/Game-hqopety  
+**Branch inspected:** feature/raylib-terrain-renderer  
+**Source HEAD inspected:** 45f86734ef7373be9a6a0160d59dd7256e27ed2e  
+**Inspection date:** 2026-11-28
+
+This document records source-level facts. It does not claim that GPU behaviour or target-PC performance was measured during this inspection.
+
+## 1. World dimensions
+
+The current Raylib bootstrap creates a 12 × 12 region world.
+
+- One region: 192 × 192 metres.
+- Horizontal world: 2304 × 2304 metres.
+- Voxel vertical range: 500 samples × 0.1 m = 50 m.
+- Logical field dimensions: 23040 × 500 × 23040 samples.
+- Theoretical dense sample count: 265,420,800,000 values.
+
+The dense count is a theoretical coordinate-space size. The code does not allocate a dense array of that size.
+
+The base canyon is generated procedurally from the existing world data. The base density and material are callbacks. The current base source is not yet a universal arbitrary 3D shape description; volumetric overhangs and custom shapes are added through the editable field.
+
+## 2. Authoritative field storage
+
+File: Core/Map/SparseVoxelField.cs
+
+Current source-level properties:
+
+- 0.1 m isotropic voxel spacing.
+- Storage brick size: 16 × 16 × 16.
+- Density scale: 32; edited density overrides use signed 16-bit values.
+- Material identifiers use unsigned 16-bit values and are stored separately from density.
+- Unmodified cells are evaluated through procedural base-density and base-material delegates.
+- Edited density and material channels begin as sorted sparse entries.
+- A channel promotes to a dense values array plus bit mask at 2048 overrides.
+- Compact() can demote a channel below 1024 overrides.
+- Empty edit bricks are removed.
+- Worker snapshots copy edited bricks and expose immutable data to builders.
+- Save format version is 3; the loader retains a legacy version-2 path.
+- The field already contains CSG-style sphere, capsule, box and ramp operations, painting, smoothing, ray queries, edit history and change bounds.
+
+The field is the source of truth. A rendered mesh is derived/cache data and must never become the only copy of terrain geometry.
+
+Important terminology: the code calls its scalar channel density/SDF. The zero crossing defines the isosurface. Before relying on sphere-tracing step lengths, verify that the magnitude is a conservative distance estimate in the units expected by the ray marcher; sign correctness alone is not enough.
+
+## 3. Active renderer configuration
+
+File: Render.Raylib/VoxelTerrainRenderer.cs
+
+The branch is currently in a temporary full-field acceptance mode:
+
+- Render chunk width: 128 cells per axis.
+- Fixed sampling step: 4 source samples.
+- Effective sampling interval: 0.4 m.
+- One render chunk spans 51.2 m.
+- Adaptive LOD is disabled.
+- Cutaway and cut-cap generation are disabled.
+- Camera frustum culling is disabled in Draw().
+- Maximum view distance and viewport dimensions are currently ignored by the terrain candidate path.
+- Candidates are collected over the complete field bounds and camera distance only prioritizes build order.
+- The worker count is clamped to 1–6, currently derived from half the reported processor count.
+- Pending request capacity is 4096. Requests are metadata; density capture arrays are allocated by active workers.
+- GPU upload work has a 3 ms per-frame budget.
+- The cache uses a fixed chunk-count limit rather than a complete CPU/GPU byte budget.
+
+For the 2304 m base world at fixed Step=4:
+
+- Chunk sample span: 128 × 4 = 512 samples = 51.2 m.
+- Horizontal candidate grid: 45 × 45.
+- One vertical render band covers the current 50 m height.
+- Approximate base-world candidate count: 2025 render chunks, before extra edited vertical volumes.
+
+This is a diagnostic full-coverage mode, not the target streaming policy.
+
+## 4. Active geometry builder
+
+File: Render.Raylib/VoxelChunkMesher.cs
+
+The runtime worker currently calls BuildNaiveSurfaceData.
+
+That builder:
+- scans every sampled solid cell in a build chunk;
+- checks the six axis neighbours;
+- emits one independent quad for every exposed face;
+- uses four vertices and six ushort indices per quad;
+- does not share vertices or merge adjacent faces;
+- does not call Surface Nets or QEM.
+
+The previous BuildSurfaceData implementation remains in the source. It is a Surface Nets implementation with density-gradient normals and a QEM decimation stage. It is not the active worker path at this baseline.
+
+The naive builder is useful as a diagnostic correctness baseline, but its output can grow dramatically on detailed surfaces. It is not an acceptable final high-performance mesher.
+
+At Step=4, features narrower than the 0.4 m sample interval can be skipped. The authoritative field still contains 0.1 m source data, but this renderer configuration does not display all of it.
+
+## 5. Mesh and GPU page limits
+
+Current mesher packet constants:
+
+- Maximum vertices per Mesh packet: 60,000.
+- Maximum indices per packet: 270,000.
+- Index storage: ushort.
+
+The vertex ceiling is intentionally below the 65,536 addressable values of a 16-bit index. The index count may exceed 65,535 because each index is an independent ushort element; every individual index value must still address a vertex inside that packet.
+
+Current renderer element ceilings:
+
+- Maximum world/page vertices: 48,000,000.
+- Maximum total physical GPU-page vertices: 64,000,000.
+- Maximum world/page indices: 72,000,000.
+- Maximum total physical GPU-page indices: 96,000,000.
+
+Approximate raw payload allowed by the total physical limits:
+
+- Position: 12 bytes per vertex.
+- Normal: 12 bytes per vertex.
+- Color: 4 bytes per vertex.
+- Index: 2 bytes per index.
+- 64 million vertices × 28 bytes = 1,792,000,000 bytes.
+- 96 million indices × 2 bytes = 192,000,000 bytes.
+- Combined: 1,984,000,000 bytes, approximately 1.85 GiB.
+
+This excludes allocator fragmentation, driver overhead, other game assets and temporary upload copies. The current element caps therefore do not constitute a safe memory budget for an ordinary graphics card.
+
+The existing page allocator already tracks live, reserved and physical counts, free ranges, hashes and replacement regions. It supports transactional replacement in important paths. The next implementation must preserve these properties but enforce a byte ceiling, not merely a large element ceiling.
+
+## 6. Temporary CPU memory cost
+
+Current build chunk size is 128³ cells at Step=4.
+
+The density capture has (128 + 3)³ = 2,248,091 float samples, or approximately 8.58 MiB per active worker.
+
+The dormant Surface Nets path allocates per build approximately:
+- two int maps for about 130³ cells;
+- position and normal Vector3 arrays;
+- one material byte array;
+- the density capture array.
+
+Its large scratch arrays would approach tens of MiB per worker at this chunk size. They are not allocated by the active naive path, but they matter before reactivating Surface Nets or implementing Dual Contouring.
+
+## 7. Current known risks
+
+1. The full-field candidate collector builds work for regions outside the camera frustum.
+2. Step=4 is not native 0.1 m geometry.
+3. The active exposed-face builder duplicates vertices and emits excessive geometry.
+4. The current GPU caps can permit approximately 1.85 GiB of raw terrain buffer payload.
+5. Element-count limits do not account for physical page capacities and fragmentation in bytes.
+6. A fixed chunk-count cache limit does not correspond to a predictable memory ceiling.
+7. The 128³ build tile causes expensive sampling and large scratch requirements.
+8. The renderer log currently identifies the builder as Surface Nets even though the active worker path calls BuildNaiveSurfaceData; correct diagnostics when the mesher path is changed.
+9. The target machine's frame-time, CPU memory, GPU memory and upload measurements remain unverified.
+
+## 8. Baseline rule
+
+Do not silently treat this diagnostic baseline as the target design. The roadmap must remove the full-field work queue, replace the active naive mesher, add explicit byte budgets and preserve the sparse field as the only terrain source of truth.
