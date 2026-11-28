@@ -119,8 +119,8 @@ internal static class Program
         ushort[] materials = new ushort[tileCount];
         world.CopyBaseSurfaceData(heights, materials);
 
-        int[] sampleX = [0, 1, 49, 370, 915, 1450, 1910, 1919];
-        int[] sampleZ = [0, 7, 430, 880, 1390, 1900, 1919];
+        int[] sampleX = [0, 1, 2, 7, 9, 10, 49, 370, 915, 1450, 1910, 1918, 1919];
+        int[] sampleZ = [0, 1, 2, 7, 9, 10, 43, 430, 880, 1390, 1900, 1918, 1919];
         int compared = 0;
         int mismatches = 0;
         int subvoxelCompared = 0;
