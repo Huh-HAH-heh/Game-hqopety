@@ -190,7 +190,27 @@ The estimate assumes the current Mesh layout: 28 bytes per vertex (position, nor
 
 The code-level instrumentation is present, but no live Raylib viewer/GPU log has yet been captured. Do not claim a 512 MiB physical-GPU acceptance result from CI's headless CPU test.
 
-## 11. Acceptance thresholds
+
+### Experimental full-world base raymarch
+
+An F10-only base-field prototype uploads one 2304 × 2304 RGBA8 anchor texture (20.25 MiB raw payload) and uses one fullscreen draw. It evaluates exact 0.1 m base-density lattice samples and trilinearly interpolates the eight surrounding samples.
+
+CPU reference parity on CI:
+- 21,632 lattice samples: zero mismatches;
+- 21,294 subvoxel samples: zero mismatches;
+- 170,352 corner samples: zero mismatches;
+- maximum normal-direction error: 0.048°;
+- maximum relative gradient-length error: 0.0981%.
+
+This is not yet a production renderer:
+- sparse edited density/material bricks are not rendered;
+- material-specific shading is not implemented;
+- GLSL compilation and live GPU execution are not verified;
+- actual GPU time and physical VRAM have not been measured.
+
+The experiment is not the default path. Its `cpuSubmitMs` timer measures CPU command submission, not GPU execution.
+
+## 12. Acceptance thresholds
 
 Initial release gate on the target PC:
 
