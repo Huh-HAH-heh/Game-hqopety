@@ -1,0 +1,9 @@
+# Flax-generated caches, binaries and intermediate build products
+Cache/
+Binaries/
+Intermediate/
+Output/
+Logs/
+*.sln
+*.slnx
+*.csproj.user
