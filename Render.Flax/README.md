@@ -41,7 +41,7 @@ The headless build uses the Null graphics backend and proves build steps only. I
 - `TerrainFlyCamera` provides mouse look, WASD, Space/Ctrl vertical flight and Shift speed boost.
 - `TerrainCoreFieldProbe` instantiates the real `Core.Map.SparseVoxelField`, creates a small procedural field, carves an open capsule tunnel and builds one bounded temporary Surface Nets page.
 - `FlaxTerrainPage` owns one virtual Flax Mesh. It validates page limits (60,000 vertices / 270,000 indices) and skips `Mesh.UpdateMesh` when the supplied geometry hash is unchanged.
-- The initial page upload replaces only that bounded Mesh. This is not an arbitrary byte-range update and not a full-world upload.
+- The initial page upload replaces only that bounded Mesh. This is not an arbitrary byte-range update and not a full-world upload. The current edit probe rebuilds this one page synchronously on the game thread; production scheduling and multiple-page dirty-range invalidation are not implemented yet.
 
 The field-to-mesh probe is temporary and is not yet the production CPU mesher. The production Raylib mesher remains coupled to Raylib and must be extracted into renderer-neutral C# without breaking its tests.
 
