@@ -1,6 +1,7 @@
 using Stride.Core.Mathematics;
 using Stride.Engine;
 using Stride.Rendering;
+using Stride.Rendering.Colors;
 using Stride.Rendering.Compositing;
 using Stride.Rendering.Lights;
 using Stride.Rendering.Materials;
