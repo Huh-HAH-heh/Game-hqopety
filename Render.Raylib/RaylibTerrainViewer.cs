@@ -372,6 +372,15 @@ public static class RaylibTerrainViewer
                         }
                     }
 
+                    if (IsKeyPressed(KeyboardKey.O))
+                    {
+                        menu.Settings.CameraMode =
+                            menu.Settings.CameraMode == RaylibCameraMode.Orbit
+                                ? RaylibCameraMode.Rts
+                                : RaylibCameraMode.Orbit;
+                        menu.SaveSettings();
+                    }
+
                     bool shiftDown =
                         IsKeyDown(KeyboardKey.LeftShift) ||
                         IsKeyDown(KeyboardKey.RightShift);
@@ -986,8 +995,12 @@ public static class RaylibTerrainViewer
                 18f,
                 Color.RayWhite));
             lines.Add((
-                "WASD move | Space / Ctrl vertical | Shift+RMB orbit | MMB pan | wheel zoom",
+                "WASD move | Space / Ctrl vertical | O RTS / Orbit | Shift+RMB rotate",
                 15f,
+                Color.LightGray));
+            lines.Add((
+                "MMB pan | wheel zoom | Shift speed up",
+                14f,
                 Color.LightGray));
             if (cutawayMode)
             {
