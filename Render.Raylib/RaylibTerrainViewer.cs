@@ -982,9 +982,20 @@ public static class RaylibTerrainViewer
         if (settings.ShowControls)
         {
             lines.Add((
-                "F1 lower tunnel | F2 upper passage | C surface | Tab layers | T top-down view",
+                "F1 lower tunnel | F2 upper passage | C surface | Tab layers | T top-down",
                 18f,
                 Color.RayWhite));
+            lines.Add((
+                "WASD move | Space / Ctrl vertical | Shift+RMB orbit | MMB pan | wheel zoom",
+                15f,
+                Color.LightGray));
+            if (cutawayMode)
+            {
+                lines.Add((
+                    "Q / E change section height | PageUp / PageDown step | Shift+wheel step",
+                    14f,
+                    Color.LightGray));
+            }
         }
 
         if (settings.ShowCaveCoordinates)
