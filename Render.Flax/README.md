@@ -1,17 +1,23 @@
 # RimClone Flax terrain runtime
 
-This is an isolated runtime experiment on `feature/flax-terrain-renderer`. It does not replace `Render.Raylib`.
+Isolated renderer migration experiment on `feature/flax-terrain-renderer`. It does not replace or modify `Render.Raylib`.
 
-Pinned engine: **Flax 1.13.2** (C# 14 / .NET 10).
+Pinned engine build: **Flax 1.13.7015.2** (release label 1.13.2), C# 14 / .NET 10.
+
+## Scope
+
+Flax owns the runtime/rendering infrastructure: game loop, GPU device and mesh resources, cameras, materials, lights, shadows and draw submission.
+
+RimClone Core remains the authority for voxel density, materials, procedural terrain, edits and saves. Flax receives only bounded derived mesh pages; it never receives or stores the full voxel field.
 
 ## Requirements
 
-- Windows x64 for the initial smoke test.
+- Windows x64 for the initial runtime check.
 - .NET 10 SDK.
-- Flax 1.13.2 installed.
+- Flax Editor build **1.13.7015.2** installed.
 - Path to `FlaxEditor.exe`.
 
-No manual scene editing is required. The project file, scene, scripts and build scripts are tracked as text.
+No visual editor workflow is required. Project metadata, scene, input mappings, scripts and build scripts are source-controlled text.
 
 ## Generate project files and build
 
@@ -21,16 +27,26 @@ From the repository root:
 ./scripts/build-flax.ps1 -FlaxEditorPath "C:/Flax/1.13.2/Binaries/Editor/Windows/Development/FlaxEditor.exe"
 ```
 
-The script runs Flax project-file generation and a headless `Development.Windows` build. The `-null` backend deliberately disables graphics: this verifies build automation only, not rendering.
+The script:
+1. Builds `Core/Core.csproj` for .NET 10.
+2. Copies `Core.dll` and its runtime dependencies into ignored `Render.Flax/Content/Assemblies`.
+3. Runs Flax C# project generation.
+4. Runs a headless `Development.Windows` build.
 
-## First runtime smoke test
+The headless build uses the Null graphics backend and proves build steps only. It does not prove GPU rendering.
 
-The default scene creates one virtual Flax Model and one Mesh from a small synthetic tunnel surface. The camera supports mouse look, WASD movement, Space/Ctrl vertical movement and Shift speed boost.
+## Current vertical slice
 
-The synthetic geometry is only an engine/API smoke test. It is **not** the RimClone terrain and does not claim Core integration, GPU partial updates, cutaway or performance acceptance.
+- The source-controlled scene contains a camera, light, runtime bootstrap and input mappings.
+- `TerrainFlyCamera` provides mouse look, WASD, Space/Ctrl vertical flight and Shift speed boost.
+- `TerrainCoreFieldProbe` instantiates the real `Core.Map.SparseVoxelField`, creates a small procedural field, carves an open capsule tunnel and builds one bounded temporary Surface Nets page.
+- `FlaxTerrainPage` owns one virtual Flax Mesh. It validates page limits (60,000 vertices / 270,000 indices) and skips `Mesh.UpdateMesh` when the supplied geometry hash is unchanged.
+- The initial page upload replaces only that bounded Mesh. This is not an arbitrary byte-range update and not a full-world upload.
 
-Run the built development game with a real graphics backend to verify the visible mesh. Capture stdout/log output and a screenshot before proceeding to the Core integration phase.
+The field-to-mesh probe is temporary and is not yet the production CPU mesher. The production Raylib mesher remains coupled to Raylib and must be extracted into renderer-neutral C# without breaking its tests.
 
-## Next integration step
+## Not yet verified
 
-Extract the CPU mesh data and meshing path from `Render.Raylib/VoxelChunkMesher.cs` into renderer-neutral C# while preserving the Raylib uploader as an adapter. Then pass real `SparseVoxelField` output to Flax bounded mesh pages.
+Flax Editor compilation, actual Windows GPU rendering, tunnel visual correctness, cutaway shader/cap, edit-driven page invalidation, multi-page budgets and target-PC performance are not yet verified. GitHub Actions currently validates project/scene/input JSON and required source files only.
+
+The Raylib renderer remains the rollback path until the Flax acceptance gates in [the integration contract](../docs/terrain/flax-renderer-integration.md) pass.
