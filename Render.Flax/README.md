@@ -43,7 +43,7 @@ The headless build uses the Null graphics backend and proves build steps only. I
 - `FlaxTerrainPage` owns one virtual Flax Mesh. It validates page limits (60,000 vertices / 270,000 indices) and skips `Mesh.UpdateMesh` when the supplied geometry hash is unchanged.
 - The initial page upload replaces only that bounded Mesh. This is not an arbitrary byte-range update and not a full-world upload. The current edit probe rebuilds this one page synchronously on the game thread; production scheduling and multiple-page dirty-range invalidation are not implemented yet.
 
-The field-to-mesh probe is temporary and is not yet the production CPU mesher. The production Raylib mesher remains coupled to Raylib and must be extracted into renderer-neutral C# without breaking its tests.
+The Flax vertical slice now uses the extracted production CPU Surface Nets implementation. The original Raylib mesher remains in place as the rollback/reference copy; its existing QEM path and API coupling are not used by Flax.
 
 ## Not yet verified
 
