@@ -1,3 +1,4 @@
+using System.IO;
 using Flax.Build;
 using Flax.Build.NativeCpp;
 
@@ -6,9 +7,6 @@ public class Game : GameModule
     public override void Init()
     {
         base.Init();
-
-        // The terrain runtime is C#-only. No custom native game module is required
-        // for the initial renderer integration.
         BuildNativeCode = false;
     }
 
@@ -16,5 +14,23 @@ public class Game : GameModule
     {
         base.Setup(options);
         options.ScriptingAPI.IgnoreMissingDocumentationWarnings = true;
+
+        // Core is built by scripts/build-flax.ps1 before Flax compiles its scripts.
+        string assembliesPath = Path.GetFullPath(
+            Path.Combine(FolderPath, "..", "..", "Content", "Assemblies"));
+
+        if (!Directory.Exists(assembliesPath))
+            throw new BuildException(
+                $"RimClone Core assemblies are missing: {assembliesPath}. " +
+                "Run scripts/build-flax.ps1 to build Core before Flax.");
+
+        foreach (string assemblyPath in Directory.GetFiles(assembliesPath, "*.dll"))
+        {
+            options.ScriptingAPI.FileReferences.Add(assemblyPath);
+            options.ExternalModules.Add(
+                new BuildOptions.ExternalModule(
+                    BuildOptions.ExternalModule.Types.CSharp,
+                    assemblyPath));
+        }
     }
 }
