@@ -201,55 +201,86 @@ The geometry upload counter no longer counts empty page-buffer creation as a mes
 These are payload/capacity estimates derived from the four Raylib Mesh arrays. They do not include OpenGL driver metadata, alignment overhead, hidden staging copies or other non-terrain GPU resources. A live viewer run is still required to verify physical GPU behaviour.
 
 
-## 11. Experimental full-world procedural base raymarch
+## 11. Experimental full-world procedural base + sparse-edit raymarch
 
 Files:
-- `Core/Map/WorldMap.cs`: `CopyBaseSurfaceData` exports compact 1 m height/material anchors.
-- `Render.Raylib/ProceduralBaseRaymarchRenderer.cs`: one fullscreen shader pass over the procedural base field.
-- `Render.Raylib/RaylibTerrainViewer.cs`: F10-only experiment toggle.
+- Core/Map/WorldMap.cs: CopyBaseSurfaceData exports compact 1 m height/material anchors.
+- Core/Map/SparseVoxelField.cs: allocation-free export of non-empty edited 16³ bricks, values and density/material presence masks.
+- Render.Raylib/VoxelEditAtlasData.cs: bounded CPU snapshot, packing and open-addressed chunk lookup.
+- Render.Raylib/ProceduralBaseRaymarchRenderer.cs: one fullscreen shader pass over base density plus edit overrides.
+- Render.Raylib/RaylibTerrainViewer.cs: F10-only experiment toggle.
 
-This is an isolated base terrain experiment. It is not the active renderer and is not the complete terrain solution.
+This remains an isolated renderer experiment, not the active default voxel renderer.
 
-### Source texture and memory
+### Base texture
 
-The 2304 × 2304 m world has one compact height/material anchor per 1 m tile. The experiment uploads these anchors into one 2304 × 2304 RGBA8 texture:
+The 2304 × 2304 m world has one compact height/material anchor per 1 m tile. The experiment uploads one 2304 × 2304 RGBA8 texture:
 
 - R/G encode the 16-bit height value.
-- B/A encode the 16-bit material ID payload.
+- B/A encode the 16-bit material ID.
 - Raw payload: 21,233,664 bytes = 20.25 MiB.
 
-The shader currently reads the height channels only. Material-specific shading is not implemented. The texture is refreshed only when `Voxels.BaseVersion` changes; ordinary sparse-edit revisions do not upload it again.
+The texture is refreshed only when Voxels.BaseVersion changes.
 
-### Density and normal parity
+### Sparse edit atlas
 
-Every ray sample evaluates the eight surrounding 0.1 m base-density lattice samples, then applies the same X → Y → Z trilinear interpolation as `SparseVoxelField.SampleDensity`. The eight corners share four unique XZ columns, so height/slope data is fetched once per column and reused for both Y layers.
+Only non-empty edited 16³ bricks are packed. A 64 × 64 texel tile represents one 4096-sample brick:
 
-CI run `46203859368` completed the Release build and terrain suite successfully:
+- RGBA8 edit data: signed density short in R/G, material ID ushort in B/A.
+- R8 presence texture: bit 0 = density override present; bit 1 = material override present.
+- RGBA8 hash-key texture and RG8 slot texture map global brick coordinates to atlas tiles.
+- Hashing and slot lookup use the same 32-bit key/hash and 16³ local-index order as the CPU packer.
+- Maximum supported edit bricks: 3072. F10 startup refuses larger snapshots rather than silently omitting edits.
 
-- Lattice samples: 21,632; mismatches: 0; maximum density error: 0.000034.
-- Subvoxel samples: 21,294; mismatches: 0; maximum density error: 0.015236 voxel units (~1.52 mm).
-- Eight-corner samples: 170,352; mismatches: 0; maximum corner error: 0.
-- Normal direction: 21,294 samples; maximum angle error: 0.048° (acceptance limit: 0.5°).
-- Relative gradient-length error: maximum 0.000981 (0.0981%).
+At the maximum cap:
+- edit data: 48 MiB;
+- presence flags: 12 MiB;
+- hash lookup: approximately 48 KiB;
+- total raw edit texture payload: approximately 60.05 MiB.
 
-The gradient test compares the shader's analytic derivative of the trilinear field with a central-difference reference taken inside the same trilinear cell. The normal comparison uses direction because the renderer normalizes the gradient before lighting.
+The current atlas is rebuilt only when Voxels.Version changes. All replacement textures are created before the previous set is unloaded. A failed build/upload keeps the previous handles alive until the error is reported.
 
-These are CPU reference tests. The headless CI runner does not compile the GLSL string or execute it on a graphics driver.
+### Density and material sampling
+
+Every ray sample evaluates the eight surrounding 0.1 m base/edit density lattice samples, then applies the same X → Y → Z trilinear interpolation as SparseVoxelField.SampleDensity. At each lattice corner, an explicit density presence bit chooses the signed edit override; an unset bit falls back to the procedural base formula. A zero-valued override remains distinguishable from no override.
+
+The eight corners share four unique XZ base height/slope columns, fetched once and reused for both Y layers. The trilinear gradient is derived from those same eight edited/base density values, so edit geometry participates in the surface normal.
+
+At the hit cell, an explicit material override wins; otherwise the shader reads the base material ID from the compact base texture. Material IDs 2 and 3 use the same sedimentary/ore colors as VoxelChunkMesher.
+
+### CI results
+
+Run 46205723810, tested source revision a7be61decded4f8d59faadc4cfa4bd1502da7fb2:
+
+- base lattice samples: 21,632; mismatches: 0;
+- base subvoxel samples: 21,294; mismatches: 0; maximum density error: 0.015236 voxel units (~1.52 mm);
+- base corner samples: 170,352; mismatches: 0;
+- base normal direction: 21,294; maximum angle error: 0.048° (acceptance limit: 0.5°);
+- relative base gradient-length error: 0.0981%;
+- sparse export: 4 bricks, 1331 density overrides, 160 material overrides; zero mismatches;
+- packed edit atlas: 5 bricks, 1409 density overrides, 164 material overrides; zero density/material mismatches;
+- mixed atlas/base interpolation: 7581 subvoxel samples; zero mismatches; maximum error 0;
+- zero-valued density override: presence bit preserved;
+- empty atlas: zero payload arrays and successful fallback.
+
+The terrain suite ended with RESULT: PASS | failed=0. The full workflow still reported separate simulation and Behaviac failures after the terrain test step.
+
+These are CPU reference and data-pack tests. The headless CI runner does not compile the GLSL string or execute it on a graphics driver.
 
 ### F10 behaviour and limitations
 
 F10 toggles the experiment while the viewer menu is closed. It releases the normal voxel renderer and issues one fullscreen draw. Press F10 again to recreate the normal voxel renderer.
 
 While the experiment is active:
-- sparse edited density bricks and material overrides are not sampled or rendered;
-- voxel editing is disabled;
-- material IDs are uploaded but not used for surface shading;
-- cutaway is disabled;
-- no actual GPU frame-time or physical-VRAM measurement exists.
+- existing sparse edited density and material overrides are rendered through the edit atlas;
+- interactive voxel editing remains disabled;
+- cutaway remains disabled;
+- shader compilation, visual output and GPU performance have not been verified on the target GPU;
+- no actual physical-VRAM reading exists.
 
-The log field `cpuSubmitMs` measures CPU command submission around `DrawRectangle`, not GPU execution time.
+The log field cpuSubmitMs measures CPU command submission around DrawRectangle, not GPU execution time. The frame summary separately reports estimated base/edit texture payload, edit-brick count and upload counters.
 
-Do not replace the normal voxel renderer with this prototype until sparse-edit lookup/rendering and live-GPU acceptance tests are complete.
+Do not promote this experiment to the default renderer until GLSL execution, camera/surface/cave visual behaviour, live-GPU frame time and physical allocation are validated on the target PC.
 
 ## 12. Baseline rule
 
