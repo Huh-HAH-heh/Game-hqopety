@@ -16,6 +16,7 @@ internal static class Program
         Run("Adjacent chunks sample the same shared halo plane", TestSharedHalo, ref failures);
         Run("Flat procedural density produces a continuous horizontal surface", TestFlatSurface, ref failures);
         Run("Voxel cut creates a horizontal cap at the requested world height", TestCutSurface, ref failures);
+        Run("Cut through a tunnel keeps the underground opening hollow", TestCutThroughTunnel, ref failures);
         Run("Enclosed solid chunk exits without creating a surface", TestEnclosedSolid, ref failures);
         Run("Three-dimensional tunnel walls are meshed inside solid terrain", TestTunnelSurface, ref failures);
         Run("Empty chunks exit before Surface Nets", TestEmptyField, ref failures);
@@ -127,6 +128,40 @@ internal static class Program
             return (
                 hasCap,
                 $"cut={cutHeightMeters:0.0}m horizontalCap={hasCap} vertices={CountVertices(meshes)}");
+        }
+        finally
+        {
+            ReturnMeshData(meshes);
+        }
+    }
+
+    private static (bool Passed, string Detail) TestCutThroughTunnel()
+    {
+        const int cutLayer = 92;
+        const float cutHeightMeters = cutLayer * SparseVoxelField.VoxelSizeMeters;
+        SyntheticDensityField field = new(
+            256, 256, 256, solidAll: true, tunnel: true);
+
+        using VoxelChunkBuildInput input = new(
+            field, 1, 1, 1, cutLayer, cellsPerAxis: 64);
+        input.CaptureAll(field);
+
+        VoxelMeshData[] meshes = VoxelChunkMesher.BuildSurfaceData(
+            input, new TerrainPalette());
+
+        try
+        {
+            bool hasRockCap = HasUpwardSurfaceAtHeight(
+                meshes, cutHeightMeters);
+            bool tunnelRemainsOpen = !HasVertexNear(
+                meshes, new Vector3(9.4f, cutHeightMeters, 10.0f), 0.2f);
+            bool hasTunnelWall = HasVertexNear(
+                meshes, new Vector3(9.0f, cutHeightMeters, 10.0f), 0.8f);
+
+            return (
+                hasRockCap && tunnelRemainsOpen && hasTunnelWall,
+                $"cut={cutHeightMeters:0.0}m cap={hasRockCap} hollow={tunnelRemainsOpen} " +
+                $"wall={hasTunnelWall} vertices={CountVertices(meshes)}");
         }
         finally
         {
