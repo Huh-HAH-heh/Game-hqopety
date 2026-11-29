@@ -21,13 +21,12 @@ jobs:
           $projectPath = "Render.Flax/Render.Flax.flaxproj"
           $scenePath = "Render.Flax/Content/Scenes/Main.scene"
           $inputPath = "Render.Flax/Content/Settings/Input Settings.json"
-
           $project = Get-Content $projectPath -Raw | ConvertFrom-Json
           $scene = Get-Content $scenePath -Raw | ConvertFrom-Json
           $input = Get-Content $inputPath -Raw | ConvertFrom-Json
 
-          if ($project.MinEngineVersion -ne "1.13.2") {
-            throw "Expected Flax 1.13.2, got $($project.MinEngineVersion)"
+          if ($project.MinEngineVersion -ne "1.13.7015.2") {
+            throw "Expected Flax 1.13.7015.2, got $($project.MinEngineVersion)"
           }
 
           $root = $scene.Data | Where-Object { $_.TypeName -eq "FlaxEngine.Scene" } | Select-Object -First 1
@@ -47,6 +46,8 @@ jobs:
             "Render.Flax/Source/Game/GameEditorTarget.Build.cs",
             "Render.Flax/Source/Game/TerrainRuntimeBootstrap.cs",
             "Render.Flax/Source/Game/TerrainFlyCamera.cs",
+            "Render.Flax/Source/Game/TerrainCoreFieldProbe.cs",
+            "Render.Flax/Source/Game/FlaxTerrainPage.cs",
             "scripts/build-flax.ps1"
           )
 
@@ -58,6 +59,14 @@ jobs:
 
           if ($input.TypeName -ne "FlaxEditor.Content.Settings.InputSettings") {
             throw "Unexpected Flax input settings asset type."
+          }
+
+          if (-not (Select-String -Path "Render.Flax/Source/Game/Game.Build.cs" -Pattern "ScriptingAPI.FileReferences.Add")) {
+            throw "Flax Game.Build.cs does not register the Core assembly references."
+          }
+
+          if (-not (Select-String -Path "scripts/build-flax.ps1" -Pattern "dotnet build .*Core/Core.csproj")) {
+            throw "Flax build script does not build RimClone Core before Flax."
           }
 
           Write-Host "FLAX_PROJECT_STRUCTURE_PASS"
