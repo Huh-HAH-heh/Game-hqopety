@@ -761,6 +761,8 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
     public long BaseTextureBytes => (long)_baseSurfaceTexture.Width *
         _baseSurfaceTexture.Height * 4L;
 
+    public int EditChunkCount => _editAtlas?.ChunkCount ?? 0;
+
     public long EditAtlasTextureBytes =>
         (long)_editDataTexture.Width * _editDataTexture.Height * 4L +
         (long)_editPresenceTexture.Width * _editPresenceTexture.Height +
