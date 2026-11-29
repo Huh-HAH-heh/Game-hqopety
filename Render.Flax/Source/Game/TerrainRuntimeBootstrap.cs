@@ -9,55 +9,45 @@ using FlaxEngine;
 /// </summary>
 public sealed class TerrainRuntimeBootstrap : Script
 {
-    private Model _model;
-    private StaticModel _modelActor;
+    private FlaxTerrainPage _page;
 
     public override void OnStart()
     {
-        _model = Content.CreateVirtualAsset<Model>();
-        if (_model == null)
-            throw new InvalidOperationException("Flax did not create a virtual terrain Model.");
-
-        if (_model.SetupLODs(new[] { 1 }))
-            throw new InvalidOperationException("Flax failed to create the terrain Model LOD.");
+        _page = new FlaxTerrainPage();
+        _page.Initialize(Actor, "Flax Terrain Smoke Test");
 
         BuildSmokeTestGeometry(
             out Float3[] vertices,
-            out int[] triangles,
+            out ushort[] indices,
             out Float3[] normals,
             out Color32[] colors);
 
-        Mesh mesh = _model.LODs[0].Meshes[0];
-        mesh.UpdateMesh(vertices, triangles, normals, null, null, colors);
-
-        _modelActor = Actor.GetOrAddChild<StaticModel>();
-        _modelActor.Name = "Flax Terrain Smoke Test";
-        _modelActor.Model = _model;
+        bool updated = _page.TryUpdate(geometryHash: 1, vertices, indices, normals, colors);
+        bool skippedUnchanged = !_page.TryUpdate(geometryHash: 1, vertices, indices, normals, colors);
 
         Debug.Log(
-            $"FLAX_TERRAIN_SMOKE_READY vertices={vertices.Length} " +
-            $"triangles={triangles.Length / 3} meshUpdates=1 source=synthetic");
+            $"FLAX_TERRAIN_SMOKE_READY vertices={_page.VertexCount} " +
+            $"triangles={_page.IndexCount / 3} bytes={_page.PayloadBytes} " +
+            $"meshUpdateSubmissions={_page.UploadSubmissions} " +
+            $"firstUpdate={updated} unchangedSkipped={skippedUnchanged} source=synthetic");
     }
 
     public override void OnDestroy()
     {
-        if (_modelActor != null)
-            FlaxEngine.Object.Destroy(ref _modelActor);
-
-        if (_model != null)
-            FlaxEngine.Object.Destroy(ref _model);
+        _page?.Dispose();
+        _page = null;
     }
 
     private static void BuildSmokeTestGeometry(
         out Float3[] vertices,
-        out int[] triangles,
+        out ushort[] indices,
         out Float3[] normals,
         out Color32[] colors)
     {
         List<Float3> vertexList = new(2048);
         List<Float3> normalList = new(2048);
         List<Color32> colorList = new(2048);
-        List<int> indexList = new(3072);
+        List<ushort> indexList = new(3072);
 
         Color32 surfaceColor = new(102, 110, 120, 255);
         Color32 tunnelColor = new(72, 78, 88, 255);
@@ -67,19 +57,19 @@ public sealed class TerrainRuntimeBootstrap : Script
         AddQuad(vertexList, normalList, colorList, indexList,
             new Float3(-12, 4, -12), new Float3(-3, 4, -12),
             new Float3(-3, 4, 12), new Float3(-12, 4, 12),
-            Float3.Up, surfaceColor);
+            Float3.Up, surfaceColor, reverseWinding: true);
         AddQuad(vertexList, normalList, colorList, indexList,
             new Float3(3, 4, -12), new Float3(12, 4, -12),
             new Float3(12, 4, 12), new Float3(3, 4, 12),
-            Float3.Up, surfaceColor);
+            Float3.Up, surfaceColor, reverseWinding: true);
         AddQuad(vertexList, normalList, colorList, indexList,
             new Float3(-3, 4, -12), new Float3(3, 4, -12),
             new Float3(3, 4, -9), new Float3(-3, 4, -9),
-            Float3.Up, surfaceColor);
+            Float3.Up, surfaceColor, reverseWinding: true);
         AddQuad(vertexList, normalList, colorList, indexList,
             new Float3(-3, 4, 9), new Float3(3, 4, 9),
             new Float3(3, 4, 12), new Float3(-3, 4, 12),
-            Float3.Up, surfaceColor);
+            Float3.Up, surfaceColor, reverseWinding: true);
 
         // Inside-facing semi-cylindrical tunnel shell, open at both ends.
         const int arcSegments = 24;
@@ -107,7 +97,7 @@ public sealed class TerrainRuntimeBootstrap : Script
                 Float3 normal = new(-MathF.Cos((a0 + a1) * 0.5f),
                     -MathF.Sin((a0 + a1) * 0.5f), 0);
                 AddQuad(vertexList, normalList, colorList, indexList,
-                    p0, p1, p2, p3, normal, tunnelColor);
+                    p0, p1, p2, p3, normal, tunnelColor, reverseWinding: true);
             }
         }
 
@@ -120,7 +110,7 @@ public sealed class TerrainRuntimeBootstrap : Script
             Float3.Up, floorColor);
 
         vertices = vertexList.ToArray();
-        triangles = indexList.ToArray();
+        indices = indexList.ToArray();
         normals = normalList.ToArray();
         colors = colorList.ToArray();
     }
@@ -129,13 +119,14 @@ public sealed class TerrainRuntimeBootstrap : Script
         List<Float3> vertices,
         List<Float3> normals,
         List<Color32> colors,
-        List<int> indices,
+        List<ushort> indices,
         Float3 a,
         Float3 b,
         Float3 c,
         Float3 d,
         Float3 normal,
-        Color32 color)
+        Color32 color,
+        bool reverseWinding = false)
     {
         int start = vertices.Count;
 
@@ -154,11 +145,24 @@ public sealed class TerrainRuntimeBootstrap : Script
         colors.Add(color);
         colors.Add(color);
 
-        indices.Add(start);
-        indices.Add(start + 1);
-        indices.Add(start + 2);
-        indices.Add(start);
-        indices.Add(start + 2);
-        indices.Add(start + 3);
+        ushort index = checked((ushort)start);
+        if (reverseWinding)
+        {
+            indices.Add(index);
+            indices.Add((ushort)(index + 2));
+            indices.Add((ushort)(index + 1));
+            indices.Add(index);
+            indices.Add((ushort)(index + 3));
+            indices.Add((ushort)(index + 2));
+        }
+        else
+        {
+            indices.Add(index);
+            indices.Add((ushort)(index + 1));
+            indices.Add((ushort)(index + 2));
+            indices.Add(index);
+            indices.Add((ushort)(index + 2));
+            indices.Add((ushort)(index + 3));
+        }
     }
 }
