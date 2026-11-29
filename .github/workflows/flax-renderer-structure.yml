@@ -29,13 +29,22 @@ jobs:
             throw "Core build failed with exit code $LASTEXITCODE."
           }
 
+          dotnet build "Render.Terrain/Render.Terrain.csproj" --configuration Release --output $output
+          if ($LASTEXITCODE -ne 0) {
+            throw "Renderer-neutral terrain mesher build failed with exit code $LASTEXITCODE."
+          }
+
           $coreDll = Join-Path $output "Core.dll"
+          $terrainDll = Join-Path $output "RimClone.Render.Terrain.dll"
           if (-not (Test-Path $coreDll)) {
             throw "Core.dll was not produced."
           }
+          if (-not (Test-Path $terrainDll)) {
+            throw "RimClone.Render.Terrain.dll was not produced."
+          }
 
           $dependencyCount = (Get-ChildItem $output -Filter "*.dll" -File).Count
-          Write-Host "FLAX_CORE_BUNDLE_PASS dependencies=$dependencyCount"
+          Write-Host "FLAX_CORE_TERRAIN_BUNDLE_PASS dependencies=$dependencyCount"
 
       - name: Validate source-controlled Flax project
         shell: pwsh
@@ -68,8 +77,12 @@ jobs:
             "Render.Flax/Source/Game/GameEditorTarget.Build.cs",
             "Render.Flax/Source/Game/TerrainRuntimeBootstrap.cs",
             "Render.Flax/Source/Game/TerrainFlyCamera.cs",
-            "Render.Flax/Source/Game/TerrainCoreFieldProbe.cs",
+            "Render.Flax/Source/Game/TerrainDemoWorld.cs",
             "Render.Flax/Source/Game/FlaxTerrainPage.cs",
+            "Render.Flax/Source/Game/FlaxTerrainTile.cs",
+            "Render.Terrain/Render.Terrain.csproj",
+            "Render.Terrain/TerrainColor.cs",
+            "Render.Terrain/VoxelChunkMesher.cs",
             "scripts/build-flax.ps1"
           )
 
@@ -93,4 +106,9 @@ jobs:
 
           Write-Host "FLAX_PROJECT_STRUCTURE_PASS"
           Write-Host "Engine=$($project.MinEngineVersion) Scene=$($project.DefaultScene)"
+          $mesher = Get-Content "Render.Terrain/VoxelChunkMesher.cs" -Raw
+          if ($mesher -match "Raylib_cs|VoxelMeshDecimator|UpdateMeshBuffer") {
+            throw "Renderer-neutral mesher has a graphics/QEM dependency."
+          }
+
           Write-Host "Scripts=$($requiredScripts.Count) InputAxes=$($input.Data.AxisMappings.Count)"
