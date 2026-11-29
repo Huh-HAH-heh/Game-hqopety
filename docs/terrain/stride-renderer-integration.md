@@ -112,6 +112,8 @@ Requirements:
 
 The code-only host references `Stride.Engine 4.4.3` and includes `Stride.AssetCompiler 4.4.3` as build-only assets. The asset compiler is needed even in code-only applications so built-in Stride shaders are compiled for the graphics API.
 
+The 4.4.3 asset-compiler dependency graph includes `SixLabors.ImageSharp 3.1.12`, which produces NuGet security warnings for known image-decoding/encoding advisories. A direct pin to 3.2.1 was tested but its package build target requires a commercial SixLabors license key, so it was removed. Do not suppress these advisories: keep ImageSharp isolated to the build-only asset-compiler path and re-evaluate when a license-compatible patched dependency or upstream Stride package is available. `System.Security.Cryptography.Pkcs` is pinned to patched 8.0.2.
+
 From the repository root:
 
 ```powershell
