@@ -109,7 +109,7 @@ internal static class Program
                 {
                     RootElement = new TextBlock
                     {
-                        Text = "STRIDE VOXEL TERRAIN RENDERER ACTIVE\\nSurface Nets  |  native 0.1 m step  |  Stride 4.4.3",
+                        Text = "STRIDE VOXEL TERRAIN RENDERER ACTIVE\nSurface Nets  |  native 0.1 m step  |  Stride 4.4.3",
                         Font = font,
                         TextSize = 22f,
                         TextColor = new Color(95, 255, 225),
