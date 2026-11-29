@@ -1,16 +1,16 @@
 using Stride.Core.Mathematics;
 using Stride.Engine;
+using Stride.Graphics;
 using Stride.Rendering;
 using Stride.Rendering.Colors;
 using Stride.Rendering.Compositing;
 using Stride.Rendering.Lights;
 using Stride.Rendering.Materials;
 using Stride.Rendering.Materials.ComputeColors;
-using Stride.Graphics;
-using Stride.Graphics.Font;
-using Stride.Rendering.Fonts;
+using Stride.Rendering.UI;
 using Stride.UI;
 using Stride.UI.Controls;
+using Stride.UI.Panels;
 
 internal static class Program
 {
@@ -29,6 +29,7 @@ internal static class Program
         GraphicsCompositor compositor = GraphicsCompositorHelper.CreateDefault(
             enablePostEffects: true,
             clearColor: new Color(31, 35, 43));
+        ConfigureUiStage(compositor);
         game.SceneSystem.GraphicsCompositor = compositor;
 
         Entity camera = new("Terrain Camera")
@@ -83,47 +84,106 @@ internal static class Program
         return Task.CompletedTask;
     }
 
+    private static void ConfigureUiStage(GraphicsCompositor compositor)
+    {
+        SceneCameraSlot cameraSlot = compositor.Cameras[0];
+        ForwardRenderer forwardRenderer = (ForwardRenderer)compositor.SingleView;
+
+        RenderGroupMask allGroups = Enum.GetValues<RenderGroupMask>()
+            .Aggregate((mask, next) => mask | next);
+        RenderGroupMask nonUiGroups = allGroups & ~RenderGroupMask.Group31;
+
+        RenderStage uiStage = new("UiStage", "Main")
+        {
+            SortMode = new BackToFrontSortMode()
+        };
+        compositor.RenderStages.Add(uiStage);
+
+        compositor.RenderFeatures.Add(new UIRenderFeature
+        {
+            RenderStageSelectors =
+            {
+                new SimpleGroupToRenderStageSelector
+                {
+                    RenderStage = forwardRenderer.TransparentRenderStage,
+                    EffectName = "Test",
+                    RenderGroup = nonUiGroups
+                },
+                new SimpleGroupToRenderStageSelector
+                {
+                    RenderStage = uiStage,
+                    EffectName = "UiStage",
+                    RenderGroup = RenderGroupMask.Group31
+                }
+            }
+        });
+
+        SceneRendererCollection collection = new()
+        {
+            new SceneCameraRenderer
+            {
+                Child = forwardRenderer,
+                Camera = cameraSlot,
+                RenderMask = nonUiGroups
+            }
+        };
+
+        if (compositor.Game is SceneRendererCollection existing)
+        {
+            foreach (SceneRendererBase child in existing.Children)
+            {
+                if (child is SceneCameraRenderer { Child: var viewed } &&
+                    ReferenceEquals(viewed, forwardRenderer))
+                    continue;
+
+                collection.Children.Add(child);
+            }
+        }
+
+        collection.Children.Add(new SceneCameraRenderer
+        {
+            Camera = cameraSlot,
+            Child = new SingleStageRenderer { RenderStage = uiStage },
+            RenderMask = RenderGroupMask.Group31
+        });
+
+        compositor.Game = collection;
+    }
+
     private static void AddRendererBanner(Game game, Scene scene)
     {
-        GameFontSystem gameFontSystem = game.Services.GetService<GameFontSystem>()
-            ?? throw new InvalidOperationException("Stride GameFontSystem service is unavailable.");
+        SpriteFont font = game.Content.Load<SpriteFont>("StrideDefaultFont");
 
-        string fontsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
-        string fontPath = Path.Combine(fontsDirectory, "arial.ttf");
-        if (!File.Exists(fontPath))
-            fontPath = Path.Combine(fontsDirectory, "segoeui.ttf");
-        if (!File.Exists(fontPath))
-            throw new FileNotFoundException("Could not find Arial or Segoe UI in the Windows Fonts folder.", fontPath);
+        Canvas panel = new()
+        {
+            Width = 760,
+            Height = 104,
+            BackgroundColor = new Color(8, 18, 30, 235),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top
+        };
 
-        FontSystem fontSystem = gameFontSystem.FontSystem;
-        fontSystem.RuntimeFonts.RegisterFont("RimCloneRendererBanner", fontPath);
-        SpriteFont font = fontSystem.LoadRuntimeFont("RimCloneRendererBanner", 22f)
-            ?? throw new InvalidOperationException("Could not load the Stride renderer banner font.");
+        panel.Children.Add(new TextBlock
+        {
+            Text = "STRIDE VOXEL TERRAIN RENDERER ACTIVE\nSurface Nets  |  native 0.1 m step  |  Stride 4.4.3",
+            TextColor = new Color(95, 255, 225),
+            OutlineColor = Color.Black,
+            OutlineThickness = 1.5f,
+            Font = font,
+            TextSize = 22,
+            Margin = new Thickness(16, 12, 16, 0),
+            Width = 728,
+            Height = 88,
+            WrapText = false
+        });
 
-        Entity banner = new("Stride renderer banner")
+        Entity banner = new("Stride renderer identity")
         {
             new UIComponent
             {
                 IsFullScreen = true,
-                Page = new UIPage
-                {
-                    RootElement = new TextBlock
-                    {
-                        Text = "STRIDE VOXEL TERRAIN RENDERER ACTIVE\nSurface Nets  |  native 0.1 m step  |  Stride 4.4.3",
-                        Font = font,
-                        TextSize = 22f,
-                        TextColor = new Color(95, 255, 225),
-                        OutlineColor = new Color(0, 0, 0),
-                        OutlineThickness = 1.5f,
-                        BackgroundColor = new Color(10, 20, 34),
-                        Width = 650,
-                        Height = 82,
-                        Margin = new Thickness(16, 16, 0, 0),
-                        HorizontalAlignment = HorizontalAlignment.Left,
-                        VerticalAlignment = VerticalAlignment.Top,
-                        WrapText = false
-                    }
-                }
+                Page = new UIPage { RootElement = panel },
+                RenderGroup = RenderGroup.Group31
             }
         };
 
