@@ -3,22 +3,25 @@ using FlaxEngine;
 using NVector3 = System.Numerics.Vector3;
 
 /// <summary>
-/// One-page vertical slice backed by the real RimClone Core field.
-/// G carves a sphere, Z undoes and Y redoes. Each edit rebuilds only this test page.
-/// The production asynchronous/budgeted page scheduler is a later migration phase.
+/// Runtime smoke test using the extracted production CPU mesher.
+/// G carves, Z undoes and Y redoes. Only changed mesh pages are uploaded.
 /// </summary>
 public sealed class TerrainRuntimeBootstrap : Script
 {
     private SparseVoxelField _field;
-    private FlaxTerrainPage _page;
+    private FlaxTerrainTile _tile;
 
     public override void OnStart()
     {
-        _field = TerrainCoreFieldProbe.CreateField();
-        _page = new FlaxTerrainPage();
-        _page.Initialize(Actor, "RimClone Core Terrain Page");
+        _field = TerrainDemoWorld.Create();
+        _tile = new FlaxTerrainTile();
+        _tile.Rebuild(_field, Actor, 0, 0, 0);
 
-        RebuildPage("initial");
+        Debug.Log(
+            $"FLAX_TERRAIN_READY source=Core.SparseVoxelField " +
+            $"mesher=Render.Terrain.VoxelChunkMesher step=0.1m " +
+            $"pages={_tile.PageCount} uploads={_tile.UploadSubmissions} " +
+            $"bytes={_tile.UploadedBytes} editedBricks={_field.ChunkCount}");
     }
 
     public override void OnUpdate()
@@ -26,46 +29,38 @@ public sealed class TerrainRuntimeBootstrap : Script
         if (Input.GetKeyDown(KeyboardKeys.G))
         {
             _field.CarveSphere(new NVector3(4.0f, 3.0f, 4.0f), 0.45f);
-            RebuildPage("carve");
+            Rebuild("carve");
         }
         else if (Input.GetKeyDown(KeyboardKeys.Z))
         {
             if (_field.Undo())
-                RebuildPage("undo");
+                Rebuild("undo");
         }
         else if (Input.GetKeyDown(KeyboardKeys.Y))
         {
             if (_field.Redo())
-                RebuildPage("redo");
+                Rebuild("redo");
         }
     }
 
     public override void OnDestroy()
     {
-        _page?.Dispose();
-        _page = null;
+        _tile?.Dispose();
+        _tile = null;
         _field = null;
     }
 
-    private void RebuildPage(string reason)
+    private void Rebuild(string reason)
     {
-        TerrainCoreFieldProbe.BuildPage(
-            _field,
-            out Float3[] vertices,
-            out ushort[] indices,
-            out Float3[] normals,
-            out Color32[] colors);
+        int before = _tile.UploadSubmissions;
+        long bytesBefore = _tile.UploadedBytes;
 
-        ulong geometryHash = unchecked((ulong)_field.Version);
-        bool updated = _page.TryUpdate(
-            geometryHash, vertices, indices, normals, colors);
+        _tile.Rebuild(_field, Actor, 0, 0, 0);
 
         Debug.Log(
-            $"FLAX_CORE_TERRAIN_PAGE reason={reason} source=SparseVoxelField " +
-            $"field={_field.Width}x{_field.Height}x{_field.Depth} " +
+            $"FLAX_TERRAIN_EDIT reason={reason} fieldVersion={_field.Version} " +
             $"editedBricks={_field.ChunkCount} fieldBytes={_field.EstimatedStorageBytes} " +
-            $"vertices={_page.VertexCount} triangles={_page.IndexCount / 3} " +
-            $"pageBytes={_page.PayloadBytes} meshUpdateSubmissions={_page.UploadSubmissions} " +
-            $"updated={updated}");
+            $"pages={_tile.PageCount} newUploads={_tile.UploadSubmissions - before} " +
+            $"uploadBytes={_tile.UploadedBytes - bytesBefore}");
     }
 }
