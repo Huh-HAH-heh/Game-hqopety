@@ -1,0 +1,36 @@
+name: Stride terrain renderer
+
+on:
+  push:
+    branches:
+      - feature/stride-terrain-renderer
+  pull_request:
+    branches:
+      - feature/stride-terrain-renderer
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Run renderer-neutral terrain regression tests
+        run: dotnet run --project Render.Terrain.Tests/Render.Terrain.Tests.csproj --configuration Release
+
+      - name: Build Stride runtime
+        run: dotnet build Render.Stride/Render.Stride.csproj --configuration Release
+
+      - name: Upload Stride build output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RimClone-Stride-Release
+          path: Render.Stride/bin/Release/net10.0/
+          if-no-files-found: ignore
+          retention-days: 7
