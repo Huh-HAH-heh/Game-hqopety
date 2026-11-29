@@ -4,6 +4,8 @@ This directory contains the authoritative design and execution context for the n
 
 ## Read in this order
 
+0. [Stride renderer integration](stride-renderer-integration.md) — migration status, runtime ownership, GPU page contract and acceptance gates.
+
 1. [Current implementation baseline](current-baseline.md) — what the branch actually does today, including limits and known defects.
 2. [Target architecture](target-architecture.md) — the chosen data model and rendering pipeline.
 3. [Performance and buffer contract](performance-contract.md) — memory ceilings, packet limits, backpressure and overflow behaviour.
