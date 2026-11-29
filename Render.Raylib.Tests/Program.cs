@@ -282,6 +282,23 @@ internal static class Program
             }
         }
 
+        int editedSubvoxelCompared = 0;
+        int editedSubvoxelMismatches = 0;
+        float maximumEditedSubvoxelError = 0f;
+        for (float z = 5.23f; z <= 14f; z += 0.43f)
+        for (float y = 7.31f; y <= 15f; y += 0.41f)
+        for (float x = 12.23f; x <= 19f; x += 0.37f)
+        {
+            float atlasDensity = SampleEditedAtlasDensity(
+                world.Voxels, atlas, x, y, z);
+            float sourceDensity = world.Voxels.SampleDensity(x, y, z);
+            float error = MathF.Abs(atlasDensity - sourceDensity);
+            maximumEditedSubvoxelError = MathF.Max(maximumEditedSubvoxelError, error);
+            editedSubvoxelCompared++;
+            if (error > 0.0001f)
+                editedSubvoxelMismatches++;
+        }
+
         WorldMap emptyWorld = new(regionsX: 1, regionsY: 1, layerCount: 24);
         VoxelEditAtlasData emptyAtlas = VoxelEditAtlasData.Build(emptyWorld.Voxels);
         bool emptyIsEmpty = emptyAtlas.ChunkCount == 0 &&
@@ -301,6 +318,8 @@ internal static class Program
             materialOverrides > 0 &&
             densityMismatches == 0 &&
             materialMismatches == 0 &&
+            editedSubvoxelCompared > 0 &&
+            editedSubvoxelMismatches == 0 &&
             !atlas.TryGetDensity(world.Voxels.Width, 0, 0, out _) &&
             !atlas.TryGetMaterial(0, world.Voxels.Height, 0, out _) &&
             emptyIsEmpty;
@@ -312,7 +331,8 @@ internal static class Program
             $"lookup={atlas.LookupCapacity}x{atlas.MaximumLookupProbes} slots={slots.Count} " +
             $"density={densityOverrides} materials={materialOverrides} " +
             $"densityMismatch={densityMismatches} materialMismatch={materialMismatches} " +
-            $"lookupMiss={lookupMisses} emptyAtlas={emptyIsEmpty}");
+            $"editedSubvoxel={editedSubvoxelCompared} mismatches={editedSubvoxelMismatches} " +
+            $"maxError={maximumEditedSubvoxelError:0.000000} lookupMiss={lookupMisses} emptyAtlas={emptyIsEmpty}");
     }
 
     private static (bool Passed, string Detail) TestBaseDensityParity()
@@ -535,6 +555,52 @@ internal static class Program
             $"shaderNormal={maximumShaderNormal} sourceNormal={maximumSourceNormal} " +
             $"maxAt={maximumSubvoxelPosition} shader={maximumShaderDensity:0.000} source={maximumSourceDensity:0.000} " +
             string.Join(" | ", mismatchDetails));
+    }
+
+    private static float SampleEditedAtlasDensity(
+        SparseVoxelField field,
+        VoxelEditAtlasData atlas,
+        float x,
+        float y,
+        float z)
+    {
+        int x0 = (int)MathF.Floor(x);
+        int y0 = (int)MathF.Floor(y);
+        int z0 = (int)MathF.Floor(z);
+        float tx = x - x0;
+        float ty = y - y0;
+        float tz = z - z0;
+
+        float d000 = GetEditedCorner(field, atlas, x0, y0, z0);
+        float d100 = GetEditedCorner(field, atlas, x0 + 1, y0, z0);
+        float d010 = GetEditedCorner(field, atlas, x0, y0 + 1, z0);
+        float d110 = GetEditedCorner(field, atlas, x0 + 1, y0 + 1, z0);
+        float d001 = GetEditedCorner(field, atlas, x0, y0, z0 + 1);
+        float d101 = GetEditedCorner(field, atlas, x0 + 1, y0, z0 + 1);
+        float d011 = GetEditedCorner(field, atlas, x0, y0 + 1, z0 + 1);
+        float d111 = GetEditedCorner(field, atlas, x0 + 1, y0 + 1, z0 + 1);
+
+        float x00 = LerpShaderNoise(d000, d100, tx);
+        float x10 = LerpShaderNoise(d010, d110, tx);
+        float x01 = LerpShaderNoise(d001, d101, tx);
+        float x11 = LerpShaderNoise(d011, d111, tx);
+        return LerpShaderNoise(
+            LerpShaderNoise(x00, x10, ty),
+            LerpShaderNoise(x01, x11, ty),
+            tz);
+    }
+
+    private static float GetEditedCorner(
+        SparseVoxelField field,
+        VoxelEditAtlasData atlas,
+        int x,
+        int y,
+        int z)
+    {
+        if (atlas.TryGetDensity(x, y, z, out short density))
+            return density / SparseVoxelField.DensityScale;
+
+        return field.GetDensity(x, y, z);
     }
 
     private static float SampleShaderBaseDensity(
