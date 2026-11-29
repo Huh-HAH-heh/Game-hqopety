@@ -1,0 +1,27 @@
+{
+  "Name": "RimClone Terrain Runtime",
+  "Version": "1.0",
+  "Company": "RimClone",
+  "Copyright": "",
+  "GameTarget": "GameTarget",
+  "EditorTarget": "GameEditorTarget",
+  "References": [
+    {
+      "Name": "$(EnginePath)/Flax.flaxproj"
+    }
+  ],
+  "DefaultScene": "a8f5e4d36a2b4f7d9c1e6a0b5d8f2c31",
+  "DefaultSceneSpawn": {
+    "Position": {
+      "X": 0.0,
+      "Y": 9.0,
+      "Z": -24.0
+    },
+    "Direction": {
+      "X": 0.0,
+      "Y": -0.12,
+      "Z": 1.0
+    }
+  },
+  "MinEngineVersion": "1.13.2"
+}
