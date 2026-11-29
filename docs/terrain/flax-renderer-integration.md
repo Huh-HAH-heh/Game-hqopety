@@ -216,17 +216,19 @@ Status: **initial code added; Flax compile/runtime and visual validation pending
 - `scripts/build-flax.ps1` builds the existing Core assembly and its DLL dependencies into an ignored output folder.
 - `Game.Build.cs` registers those assemblies using Flax's documented C# file-reference and external-module APIs.
 - `TerrainCoreFieldProbe` creates a small real `SparseVoxelField`, carves an open capsule tunnel, captures one bounded 64×40×64 tile and creates a temporary Surface Nets page from the field.
+- Runtime keys: `G` carves a test sphere, `Z` undoes and `Y` redoes. After each edit, the one demo page is rebuilt and its version hash causes one page-level update. Camera movement does not rebuild geometry.
 - No voxel density arrays are handed to Flax. Only the resulting positions, normals, colors and 16-bit indices go to `FlaxTerrainPage`.
 - This probe is deliberately temporary. The production Raylib mesher is still coupled to Raylib APIs and has not yet been extracted into a renderer-neutral assembly.
 
 Gate: Flax compiles against the Core assembly and a real generated/edited tunnel is visible in a live Windows runtime, with no density volume copied into Flax.
 
 ### F4 — Page cache and byte-bounded uploads
-Status: **initial one-page cache primitive added; whole cache/budget contract not implemented or measured**.
+Status: **one-page hash gate and edit/undo/redo probe added; production multi-page cache/budget contract not implemented or measured**.
 - Add page revisions/hash gate.
 - Add strict CPU/GPU byte accounting and backpressure.
 - Prove unchanged pages generate zero Flax mesh updates.
-- Prove one local edit updates only intersecting page(s).
+- Prove one local edit updates only intersecting page(s). The current one-page smoke test exercises only one page.
+- Move rebuild work off the frame path with a bounded queue and measured cancellation/backpressure (no frame-thread sleeps or blocking waits).
 - Measure Flax delayed upload behaviour and memory peaks.
 
 Gate: counters and runtime tests prove cache stability and no budget overshoot.
