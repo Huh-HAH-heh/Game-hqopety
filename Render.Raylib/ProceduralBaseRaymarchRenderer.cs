@@ -925,6 +925,14 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             Texture2D oldKeys = _editLookupKeysTexture;
             Texture2D oldSlots = _editLookupSlotsTexture;
 
+            // Bind the complete replacement before retiring the previous set.
+            // Until every upload and bind succeeds, the old texture handles stay
+            // owned by the renderer and remain available for the next draw.
+            SetShaderValueTexture(_shader, _editDataLocation, dataTexture);
+            SetShaderValueTexture(_shader, _editPresenceLocation, presenceTexture);
+            SetShaderValueTexture(_shader, _editLookupKeysLocation, keysTexture);
+            SetShaderValueTexture(_shader, _editLookupSlotsLocation, slotsTexture);
+
             _editDataTexture = dataTexture;
             _editPresenceTexture = presenceTexture;
             _editLookupKeysTexture = keysTexture;
@@ -932,11 +940,6 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             _editAtlas = snapshot;
             _editVersion = snapshot.SourceVersion;
             _editAtlasUploads++;
-
-            SetShaderValueTexture(_shader, _editDataLocation, _editDataTexture);
-            SetShaderValueTexture(_shader, _editPresenceLocation, _editPresenceTexture);
-            SetShaderValueTexture(_shader, _editLookupKeysLocation, _editLookupKeysTexture);
-            SetShaderValueTexture(_shader, _editLookupSlotsLocation, _editLookupSlotsTexture);
 
             UnloadEditAtlasTextures(oldData, oldPresence, oldKeys, oldSlots);
 
