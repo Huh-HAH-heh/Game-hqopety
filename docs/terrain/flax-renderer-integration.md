@@ -3,7 +3,7 @@
 Status: **migration started; runtime integration is not yet validated**.
 Branch: `feature/flax-terrain-renderer`.
 Base: `feature/raylib-terrain-renderer` at the branch point.
-Engine target: **Flax 1.13.2**, C# 14 / .NET 10.
+Engine target: **Flax 1.13.7015.2 (release label 1.13.2)**, C# 14 / .NET 10.
 
 This document is the implementation contract for the Flax experiment. It supersedes no existing storage or geometry requirements. The Raylib renderer remains available as a reference and rollback path until the Flax acceptance gates pass.
 
@@ -193,16 +193,17 @@ Status: **documented; branch created**.
 - Record current code path and unverified assumptions.
 
 ### F1 — Command-line Flax host
-Status: **in progress**.
-- Create a minimal `.flaxproj` and source-controlled scene.
-- Add a C# runtime bootstrap and free-flight camera.
-- Generate one small test mesh from code using a virtual Flax Model.
-- Provide a PowerShell command for project generation and headless Development.Windows build.
+Status: **project and source added; structural CI passes; Flax SDK compile and runtime are not yet verified**.
+- Created source-controlled `.flaxproj`, scene and input settings.
+- Added C# bootstrap, free-flight camera, bounded `FlaxTerrainPage`, and PowerShell build script.
+- Added GitHub Actions JSON/scene/source structure validation.
+- The build script first builds `Core/Core.csproj` to `Content/Assemblies`, then registers every resulting DLL as a Flax C# file reference and editor external dependency, then generates projects and invokes the headless build.
+- The actual Flax editor/runtime is not installed in this execution environment. Structural CI success is not an engine compile or GPU-rendering result.
 
-Gate: project builds with the pinned Flax SDK without opening the GUI; runtime visibly renders the test geometry on Windows.
+Gate: Flax 1.13.2 project builds with the pinned SDK without GUI authoring; a real Windows run displays the generated Core field mesh.
 
 ### F2 — Renderer-neutral CPU geometry
-Status: **not started**.
+Status: **not started; a temporary Core-to-Flax Surface Nets probe exists**.
 - Extract `VoxelMeshData`, density capture and surface/cut CPU algorithms from Raylib-specific upload code.
 - Replace Raylib `Color`/palette references with a renderer-neutral compact color/material representation.
 - Keep Raylib uploader as an adapter over the same CPU packets.
@@ -211,15 +212,17 @@ Status: **not started**.
 Gate: existing CPU geometry/halo/tunnel/packet tests pass unchanged in meaning, with no Raylib dependency in the geometry assembly.
 
 ### F3 — Real Core field into Flax
-Status: **not started**.
-- Reference the existing Core build from Flax without making Core depend on Flax.
-- Generate a real terrain/tunnel page from `SparseVoxelField`.
-- Display material IDs/colors and correct normals.
+Status: **initial code added; Flax compile/runtime and visual validation pending**.
+- `scripts/build-flax.ps1` builds the existing Core assembly and its DLL dependencies into an ignored output folder.
+- `Game.Build.cs` registers those assemblies using Flax's documented C# file-reference and external-module APIs.
+- `TerrainCoreFieldProbe` creates a small real `SparseVoxelField`, carves an open capsule tunnel, captures one bounded 64×40×64 tile and creates a temporary Surface Nets page from the field.
+- No voxel density arrays are handed to Flax. Only the resulting positions, normals, colors and 16-bit indices go to `FlaxTerrainPage`.
+- This probe is deliberately temporary. The production Raylib mesher is still coupled to Raylib APIs and has not yet been extracted into a renderer-neutral assembly.
 
-Gate: a real generated tunnel and an edited tunnel render in Flax, with no density volume copied into Flax.
+Gate: Flax compiles against the Core assembly and a real generated/edited tunnel is visible in a live Windows runtime, with no density volume copied into Flax.
 
 ### F4 — Page cache and byte-bounded uploads
-Status: **not started**.
+Status: **initial one-page cache primitive added; whole cache/budget contract not implemented or measured**.
 - Add page revisions/hash gate.
 - Add strict CPU/GPU byte accounting and backpressure.
 - Prove unchanged pages generate zero Flax mesh updates.
@@ -229,7 +232,7 @@ Status: **not started**.
 Gate: counters and runtime tests prove cache stability and no budget overshoot.
 
 ### F5 — Camera and cutaway
-Status: **not started**.
+Status: **fly-camera script added; shader cutaway and cap not started**.
 - Free XYZ flight through the actual tunnel.
 - Shader clipping.
 - Density-derived cap preserving caves and openings.
