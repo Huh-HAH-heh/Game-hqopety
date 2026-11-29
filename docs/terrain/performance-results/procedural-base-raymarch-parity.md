@@ -1,50 +1,56 @@
-# Procedural base raymarch — parity results and remaining work
+# Procedural base + sparse-edit raymarch — parity results and remaining work
 
 **Repository:** Huh-HAH-heh/Game-hqopety  
 **Branch:** feature/raylib-terrain-renderer  
-**CI run:** 46203859368  
-**Verified source:** b000ed2488e99ca191f34b19e2c91aecb25216f0
+**CI run:** 46205723810  
+**Tested source revision:** a7be61decded4f8d59faadc4cfa4bd1502da7fb2  
+**Current log-only revision after that run:** fb21707092fa3bc0a549e6c3c62cacdd78962909
 
-## Prototype
+## Architecture
 
-The procedural base field is represented by a 1 m height/material anchor grid plus deterministic 3D density/noise. The raymarch experiment exports that compact grid through `WorldMap.CopyBaseSurfaceData` and uploads it into a 2304 × 2304 RGBA8 texture.
+F10 renders a fullscreen procedural base field plus sparse edited 16³ bricks. The base source uses one 2304 × 2304 RGBA8 anchor texture (20.25 MiB raw payload).
 
-Raw texture payload: 21,233,664 bytes (20.25 MiB).
+Sparse edits are exported as an allocation-free CPU snapshot and packed into:
+- RGBA8 data texture: signed density short + material ID ushort;
+- R8 presence texture: density bit + material bit;
+- RGBA8 chunk key texture and RG8 slot texture for open-addressed lookup.
 
-F10 selects the experiment; F10 again recreates the normal voxel renderer. The regular renderer remains the default.
+One 64 × 64 texture tile stores one 16³ brick. The hard cap is 3072 non-empty bricks. Maximum raw edit texture payload is 48 MiB data + 12 MiB flags + approximately 48 KiB lookup (~60.05 MiB). If the cap is exceeded, F10 initialization fails explicitly; it does not render a partial subset.
 
-## Exact base-density sampling
+The shader uses an explicit presence bit for every edit channel. An absent density bit falls back to procedural base density; an explicit zero density remains an override. The eight surrounding density samples are then trilinearly interpolated exactly like SparseVoxelField.SampleDensity. Material override wins at the hit cell; otherwise the material ID comes from the base anchor texture.
 
-Each shader ray sample evaluates the eight base-density lattice samples surrounding its 0.1 m position and performs X → Y → Z trilinear interpolation, matching `SparseVoxelField.SampleDensity`.
-
-The eight corner samples share four XZ height/slope columns. Those are fetched once and reused across the two Y layers.
-
-## CI result
+## CPU CI verification
 
 Release build: PASS  
 Portable Windows publish: PASS  
-Voxel terrain suite: PASS — `RESULT: PASS | failed=0`
+Voxel terrain suite: PASS — RESULT: PASS | failed=0
 
-| Check | Samples | Mismatches | Maximum error |
-|---|---:|---:|---:|
-| Exact 0.1 m lattice density | 21,632 | 0 | 0.000034 |
-| Subvoxel density | 21,294 | 0 | 0.015236 voxel units |
-| Eight surrounding density corners | 170,352 | 0 | 0 |
-| Normal direction | 21,294 | 0 | 0.048° |
+| Check | Samples / values | Mismatches |
+|---|---:|---:|
+| Base 0.1 m lattice density | 21,632 | 0 |
+| Base subvoxel density | 21,294 | 0 |
+| Base density corners | 170,352 | 0 |
+| Normal direction, maximum angular error 0.048° | 21,294 | 0 |
+| Sparse brick export | 4 bricks, 1331 density + 160 material overrides | 0 |
+| Packed sparse atlas | 5 bricks, 1409 density + 164 material overrides | 0 |
+| Mixed base/edit trilinear samples | 7581 | 0 |
+| Explicit zero-density override presence | 1 required sample | preserved |
+| Empty edit atlas | zero payload arrays | valid |
 
-Maximum relative gradient-length error was 0.000981 (0.0981%). The renderer normalizes the gradient, so the normal-direction comparison is the acceptance criterion for lighting orientation. The angle threshold is 0.5°.
+The mixed base/edit test compares interpolation of atlas overrides plus procedural fallback with SparseVoxelField.SampleDensity. Maximum error was 0.
 
-These tests compare CPU reference implementations with the authoritative `SparseVoxelField`. They do not execute the GLSL or verify a graphics driver.
+The full CI workflow later reported simulation and Behaviac failures. Those are separate from the successful terrain suite.
 
-## Current limitations
+## What remains unverified
 
-The experiment renders only the procedural base field:
-- sparse edited density/material chunks are not rendered;
-- material IDs are packed into the texture but not used for shading;
-- voxel editing and cutaway are disabled while F10 mode is active;
-- shader compilation, visual output and GPU performance have not been verified on the target GPU;
-- no actual physical-VRAM reading exists.
+The CI runner is headless. It builds the C# shader host and tests CPU reference data; it does not compile the GLSL string or execute it on the graphics driver.
 
-The frame log uses `cpuSubmitMs`, which measures CPU command submission around the fullscreen draw, not GPU execution.
+Still required on the target PC:
+- GLSL compilation and sampler/texture format validation;
+- visual check of surface orientation, caves, edited holes and material IDs;
+- GPU frame time and physical VRAM usage;
+- validation that atlas texture replacement remains correct under repeated version changes.
 
-Do not promote this experiment to the default renderer until sparse-edit lookup, material shading, cutaway and live-GPU acceptance are implemented and verified.
+F10 remains experimental. It renders existing sparse edits, but interactive voxel editing and cutaway are disabled. The normal voxel renderer remains the default; F10 again recreates it when leaving the experiment.
+
+The cpuSubmitMs field measures CPU submission around the fullscreen draw, not GPU execution time.
