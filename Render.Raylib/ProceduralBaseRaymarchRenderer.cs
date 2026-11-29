@@ -94,7 +94,11 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
         bool FindEditChunkSlot(ivec3 voxel, out uint slot)
         {
             slot = 0u;
-            if (uEditEnabled == 0)
+            if (uEditEnabled == 0 ||
+                any(lessThan(voxel, ivec3(0))) ||
+                any(greaterThanEqual(
+                    voxel,
+                    ivec3(round(uWorldSize * 10.0)))))
                 return false;
 
             ivec3 chunk = voxel / 16;
