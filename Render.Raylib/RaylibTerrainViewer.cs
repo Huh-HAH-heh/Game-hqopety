@@ -229,7 +229,7 @@ public static class RaylibTerrainViewer
                             renderLogger.Write(
                                 RenderLogMode.ErrorsOnly,
                                 "PROCEDURAL_RAYMARCH_TOGGLE",
-                                "enabled=true source=procedural-base sparse-edits=not-rendered");
+                                $"enabled=true source=base+edit-atlas chunks={baseRaymarchRenderer.EditChunkCount}");
                         }
                         catch (Exception exception)
                         {
@@ -617,7 +617,7 @@ public static class RaylibTerrainViewer
                         cutEnabled: false,
                         cutHeightMeters: menu.Settings.CutawayHeightMeters);
                     DrawText(
-                        "EXPERIMENTAL BASE RAYMARCH | SPARSE VOXEL EDITS NOT RENDERED | F10: RETURN",
+                        "EXPERIMENTAL BASE + EDIT ATLAS | VOXEL EDITING OFF | F10: RETURN",
                         18, 18, 16, new Color(255, 190, 64, 255));
                 }
                 else
