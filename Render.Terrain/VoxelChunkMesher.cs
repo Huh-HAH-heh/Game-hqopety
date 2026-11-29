@@ -479,7 +479,7 @@ public static class VoxelChunkMesher
         }
     }
 
-    public static VoxelMeshData[] CombineSurfaceData(
+    internal static VoxelMeshData[] CombineSurfaceData(
         IReadOnlyList<VoxelMeshData> sources,
         IReadOnlyList<int> owners,
         int regionCount,
