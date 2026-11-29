@@ -210,8 +210,9 @@ Status: **CPU mesher extracted; build verification pending**.
 - Removed GPU upload/draw methods and the QEM call from the extracted implementation. Full-resolution raw packets are returned.
 - Added the project to `RimClone.slnx` and to the Flax build dependency bundle.
 - Added CI source checks that reject Raylib, QEM and GPU buffer calls in the renderer-neutral mesher.
+- Added `Render.Terrain.Tests`: builds two adjacent 32³ tiles with a carved tunnel crossing their shared boundary, checks packet/index/normal invariants, and builds a density-derived cut cap at native Step=1.
 
-Gate: `Render.Terrain` compiles in CI, produces bounded packets and retains the existing seam/tunnel correctness tests in the Raylib reference suite.
+Gate: `Render.Terrain` and its adjacency/cut tests pass in CI, with bounded packets and no renderer dependency.
 
 ### F3 — Real Core field into Flax
 Status: **Flax now consumes the extracted CPU mesher; compile/runtime and visual validation pending**.
