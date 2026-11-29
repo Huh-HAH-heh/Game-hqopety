@@ -1,0 +1,85 @@
+{
+  "ID": "a8f5e4d36a2b4f7d9c1e6a0b5d8f2c31",
+  "TypeName": "FlaxEngine.SceneAsset",
+  "EngineBuild": 7011,
+  "Data": [
+    {
+      "ID": "a8f5e4d36a2b4f7d9c1e6a0b5d8f2c31",
+      "TypeName": "FlaxEngine.Scene",
+      "Name": "Main",
+      "Lightmaps": [
+        {
+          "Lightmap0": "00000000000000000000000000000000",
+          "Lightmap1": "00000000000000000000000000000000",
+          "Lightmap2": "00000000000000000000000000000000"
+        }
+      ],
+      "LightmapSettings": {
+        "IndirectLightingIntensity": 1,
+        "GlobalObjectsScale": 1,
+        "ChartsPadding": 2,
+        "AtlasSize": 512,
+        "BounceCount": 1,
+        "CompressLightmaps": true,
+        "UseGeometryWithNoMaterials": true,
+        "Quality": 100
+      }
+    },
+    {
+      "ID": "f893e2b0a7b84a9a8f4d1e5c6b7a8091",
+      "TypeName": "TerrainRuntimeBootstrap",
+      "ParentID": "a8f5e4d36a2b4f7d9c1e6a0b5d8f2c31",
+      "V": {}
+    },
+    {
+      "ID": "8f2d4c6a1b3e4f5d9a0c7b8e6d5f4a31",
+      "TypeName": "FlaxEngine.Camera",
+      "ParentID": "a8f5e4d36a2b4f7d9c1e6a0b5d8f2c31",
+      "Name": "Terrain Inspection Camera",
+      "Transform": {
+        "Translation": {
+          "X": 0,
+          "Y": 9,
+          "Z": -24
+        },
+        "Orientation": {
+          "X": 0.11699046194553375,
+          "Y": 0.19940078258514404,
+          "Z": -0.023980094119906425,
+          "W": 0.9726138114929199
+        }
+      },
+      "StaticFlags": 0,
+      "Layer": 1,
+      "Tag": "Player"
+    },
+    {
+      "ID": "4a6b8c0d2e1f4357a9b0c1d2e3f4a5b6",
+      "TypeName": "TerrainFlyCamera",
+      "ParentID": "8f2d4c6a1b3e4f5d9a0c7b8e6d5f4a31",
+      "V": {
+        "MoveSpeed": 12,
+        "FastMultiplier": 4,
+        "MouseSensitivity": 1
+      }
+    },
+    {
+      "ID": "3b5d7f9a1c2e4b6d8f0a2c4e6b8d0f1a",
+      "TypeName": "FlaxEngine.DirectionalLight",
+      "ParentID": "a8f5e4d36a2b4f7d9c1e6a0b5d8f2c31",
+      "Name": "Terrain Sun",
+      "Transform": {
+        "Orientation": {
+          "X": -0.25,
+          "Y": 0.2,
+          "Z": 0.05,
+          "W": 0.945
+        }
+      },
+      "Brightness": 5,
+      "ShadowsDistance": 120,
+      "ShadowsFadeDistance": 20,
+      "ShadowsDepthBias": 0.001
+    }
+  ]
+}
