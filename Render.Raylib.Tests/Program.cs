@@ -21,6 +21,7 @@ internal static class Program
         Run("Empty chunks exit before Surface Nets", TestEmptyField, ref failures);
         Run("Density capture observes cancellation", TestCaptureCancellation, ref failures);
         Run("Surface normals are finite and normalized", TestNormalQuality, ref failures);
+        Run("High-complexity surfaces stay inside mesh packet limits", TestMeshPacketLimits, ref failures);
 
         Console.WriteLine();
         Console.WriteLine($"RESULT: {(failures == 0 ? "PASS" : "FAIL")} | failed={failures}");
@@ -235,6 +236,56 @@ internal static class Program
         }
     }
 
+    private static (bool Passed, string Detail) TestMeshPacketLimits()
+    {
+        SyntheticDensityField field = new(
+            256, 256, 256, checkerboard: true);
+        using VoxelChunkBuildInput input = new(
+            field, 1, 1, 1, cellsPerAxis: 64);
+        input.CaptureAll(field);
+
+        VoxelMeshData[] meshes = VoxelChunkMesher.BuildSurfaceData(
+            input, new TerrainPalette());
+
+        try
+        {
+            int maximumVertices = 0;
+            int maximumIndices = 0;
+            int invalidIndices = 0;
+            bool withinLimits = meshes.Length > 1;
+
+            foreach (VoxelMeshData mesh in meshes)
+            {
+                maximumVertices = Math.Max(maximumVertices, mesh.VertexCount);
+                maximumIndices = Math.Max(maximumIndices, mesh.IndexCount);
+
+                if (mesh.VertexCount > VoxelChunkMesher.MaximumVerticesPerMesh ||
+                    mesh.IndexCount > VoxelChunkMesher.MaximumIndicesPerMesh ||
+                    mesh.IndexCount % 3 != 0)
+                {
+                    withinLimits = false;
+                }
+
+                foreach (ushort index in mesh.Indices)
+                {
+                    int localIndex = index - mesh.IndexBase;
+                    if ((uint)localIndex >= (uint)mesh.VertexCount)
+                        invalidIndices++;
+                }
+            }
+
+            bool correct = withinLimits && invalidIndices == 0;
+            return (
+                correct,
+                $"packets={meshes.Length} maxVertices={maximumVertices}/{VoxelChunkMesher.MaximumVerticesPerMesh} " +
+                $"maxIndices={maximumIndices}/{VoxelChunkMesher.MaximumIndicesPerMesh} invalidIndices={invalidIndices}");
+        }
+        finally
+        {
+            ReturnMeshData(meshes);
+        }
+    }
+
     private static bool HasUpwardSurfaceAtHeight(VoxelMeshData[] meshes, float height)
     {
         foreach (VoxelMeshData mesh in meshes)
@@ -331,6 +382,7 @@ internal static class Program
         private readonly bool _empty;
         private readonly bool _solidAll;
         private readonly bool _tunnel;
+        private readonly bool _checkerboard;
 
         public int Width { get; }
         public int Height { get; }
@@ -343,7 +395,8 @@ internal static class Program
             int surfaceHeight = 20,
             bool empty = false,
             bool solidAll = false,
-            bool tunnel = false)
+            bool tunnel = false,
+            bool checkerboard = false)
         {
             Width = width;
             Height = height;
@@ -352,12 +405,16 @@ internal static class Program
             _empty = empty;
             _solidAll = solidAll;
             _tunnel = tunnel;
+            _checkerboard = checkerboard;
         }
 
         public float GetDensity(int x, int y, int z)
         {
             if ((uint)x >= Width || (uint)y >= Height || (uint)z >= Depth || _empty)
                 return -1f;
+
+            if (_checkerboard)
+                return ((x + y + z) & 1) == 0 ? 1f : -1f;
 
             if (_tunnel &&
                 x >= 90 && x < 98 &&
