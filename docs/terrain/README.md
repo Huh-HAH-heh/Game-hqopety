@@ -29,6 +29,6 @@ Camera visibility may decide which exact geometry is needed now. It must never c
 
 ## Status
 
-The documents are a plan and a source-grounded audit, not a claim that the target renderer has already been implemented. The CPU geometry/packet and base-density/normal parity suites pass. Renderer-side GPU byte diagnostics are present. An F10-only procedural base raymarch experiment exists, but it does not render sparse edits and has not been validated on a live GPU. The normal runtime path remains the fixed-step exposed-face renderer.
+The documents are a plan and a source-grounded audit, not a claim that the target renderer has already been implemented. The CPU geometry/packet, base-density/normal and sparse-edit atlas parity suites pass. The F10 experiment now samples sparse density/material overrides through a bounded edit atlas, but GLSL execution and GPU performance are not verified on the target GPU. The normal runtime path remains the fixed-step exposed-face renderer.
 
 When an older terrain document conflicts with these files, this directory's README, baseline, architecture and performance contract take precedence. Historical notes remain useful for understanding earlier experiments.
