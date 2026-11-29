@@ -16,6 +16,7 @@ internal static class Program
 
         Run("Chunk input captures a flat 67^3 density window", TestDensityCapture, ref failures);
         Run("Base surface snapshot copies exact height and material anchors", TestBaseSurfaceCopy, ref failures);
+        Run("Sparse edit bricks export exact values and presence masks", TestSparseEditBrickExport, ref failures);
         Run("GPU base-field formula matches the authoritative 10 cm density samples", TestBaseDensityParity, ref failures);
         Run("Adjacent chunks sample the same shared halo plane", TestSharedHalo, ref failures);
         Run("Flat procedural density produces a continuous horizontal surface", TestFlatSurface, ref failures);
@@ -100,6 +101,123 @@ internal static class Program
             $"last=({heights[^1]},{materials[^1]}) baseVersion={baseVersion}->{world.Voxels.BaseVersion}");
     }
 
+
+    private static (bool Passed, string Detail) TestSparseEditBrickExport()
+    {
+        WorldMap world = new(regionsX: 1, regionsY: 1, layerCount: 24);
+        Vector3 center = new(1.6f, 1.2f, 1.0f);
+        world.AddVoxelSphere(center, 0.35f, materialId: 1);
+        world.PaintVoxelSphere(center, 0.20f, materialId: 2);
+
+        long version = world.Voxels.Version;
+        int storageCount = world.Voxels.EditedChunkStorageCount;
+        SparseVoxelField.ChunkCoordinate[] coordinates =
+            new SparseVoxelField.ChunkCoordinate[storageCount];
+        int chunkCount = world.Voxels.CopyEditedChunkCoordinates(coordinates);
+
+        short[] densityValues = new short[SparseVoxelField.ChunkVoxelCount];
+        ulong[] densityMask = new ulong[SparseVoxelField.ChunkMaskWordCount];
+        ushort[] materialValues = new ushort[SparseVoxelField.ChunkVoxelCount];
+        ulong[] materialMask = new ulong[SparseVoxelField.ChunkMaskWordCount];
+
+        int totalDensityOverrides = 0;
+        int totalMaterialOverrides = 0;
+        int mismatchedDensity = 0;
+        int mismatchedMaterials = 0;
+        int densityMaskCount = 0;
+        int materialMaskCount = 0;
+        bool crossedChunkBoundary = false;
+        HashSet<SparseVoxelField.ChunkCoordinate> unique = new();
+
+        for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++)
+        {
+            SparseVoxelField.ChunkCoordinate key = coordinates[chunkIndex];
+            if (!unique.Add(key))
+                mismatchedDensity++;
+
+            crossedChunkBoundary |= key.X > 0;
+
+            bool copied = world.Voxels.TryCopyEditedChunkData(
+                key,
+                densityValues,
+                densityMask,
+                materialValues,
+                materialMask,
+                out int densityCount,
+                out int materialCount);
+
+            if (!copied)
+            {
+                mismatchedDensity++;
+                continue;
+            }
+
+            int densityBits = 0;
+            int materialBits = 0;
+            for (int word = 0; word < SparseVoxelField.ChunkMaskWordCount; word++)
+            {
+                densityBits += BitOperations.PopCount(densityMask[word]);
+                materialBits += BitOperations.PopCount(materialMask[word]);
+            }
+
+            densityMaskCount += densityBits;
+            materialMaskCount += materialBits;
+            totalDensityOverrides += densityCount;
+            totalMaterialOverrides += materialCount;
+
+            if (densityBits != densityCount || materialBits != materialCount)
+                mismatchedDensity++;
+
+            for (int index = 0; index < SparseVoxelField.ChunkVoxelCount; index++)
+            {
+                int localX = index % SparseVoxelField.ChunkSize;
+                int localY = index / SparseVoxelField.ChunkSize % SparseVoxelField.ChunkSize;
+                int localZ = index / (SparseVoxelField.ChunkSize * SparseVoxelField.ChunkSize);
+                int worldX = key.X * SparseVoxelField.ChunkSize + localX;
+                int worldY = key.Y * SparseVoxelField.ChunkSize + localY;
+                int worldZ = key.Z * SparseVoxelField.ChunkSize + localZ;
+                ulong bit = 1UL << (index & 63);
+                ulong densityWord = densityMask[index >> 6];
+                ulong materialWord = materialMask[index >> 6];
+
+                if ((densityWord & bit) != 0)
+                {
+                    float copiedDensity =
+                        densityValues[index] / SparseVoxelField.DensityScale;
+                    float sourceDensity = world.Voxels.GetDensity(worldX, worldY, worldZ);
+                    if (MathF.Abs(copiedDensity - sourceDensity) > 0.0001f)
+                        mismatchedDensity++;
+                }
+
+                if ((materialWord & bit) != 0 &&
+                    world.Voxels.GetDensity(worldX, worldY, worldZ) > 0f)
+                {
+                    ushort sourceMaterial =
+                        world.Voxels.GetMaterialId(worldX, worldY, worldZ);
+                    if (materialValues[index] != sourceMaterial)
+                        mismatchedMaterials++;
+                }
+            }
+        }
+
+        bool passed =
+            version == world.Voxels.Version &&
+            chunkCount >= 2 &&
+            crossedChunkBoundary &&
+            totalDensityOverrides > 0 &&
+            totalMaterialOverrides > 0 &&
+            densityMaskCount == totalDensityOverrides &&
+            materialMaskCount == totalMaterialOverrides &&
+            mismatchedDensity == 0 &&
+            mismatchedMaterials == 0;
+
+        return (
+            passed,
+            $"chunks={chunkCount}/{storageCount} density={totalDensityOverrides} " +
+            $"materials={totalMaterialOverrides} maskBits={densityMaskCount}/{materialMaskCount} " +
+            $"boundaryCrossed={crossedChunkBoundary} densityMismatch={mismatchedDensity} " +
+            $"materialMismatch={mismatchedMaterials} version={version}");
+    }
 
     private static (bool Passed, string Detail) TestBaseDensityParity()
     {
