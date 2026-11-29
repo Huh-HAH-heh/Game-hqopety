@@ -18,6 +18,15 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
         #version 330
 
         uniform sampler2D uBaseSurface;
+        uniform sampler2D uEditData;
+        uniform sampler2D uEditPresence;
+        uniform sampler2D uEditLookupKeys;
+        uniform sampler2D uEditLookupSlots;
+        uniform int uEditEnabled;
+        uniform int uEditLookupWidth;
+        uniform int uEditLookupCapacity;
+        uniform int uEditMaximumProbes;
+        uniform vec3 uEditChunkGridSize;
         uniform vec2 uResolution;
         uniform vec3 uWorldSize;
         uniform vec3 uCameraPosition;
@@ -47,6 +56,166 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             ivec2 size = textureSize(uBaseSurface, 0);
             ivec2 p = clamp(coordinate, ivec2(0), size - ivec2(1));
             return DecodeU16(texelFetch(uBaseSurface, p, 0));
+        }
+
+        uint HashEditKey(uint value)
+        {
+            value ^= value >> 16;
+            value *= 0x7FEB352Du;
+            value ^= value >> 15;
+            value *= 0x846CA68Bu;
+            value ^= value >> 16;
+            return value;
+        }
+
+        uint ReadEditLookupKey(uint index)
+        {
+            ivec2 uv = ivec2(
+                int(index % uint(uEditLookupWidth)),
+                int(index / uint(uEditLookupWidth)));
+            uvec4 bytes = uvec4(floor(
+                texelFetch(uEditLookupKeys, uv, 0) * 255.0 + 0.5));
+            return bytes.r |
+                   (bytes.g << 8) |
+                   (bytes.b << 16) |
+                   (bytes.a << 24);
+        }
+
+        uint ReadEditLookupSlot(uint index)
+        {
+            ivec2 uv = ivec2(
+                int(index % uint(uEditLookupWidth)),
+                int(index / uint(uEditLookupWidth)));
+            uvec2 bytes = uvec2(floor(
+                texelFetch(uEditLookupSlots, uv, 0).rg * 255.0 + 0.5));
+            return bytes.r | (bytes.g << 8);
+        }
+
+        bool FindEditChunkSlot(ivec3 voxel, out uint slot)
+        {
+            slot = 0u;
+            if (uEditEnabled == 0)
+                return false;
+
+            ivec3 chunk = voxel / 16;
+            ivec3 chunkGrid = ivec3(uEditChunkGridSize);
+            if (any(lessThan(chunk, ivec3(0))) ||
+                any(greaterThanEqual(chunk, chunkGrid)))
+                return false;
+
+            uint key =
+                1u +
+                uint(chunk.x) +
+                uint(chunk.z) * uint(chunkGrid.x) +
+                uint(chunk.y) * uint(chunkGrid.x) * uint(chunkGrid.z);
+            uint index = HashEditKey(key) & uint(uEditLookupCapacity - 1);
+
+            for (int probe = 0; probe < 8192; probe++)
+            {
+                if (probe >= uEditMaximumProbes)
+                    break;
+
+                uint storedKey = ReadEditLookupKey(index);
+                if (storedKey == 0u)
+                    return false;
+
+                if (storedKey == key)
+                {
+                    slot = ReadEditLookupSlot(index);
+                    return slot < 3072u;
+                }
+
+                index = (index + 1u) & uint(uEditLookupCapacity - 1);
+            }
+
+            return false;
+        }
+
+        bool GetEditAtlasTexel(ivec3 voxel, out ivec2 atlasUv)
+        {
+            uint slot;
+            if (!FindEditChunkSlot(voxel, slot))
+            {
+                atlasUv = ivec2(0);
+                return false;
+            }
+
+            int localIndex =
+                (voxel.x & 15) +
+                ((voxel.y & 15) << 4) +
+                ((voxel.z & 15) << 8);
+            int tileX = int(slot % 64u);
+            int tileY = int(slot / 64u);
+            atlasUv = ivec2(
+                tileX * 64 + (localIndex & 63),
+                tileY * 64 + (localIndex >> 6));
+            return true;
+        }
+
+        bool TryGetEditedDensity(ivec3 voxel, out float density)
+        {
+            ivec2 atlasUv;
+            if (!GetEditAtlasTexel(voxel, atlasUv))
+            {
+                density = 0.0;
+                return false;
+            }
+
+            uint flags = uint(floor(
+                texelFetch(uEditPresence, atlasUv, 0).r * 255.0 + 0.5));
+            if ((flags & 1u) == 0u)
+            {
+                density = 0.0;
+                return false;
+            }
+
+            uvec2 bytes = uvec2(floor(
+                texelFetch(uEditData, atlasUv, 0).rg * 255.0 + 0.5));
+            int signedValue = int(bytes.r | (bytes.g << 8));
+            if (signedValue >= 32768)
+                signedValue -= 65536;
+            density = float(signedValue) / 32.0;
+            return true;
+        }
+
+        bool TryGetEditedMaterial(ivec3 voxel, out uint materialId)
+        {
+            ivec2 atlasUv;
+            if (!GetEditAtlasTexel(voxel, atlasUv))
+            {
+                materialId = 0u;
+                return false;
+            }
+
+            uint flags = uint(floor(
+                texelFetch(uEditPresence, atlasUv, 0).r * 255.0 + 0.5));
+            if ((flags & 2u) == 0u)
+            {
+                materialId = 0u;
+                return false;
+            }
+
+            uvec2 bytes = uvec2(floor(
+                texelFetch(uEditData, atlasUv, 0).ba * 255.0 + 0.5));
+            materialId = bytes.r | (bytes.g << 8);
+            return true;
+        }
+
+        uint SampleMaterialId(vec3 worldPosition)
+        {
+            ivec3 voxel = ivec3(floor(worldPosition * 10.0));
+            uint materialId;
+            if (TryGetEditedMaterial(voxel, materialId))
+                return materialId;
+
+            ivec2 tile = clamp(
+                voxel.xz / 10,
+                ivec2(0),
+                textureSize(uBaseSurface, 0) - ivec2(1));
+            vec4 packed = texelFetch(uBaseSurface, tile, 0);
+            uvec2 bytes = uvec2(floor(packed.ba * 255.0 + 0.5));
+            materialId = bytes.r | (bytes.g << 8);
+            return materialId == 0u ? 1u : materialId;
         }
 
         float NoiseHash3D(ivec3 p)
@@ -128,6 +297,13 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             float gradientLength = sqrt(1.0 + dot(slope, slope));
             baseDistance =
                 (surfaceHeight - (float(voxel.y) + 0.5)) / gradientLength;
+
+            // Sparse signed-density overrides replace the procedural base at
+            // this lattice node. The trilinear interpolation and gradient below
+            // therefore include edits without changing the source resolution.
+            float editedDensity;
+            if (TryGetEditedDensity(voxel, editedDensity))
+                return editedDensity;
 
             if (baseDistance >= -24.0 && baseDistance <= 24.0)
             {
@@ -419,6 +595,12 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
                 1.5);
 
             vec3 albedo = uBaseColor;
+            uint materialId = SampleMaterialId(hitPosition);
+            if (materialId == 2u)
+                albedo = vec3(112.0, 91.0, 68.0) / 255.0;
+            else if (materialId == 3u)
+                albedo = vec3(82.0, 112.0, 136.0) / 255.0;
+
             if (uCutEnabled != 0 &&
                 abs(hitPosition.y - uCutHeight) < 0.025)
             {
@@ -432,13 +614,29 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
     private readonly TerrainPipelineLogger _logger;
     private Shader _shader;
     private Texture2D _baseSurfaceTexture;
+    private Texture2D _editDataTexture;
+    private Texture2D _editPresenceTexture;
+    private Texture2D _editLookupKeysTexture;
+    private Texture2D _editLookupSlotsTexture;
+    private VoxelEditAtlasData? _editAtlas;
     private TerrainPalette _palette;
     private long _baseVersion = long.MinValue;
+    private long _editVersion = long.MinValue;
+    private long _editAtlasUploads;
     private bool _disposed;
     private long _frame;
     private long _baseTextureUploads;
 
     private readonly int _baseSurfaceLocation;
+    private readonly int _editDataLocation;
+    private readonly int _editPresenceLocation;
+    private readonly int _editLookupKeysLocation;
+    private readonly int _editLookupSlotsLocation;
+    private readonly int _editEnabledLocation;
+    private readonly int _editLookupWidthLocation;
+    private readonly int _editLookupCapacityLocation;
+    private readonly int _editMaximumProbesLocation;
+    private readonly int _editChunkGridSizeLocation;
     private readonly int _resolutionLocation;
     private readonly int _worldSizeLocation;
     private readonly int _cameraPositionLocation;
@@ -468,6 +666,15 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             throw new InvalidOperationException("The procedural terrain raymarch shader failed to compile.");
 
         _baseSurfaceLocation = GetShaderLocation(_shader, "uBaseSurface");
+        _editDataLocation = GetShaderLocation(_shader, "uEditData");
+        _editPresenceLocation = GetShaderLocation(_shader, "uEditPresence");
+        _editLookupKeysLocation = GetShaderLocation(_shader, "uEditLookupKeys");
+        _editLookupSlotsLocation = GetShaderLocation(_shader, "uEditLookupSlots");
+        _editEnabledLocation = GetShaderLocation(_shader, "uEditEnabled");
+        _editLookupWidthLocation = GetShaderLocation(_shader, "uEditLookupWidth");
+        _editLookupCapacityLocation = GetShaderLocation(_shader, "uEditLookupCapacity");
+        _editMaximumProbesLocation = GetShaderLocation(_shader, "uEditMaximumProbes");
+        _editChunkGridSizeLocation = GetShaderLocation(_shader, "uEditChunkGridSize");
         _resolutionLocation = GetShaderLocation(_shader, "uResolution");
         _worldSizeLocation = GetShaderLocation(_shader, "uWorldSize");
         _cameraPositionLocation = GetShaderLocation(_shader, "uCameraPosition");
@@ -484,6 +691,15 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
         _cutHeightLocation = GetShaderLocation(_shader, "uCutHeight");
 
         if (_baseSurfaceLocation < 0 ||
+            _editDataLocation < 0 ||
+            _editPresenceLocation < 0 ||
+            _editLookupKeysLocation < 0 ||
+            _editLookupSlotsLocation < 0 ||
+            _editEnabledLocation < 0 ||
+            _editLookupWidthLocation < 0 ||
+            _editLookupCapacityLocation < 0 ||
+            _editMaximumProbesLocation < 0 ||
+            _editChunkGridSizeLocation < 0 ||
             _resolutionLocation < 0 ||
             _worldSizeLocation < 0 ||
             _cameraPositionLocation < 0 ||
@@ -508,18 +724,31 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
         {
             UploadBaseSurface(worldMap, createTexture: true);
             SetShaderValueTexture(_shader, _baseSurfaceLocation, _baseSurfaceTexture);
+            UploadEditAtlas(worldMap.Voxels);
             _logger.Write(
                 "PROCEDURAL_RAYMARCH_READY",
                 $"world={worldMap.TileWidth}x{worldMap.TileHeight}m height={worldMap.Voxels.Height * SparseVoxelField.VoxelSizeMeters:0.0}m " +
-                $"baseTexture={_baseSurfaceTexture.Width}x{_baseSurfaceTexture.Height} bytes={BaseTextureBytes} " +
-                "source=procedural-height-and-3d-noise edits=not-rendered");
+                $"baseTextureMiB={BaseTextureBytes / (1024d * 1024d):0.00} " +
+                $"editChunks={_editAtlas!.ChunkCount} editAtlasMiB={EditAtlasTextureBytes / (1024d * 1024d):0.00} " +
+                $"editLookup={_editAtlas.LookupCapacity}x{_editAtlas.MaximumLookupProbes} " +
+                "source=procedural-base+sparse-edits");
         }
         catch
         {
+            UnloadEditAtlasTextures(
+                _editDataTexture,
+                _editPresenceTexture,
+                _editLookupKeysTexture,
+                _editLookupSlotsTexture);
             if (_baseSurfaceTexture.Id != 0)
                 UnloadTexture(_baseSurfaceTexture);
             UnloadShader(_shader);
             _baseSurfaceTexture = default;
+            _editDataTexture = default;
+            _editPresenceTexture = default;
+            _editLookupKeysTexture = default;
+            _editLookupSlotsTexture = default;
+            _editAtlas = null;
             _shader = default;
             throw;
         }
@@ -527,6 +756,12 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
 
     public long BaseTextureBytes => (long)_baseSurfaceTexture.Width *
         _baseSurfaceTexture.Height * 4L;
+
+    public long EditAtlasTextureBytes =>
+        (long)_editDataTexture.Width * _editDataTexture.Height * 4L +
+        (long)_editPresenceTexture.Width * _editPresenceTexture.Height +
+        (long)_editLookupKeysTexture.Width * _editLookupKeysTexture.Height * 4L +
+        (long)_editLookupSlotsTexture.Width * _editLookupSlotsTexture.Height * 2L;
 
     public void SetPalette(TerrainPalette palette)
     {
@@ -553,6 +788,11 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
                 $"baseVersion={_baseVersion} bytes={BaseTextureBytes} uploads={_baseTextureUploads}");
         }
 
+        if (_editVersion != worldMap.Voxels.Version)
+        {
+            UploadEditAtlas(worldMap.Voxels);
+        }
+
         viewportWidth = Math.Max(1, viewportWidth);
         viewportHeight = Math.Max(1, viewportHeight);
 
@@ -566,6 +806,29 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
                 worldMap.TileWidth,
                 worldMap.Voxels.Height * SparseVoxelField.VoxelSizeMeters,
                 worldMap.TileHeight),
+            ShaderUniformDataType.Vec3);
+        SetShaderValue(
+            _shader, _editEnabledLocation,
+            _editAtlas!.ChunkCount > 0 ? 1 : 0,
+            ShaderUniformDataType.Int);
+        SetShaderValue(
+            _shader, _editLookupWidthLocation,
+            _editAtlas.LookupWidth,
+            ShaderUniformDataType.Int);
+        SetShaderValue(
+            _shader, _editLookupCapacityLocation,
+            _editAtlas.LookupCapacity,
+            ShaderUniformDataType.Int);
+        SetShaderValue(
+            _shader, _editMaximumProbesLocation,
+            _editAtlas.MaximumLookupProbes,
+            ShaderUniformDataType.Int);
+        SetShaderValue(
+            _shader, _editChunkGridSizeLocation,
+            new Vector3(
+                DivideRoundUp(worldMap.Voxels.Width, SparseVoxelField.ChunkSize),
+                DivideRoundUp(worldMap.Voxels.Height, SparseVoxelField.ChunkSize),
+                DivideRoundUp(worldMap.Voxels.Depth, SparseVoxelField.ChunkSize)),
             ShaderUniformDataType.Vec3);
         SetShaderValue(
             _shader, _cameraPositionLocation,
@@ -622,6 +885,123 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
                 $"baseVersion={_baseVersion} textureUploads={_baseTextureUploads} cut={cutEnabled}");
         }
     }
+
+    private void UploadEditAtlas(SparseVoxelField field)
+    {
+        VoxelEditAtlasData snapshot = VoxelEditAtlasData.Build(field);
+
+        byte[] emptyData = [0, 0, 0, 0];
+        byte[] emptyPresence = [0];
+        byte[] emptyKeys = [0, 0, 0, 0];
+        byte[] emptySlots = [0, 0];
+
+        int width = snapshot.ChunkCount == 0 ? 1 : snapshot.AtlasWidth;
+        int height = snapshot.ChunkCount == 0 ? 1 : snapshot.AtlasHeight;
+        byte[] dataPixels = snapshot.ChunkCount == 0 ? emptyData : snapshot.DataPixels;
+        byte[] presencePixels = snapshot.ChunkCount == 0 ? emptyPresence : snapshot.PresencePixels;
+        int lookupWidth = snapshot.LookupWidth;
+        int lookupHeight = snapshot.LookupHeight;
+        byte[] lookupKeys = snapshot.ChunkCount == 0 ? emptyKeys : snapshot.LookupKeyPixels;
+        byte[] lookupSlots = snapshot.ChunkCount == 0 ? emptySlots : snapshot.LookupSlotPixels;
+
+        Texture2D dataTexture = default;
+        Texture2D presenceTexture = default;
+        Texture2D keysTexture = default;
+        Texture2D slotsTexture = default;
+
+        try
+        {
+            dataTexture = CreateByteTexture(
+                dataPixels, width, height, PixelFormat.UncompressedR8G8B8A8);
+            presenceTexture = CreateByteTexture(
+                presencePixels, width, height, PixelFormat.UncompressedGrayscale);
+            keysTexture = CreateByteTexture(
+                lookupKeys, lookupWidth, lookupHeight, PixelFormat.UncompressedR8G8B8A8);
+            slotsTexture = CreateByteTexture(
+                lookupSlots, lookupWidth, lookupHeight, PixelFormat.UncompressedGrayAlpha);
+
+            Texture2D oldData = _editDataTexture;
+            Texture2D oldPresence = _editPresenceTexture;
+            Texture2D oldKeys = _editLookupKeysTexture;
+            Texture2D oldSlots = _editLookupSlotsTexture;
+
+            _editDataTexture = dataTexture;
+            _editPresenceTexture = presenceTexture;
+            _editLookupKeysTexture = keysTexture;
+            _editLookupSlotsTexture = slotsTexture;
+            _editAtlas = snapshot;
+            _editVersion = snapshot.SourceVersion;
+            _editAtlasUploads++;
+
+            SetShaderValueTexture(_shader, _editDataLocation, _editDataTexture);
+            SetShaderValueTexture(_shader, _editPresenceLocation, _editPresenceTexture);
+            SetShaderValueTexture(_shader, _editLookupKeysLocation, _editLookupKeysTexture);
+            SetShaderValueTexture(_shader, _editLookupSlotsLocation, _editLookupSlotsTexture);
+
+            UnloadEditAtlasTextures(oldData, oldPresence, oldKeys, oldSlots);
+
+            _logger.Write(
+                "PROCEDURAL_EDIT_ATLAS_UPDATED",
+                $"sourceVersion={_editVersion} chunks={snapshot.ChunkCount} " +
+                $"dataMiB={dataTexture.Width * (long)dataTexture.Height * 4L / (1024d * 1024d):0.00} " +
+                $"flagsMiB={presenceTexture.Width * (long)presenceTexture.Height / (1024d * 1024d):0.00} " +
+                $"lookup={snapshot.LookupCapacity} probes={snapshot.MaximumLookupProbes} " +
+                $"upload={_editAtlasUploads}");
+        }
+        catch
+        {
+            UnloadEditAtlasTextures(dataTexture, presenceTexture, keysTexture, slotsTexture);
+            throw;
+        }
+    }
+
+    private static Texture2D CreateByteTexture(
+        byte[] pixels,
+        int width,
+        int height,
+        PixelFormat format)
+    {
+        if (width <= 0 || height <= 0)
+            throw new ArgumentOutOfRangeException(nameof(width));
+        if (pixels.Length == 0)
+            throw new ArgumentException("Texture pixel data is empty.", nameof(pixels));
+
+        Texture2D texture;
+        fixed (byte* data = pixels)
+        {
+            Image image = new()
+            {
+                Data = data,
+                Width = width,
+                Height = height,
+                Mipmaps = 1,
+                Format = format
+            };
+            texture = LoadTextureFromImage(image);
+        }
+
+        if (texture.Id == 0)
+            throw new InvalidOperationException($"Could not upload {width}x{height} {format} edit atlas texture.");
+
+        SetTextureFilter(texture, TextureFilter.Point);
+        SetTextureWrap(texture, TextureWrap.Clamp);
+        return texture;
+    }
+
+    private static void UnloadEditAtlasTextures(
+        Texture2D data,
+        Texture2D presence,
+        Texture2D keys,
+        Texture2D slots)
+    {
+        if (data.Id != 0) UnloadTexture(data);
+        if (presence.Id != 0) UnloadTexture(presence);
+        if (keys.Id != 0) UnloadTexture(keys);
+        if (slots.Id != 0) UnloadTexture(slots);
+    }
+
+    private static int DivideRoundUp(int value, int divisor) =>
+        (value + divisor - 1) / divisor;
 
     private void UploadBaseSurface(WorldMap worldMap, bool createTexture)
     {
@@ -706,6 +1086,17 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
         if (_disposed)
             return;
         _disposed = true;
+
+        UnloadEditAtlasTextures(
+            _editDataTexture,
+            _editPresenceTexture,
+            _editLookupKeysTexture,
+            _editLookupSlotsTexture);
+        _editDataTexture = default;
+        _editPresenceTexture = default;
+        _editLookupKeysTexture = default;
+        _editLookupSlotsTexture = default;
+        _editAtlas = null;
 
         if (_baseSurfaceTexture.Id != 0)
         {
