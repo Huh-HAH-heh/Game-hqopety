@@ -110,46 +110,6 @@ internal static class Program
         world.AddVoxelSphere(center, 0.35f, materialId: 1);
         world.PaintVoxelSphere(center, 0.20f, materialId: 2);
 
-        // Create an actual zero-valued density override at a known lattice node.
-        // If the current sample is air, AddSphere places its boundary there;
-        // if it is solid, CarveSphere places its boundary there.
-        int zeroX = -1;
-        int zeroY = -1;
-        int zeroZ = -1;
-        float previousZeroDensity = 0f;
-        for (int z = 0; z < 16 && zeroX < 0; z++)
-        for (int y = 0; y < world.Voxels.Height && zeroX < 0; y++)
-        for (int x = 32; x < 48; x++)
-        {
-            float density = world.Voxels.GetDensity(x, y, z);
-            if (MathF.Abs(density) <= 0.01f)
-                continue;
-
-            zeroX = x;
-            zeroY = y;
-            zeroZ = z;
-            previousZeroDensity = density;
-            break;
-        }
-
-        if (zeroX < 0)
-            return (false, "could not find a non-zero lattice sample for zero override test");
-
-        const float zeroBoundaryRadiusVoxels = 1.25f;
-        Vector3 zeroBoundaryCenter = new(
-            (zeroX + 0.5f + zeroBoundaryRadiusVoxels) * SparseVoxelField.VoxelSizeMeters,
-            (zeroY + 0.5f) * SparseVoxelField.VoxelSizeMeters,
-            (zeroZ + 0.5f) * SparseVoxelField.VoxelSizeMeters);
-        if (previousZeroDensity > 0f)
-            world.CarveVoxelSphere(
-                zeroBoundaryCenter,
-                zeroBoundaryRadiusVoxels * SparseVoxelField.VoxelSizeMeters);
-        else
-            world.AddVoxelSphere(
-                zeroBoundaryCenter,
-                zeroBoundaryRadiusVoxels * SparseVoxelField.VoxelSizeMeters,
-                materialId: 1);
-
         long version = world.Voxels.Version;
         int storageCount = world.Voxels.EditedChunkStorageCount;
         SparseVoxelField.ChunkCoordinate[] coordinates =
@@ -266,6 +226,46 @@ internal static class Program
         Vector3 center = new(1.6f, 1.2f, 1.0f);
         world.AddVoxelSphere(center, 0.35f, materialId: 1);
         world.PaintVoxelSphere(center, 0.20f, materialId: 2);
+
+        // Create an actual zero-valued density override at a known lattice node.
+        // If the current sample is air, AddSphere places its boundary there;
+        // if it is solid, CarveSphere places its boundary there.
+        int zeroX = -1;
+        int zeroY = -1;
+        int zeroZ = -1;
+        float previousZeroDensity = 0f;
+        for (int z = 0; z < 16 && zeroX < 0; z++)
+        for (int y = 0; y < world.Voxels.Height && zeroX < 0; y++)
+        for (int x = 32; x < 48; x++)
+        {
+            float density = world.Voxels.GetDensity(x, y, z);
+            if (MathF.Abs(density) <= 0.01f)
+                continue;
+
+            zeroX = x;
+            zeroY = y;
+            zeroZ = z;
+            previousZeroDensity = density;
+            break;
+        }
+
+        if (zeroX < 0)
+            return (false, "could not find a non-zero lattice sample for zero override test");
+
+        const float zeroBoundaryRadiusVoxels = 1.25f;
+        Vector3 zeroBoundaryCenter = new(
+            (zeroX + 0.5f + zeroBoundaryRadiusVoxels) * SparseVoxelField.VoxelSizeMeters,
+            (zeroY + 0.5f) * SparseVoxelField.VoxelSizeMeters,
+            (zeroZ + 0.5f) * SparseVoxelField.VoxelSizeMeters);
+        if (previousZeroDensity > 0f)
+            world.CarveVoxelSphere(
+                zeroBoundaryCenter,
+                zeroBoundaryRadiusVoxels * SparseVoxelField.VoxelSizeMeters);
+        else
+            world.AddVoxelSphere(
+                zeroBoundaryCenter,
+                zeroBoundaryRadiusVoxels * SparseVoxelField.VoxelSizeMeters,
+                materialId: 1);
 
         long version = world.Voxels.Version;
         VoxelEditAtlasData atlas = VoxelEditAtlasData.Build(world.Voxels);
