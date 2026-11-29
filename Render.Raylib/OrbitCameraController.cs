@@ -400,43 +400,49 @@ internal sealed class OrbitCameraController
 
         float moveX = 0f;
         float moveZ = 0f;
+        float moveY = 0f;
 
         if (IsKeyDown(KeyboardKey.D)) moveX += 1f;
         if (IsKeyDown(KeyboardKey.A)) moveX -= 1f;
         if (IsKeyDown(KeyboardKey.W)) moveZ += 1f;
         if (IsKeyDown(KeyboardKey.S)) moveZ -= 1f;
-
-        if (moveX != 0f || moveZ != 0f)
+        if (IsKeyDown(KeyboardKey.Space)) moveY += 1f;
+        if (IsKeyDown(KeyboardKey.LeftControl) ||
+            IsKeyDown(KeyboardKey.RightControl))
         {
-            _fitViewActive = false;
-            Vector3 forward = new(
-                -MathF.Sin(_desiredYawRadians),
-                0f,
-                -MathF.Cos(_desiredYawRadians));
-
-            Vector3 right = new(
-                MathF.Cos(_desiredYawRadians),
-                0f,
-                -MathF.Sin(_desiredYawRadians));
-
-            Vector3 direction = forward * moveZ + right * moveX;
-            if (direction.LengthSquared() > 1f)
-                direction = Vector3.Normalize(direction);
-
-            // Move by a fraction of the visible map per second, not over half
-            // of the world in one second at the initial zoom level.
-            // Movement follows the current view scale: close inspection is
-            // deliberately slow, while overview travel covers large distances.
-            float speed = CurrentMovementSpeedMetersPerSecond;
-            if (IsKeyDown(KeyboardKey.LeftShift) ||
-                IsKeyDown(KeyboardKey.RightShift))
-            {
-                speed *= 2.2f;
-            }
-
-            _desiredTarget += direction * (speed * deltaTime);
+            moveY -= 1f;
         }
 
+        if (moveX == 0f && moveY == 0f && moveZ == 0f)
+            return;
+
+        _fitViewActive = false;
+
+        Vector3 forward = new(
+            -MathF.Sin(_desiredYawRadians),
+            0f,
+            -MathF.Cos(_desiredYawRadians));
+        Vector3 right = new(
+            MathF.Cos(_desiredYawRadians),
+            0f,
+            -MathF.Sin(_desiredYawRadians));
+
+        Vector3 direction = forward * moveZ + right * moveX;
+        if (direction.LengthSquared() > 1f)
+            direction = Vector3.Normalize(direction);
+
+        float speed = CurrentMovementSpeedMetersPerSecond;
+        if (IsKeyDown(KeyboardKey.LeftShift) ||
+            IsKeyDown(KeyboardKey.RightShift))
+        {
+            speed *= 2.2f;
+        }
+
+        _desiredTarget += direction * (speed * deltaTime);
+        _desiredTarget.Y = Math.Clamp(
+            _desiredTarget.Y + moveY * speed * deltaTime,
+            -VerticalTargetLimitMeters,
+            VerticalTargetLimitMeters);
     }
 
     private float CalculateFitDistance(int viewportWidth, int viewportHeight)
