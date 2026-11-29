@@ -16,6 +16,23 @@ on:
       - experimental/unit-development-terrain-data-refactor
 
 jobs:
+  validate-glsl:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install GLSL validator
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes glslang-tools
+
+      - name: Extract procedural terrain shader
+        run: python3 scripts/validate-terrain-shader.py
+
+      - name: Compile procedural terrain fragment shader
+        run: glslangValidator -S frag artifacts/procedural-base-raymarch.frag
+
   build:
     runs-on: windows-latest
     steps:
