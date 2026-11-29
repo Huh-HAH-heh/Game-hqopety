@@ -1,0 +1,36 @@
+name: Terrain Editor checks
+
+on:
+  push:
+    branches:
+      - feature/voxel-storage-core
+    paths:
+      - "App/**"
+      - "Core/**"
+      - "World/**"
+      - "Render.Raylib/**"
+      - "Render.Raylib.Tests/**"
+      - "RimClone.sln"
+      - "RimClone.slnx"
+      - ".github/workflows/terrain-editor.yml"
+
+jobs:
+  terrain-editor:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore RimClone.sln
+
+      - name: Build solution
+        run: dotnet build RimClone.sln --configuration Release --no-restore
+
+      - name: Run Surface Nets and underground terrain regression tests
+        run: dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release --no-build
