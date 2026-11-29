@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using Flax.Build;
 using Flax.Build.NativeCpp;
@@ -20,7 +21,7 @@ public class Game : GameModule
             Path.Combine(FolderPath, "..", "..", "Content", "Assemblies"));
 
         if (!Directory.Exists(assembliesPath))
-            throw new BuildException(
+            throw new InvalidOperationException(
                 $"RimClone Core assemblies are missing: {assembliesPath}. " +
                 "Run scripts/build-flax.ps1 to build Core before Flax.");
 
