@@ -275,6 +275,10 @@ internal static class TerrainCoreFieldProbe
         if (a < 0 || b < 0 || c < 0 || d < 0)
             return;
 
+        if (indices.Count > FlaxTerrainPage.MaximumIndices - 6)
+            throw new InvalidOperationException(
+                $"Core field page exceeded the {FlaxTerrainPage.MaximumIndices} index budget.");
+
         NVector3 face = NVector3.Cross(positions[b] - positions[a], positions[c] - positions[a]);
         NVector3 normal = normals[a] + normals[b] + normals[c] + normals[d];
 
