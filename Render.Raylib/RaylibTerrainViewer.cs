@@ -913,10 +913,10 @@ public static class RaylibTerrainViewer
         List<(string Text, float Size, Color Color)> lines = new();
         lines.Add((
             cutawayMode
-                ? $"RIMCLONE / {settings.TerrainMode} / {focusName} / CUT @ {terrain.CutawayHeightMeters:0.0} M"
+                ? $"RIMCLONE / {settings.TerrainMode} / {settings.CameraMode} / {focusName} / CUT @ {terrain.CutawayHeightMeters:0.0} M"
                 : settings.TerrainMode == TerrainRenderMode.Voxel
-                    ? "RIMCLONE / VOXEL TERRAIN"
-                    : "RIMCLONE / HEIGHTMAP FALLBACK",
+                    ? $"RIMCLONE / VOXEL TERRAIN / {settings.CameraMode}"
+                    : $"RIMCLONE / HEIGHTMAP FALLBACK / {settings.CameraMode}",
             20f,
             Color.RayWhite));
 
