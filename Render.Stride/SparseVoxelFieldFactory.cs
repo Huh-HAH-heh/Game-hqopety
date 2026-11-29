@@ -1,5 +1,6 @@
 using NVector3 = System.Numerics.Vector3;
 using Core.Map;
+using RimClone.Render.Terrain;
 using Stride.Core.Mathematics;
 using Stride.Engine;
 using Stride.Graphics;
