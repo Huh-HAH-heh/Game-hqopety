@@ -1,0 +1,52 @@
+name: Flax terrain project structure
+
+on:
+  push:
+    branches:
+      - feature/flax-terrain-renderer
+  pull_request:
+    branches:
+      - feature/flax-terrain-renderer
+
+jobs:
+  validate-project:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate source-controlled Flax project
+        shell: pwsh
+        run: |
+          $projectPath = "Render.Flax/Render.Flax.flaxproj"
+          $scenePath = "Render.Flax/Content/Scenes/Main.scene"
+          $project = Get-Content $projectPath -Raw | ConvertFrom-Json
+          $scene = Get-Content $scenePath -Raw | ConvertFrom-Json
+
+          if ($project.MinEngineVersion -ne "1.13.2") {
+            throw "Expected Flax 1.13.2, got $($project.MinEngineVersion)"
+          }
+
+          $root = $scene.Data | Where-Object { $_.TypeName -eq "FlaxEngine.Scene" } | Select-Object -First 1
+          if ($null -eq $root -or $root.ID -ne $project.DefaultScene) {
+            throw "DefaultScene does not match the root scene asset ID."
+          }
+
+          $requiredScripts = @(
+            "Render.Flax/Source/Game/Game.Build.cs",
+            "Render.Flax/Source/Game/GameTarget.Build.cs",
+            "Render.Flax/Source/Game/GameEditorTarget.Build.cs",
+            "Render.Flax/Source/Game/TerrainRuntimeBootstrap.cs",
+            "Render.Flax/Source/Game/TerrainFlyCamera.cs",
+            "scripts/build-flax.ps1"
+          )
+
+          foreach ($path in $requiredScripts) {
+            if (-not (Test-Path $path)) {
+              throw "Missing Flax source file: $path"
+            }
+          }
+
+          Write-Host "FLAX_PROJECT_STRUCTURE_PASS"
+          Write-Host "Engine=$($project.MinEngineVersion) Scene=$($project.DefaultScene)"
+          Write-Host "Scripts=$($requiredScripts.Count)"
