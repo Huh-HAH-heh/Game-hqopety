@@ -1,34 +1,30 @@
 # Terrain system — start here
 
-This directory contains the authoritative design and execution context for the next RimClone terrain-renderer implementation.
+This directory contains the authoritative terrain design, baseline audit and renderer migration contracts.
 
 ## Read in this order
 
-1. [Current implementation baseline](current-baseline.md) — what the branch actually does today, including limits and known defects.
-2. [Target architecture](target-architecture.md) — the chosen data model and rendering pipeline.
+1. [Current implementation baseline](current-baseline.md) — what the Raylib branch actually does today, including limits and known defects.
+2. [Target architecture](target-architecture.md) — authoritative field, geometry extraction and build-tile design.
 3. [Performance and buffer contract](performance-contract.md) — memory ceilings, packet limits, backpressure and overflow behaviour.
-4. [Execution roadmap](execution-roadmap.md) — ordered implementation phases, tests and acceptance gates.
-5. [Phase-1 CI baseline](performance-results/phase-1-ci-baseline.md) — verified CPU geometry/packet results and their limits.
-6. [Procedural base raymarch parity](performance-results/procedural-base-raymarch-parity.md) — F10 prototype, exact field sampling, normal parity and known limits.
+4. [Execution roadmap](execution-roadmap.md) — the existing Raylib implementation roadmap.
+5. [Flax renderer integration](flax-renderer-integration.md) — isolated Flax 1.13.2 migration contract, exact responsibilities, resource budgets, API limitations and acceptance gates.
+6. [Phase-1 CI baseline](performance-results/phase-1-ci-baseline.md) — verified CPU geometry/packet results and their limits.
+7. [Procedural base raymarch parity](performance-results/procedural-base-raymarch-parity.md) — F10 prototype, exact field sampling, normal parity and known limits.
 
 ## Core decision
 
-Keep the current procedural base + sparse editable signed field. Do not replace it with a dense world array, a new voxel database, OpenVDB dependency or an SVO rewrite.
+Keep the procedural base + sparse editable signed field as the single authoritative terrain source. Do not replace it with a dense world array, a second voxel database, an OpenVDB dependency or an SVO rewrite.
 
-The production target is:
+The world is editable at 0.1 m source spacing and supports arbitrary three-dimensional forms. Geometry is a derived cache. Camera visibility may select which exact geometry is needed now; it must never change source field data or silently substitute a coarser representation.
 
-- native 0.1 m field sampling for geometry that is actually built;
-- arbitrary editable 3D volume shapes, not a heightmap-only world;
-- sparse storage and local CSG edits;
-- fixed-resolution geometry extraction, with no distance LOD and no lossy QEM decimation;
-- small spatial build tiles and 16-bit-safe mesh packets;
-- bounded CPU/GPU memory measured in bytes;
-- visibility-driven streaming, cache reuse and transactional mesh replacement.
+## Renderer status
 
-Camera visibility may decide which exact geometry is needed now. It must never change the source field or substitute a coarser representation.
+- The existing Raylib renderer remains the current runtime baseline and rollback path.
+- The Flax experiment is isolated on `feature/flax-terrain-renderer`; it is not the production renderer and has not passed runtime/GPU acceptance yet.
+- Flax must receive bounded mesh pages only, never the voxel density volume.
+- The documented high-level Flax `Mesh.UpdateMesh` updates one virtual mesh payload; no arbitrary byte-range update is assumed. Unchanged pages must not be updated at all.
+- Headless build and actual GPU rendering are separate verification gates.
+- No old renderer is removed until Flax passes the real Core field, tunnel, cutaway, partial-update and memory-budget gates.
 
-## Status
-
-The documents are a plan and a source-grounded audit, not a claim that the target renderer has already been implemented. The CPU geometry/packet, base-density/normal and sparse-edit atlas parity suites pass. The F10 experiment now samples sparse density/material overrides through a bounded edit atlas, but GLSL execution and GPU performance are not verified on the target GPU. The normal runtime path remains the fixed-step exposed-face renderer.
-
-When an older terrain document conflicts with these files, this directory's README, baseline, architecture and performance contract take precedence. Historical notes remain useful for understanding earlier experiments.
+When an older terrain document conflicts with this README, the baseline, target architecture, performance contract or the Flax-specific integration contract, use the more specific source-grounded document and record the discrepancy rather than silently changing behaviour.
