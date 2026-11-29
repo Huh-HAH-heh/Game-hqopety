@@ -1,0 +1,158 @@
+using System.Numerics;
+using Core.Map;
+using RimClone.Render.Terrain;
+
+internal static class Program
+{
+    private static int Main()
+    {
+        try
+        {
+            TerrainMeshPalette palette = new();
+            SparseVoxelField field = CreateField();
+
+            VoxelMeshData[] left = BuildTile(field, palette, chunkX: 0, chunkSize: 32);
+            VoxelMeshData[] right = BuildTile(field, palette, chunkX: 1, chunkSize: 32);
+            VoxelMeshData[] cut = VoxelChunkMesher.BuildCutSurfaceData(
+                field, layer: 20, palette, step: 1);
+
+            try
+            {
+                MeshSummary leftSummary = ValidatePackets(left, "left");
+                MeshSummary rightSummary = ValidatePackets(right, "right");
+                MeshSummary cutSummary = ValidatePackets(cut, "cut");
+
+                Require(leftSummary.Vertices > 0, "Left tile produced no surface.");
+                Require(rightSummary.Vertices > 0, "Right tile produced no surface.");
+                Require(cutSummary.Triangles > 0, "Cut surface produced no triangles.");
+
+                Console.WriteLine(
+                    $"PASS SurfaceNets tiles=2 " +
+                    $"left={leftSummary.Vertices}v/{leftSummary.Triangles}t " +
+                    $"right={rightSummary.Vertices}v/{rightSummary.Triangles}t " +
+                    $"cut={cutSummary.Vertices}v/{cutSummary.Triangles}t");
+                return 0;
+            }
+            finally
+            {
+                Return(left);
+                Return(right);
+                Return(cut);
+            }
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            return 1;
+        }
+    }
+
+    private static SparseVoxelField CreateField()
+    {
+        SparseVoxelField field = new(
+            width: 64,
+            height: 48,
+            depth: 64,
+            baseDensity: static (x, y, z) =>
+            {
+                float height =
+                    31.0f +
+                    MathF.Sin(x * 0.07f) * 1.5f +
+                    MathF.Cos(z * 0.08f) * 1.0f;
+
+                return (height - (y + 0.5f)) * SparseVoxelField.VoxelSizeMeters;
+            },
+            baseMaterial: static (_, _, _) => (ushort)1);
+
+        // Horizontal tunnel crosses the render-tile boundary at X=3.2 m.
+        field.CarveCapsule(
+            new Vector3(1.0f, 2.0f, 1.6f),
+            new Vector3(5.4f, 2.0f, 1.6f),
+            0.8f);
+
+        return field;
+    }
+
+    private static VoxelMeshData[] BuildTile(
+        SparseVoxelField field,
+        TerrainMeshPalette palette,
+        int chunkX,
+        int chunkSize)
+    {
+        using VoxelChunkBuildInput input = new(
+            field,
+            chunkX,
+            chunkY: 0,
+            chunkZ: 0,
+            step: 1,
+            cellsPerAxis: chunkSize);
+
+        input.CaptureAll();
+        return VoxelChunkMesher.BuildSurfaceData(input, palette);
+    }
+
+    private static MeshSummary ValidatePackets(VoxelMeshData[] packets, string label)
+    {
+        int vertices = 0;
+        int indices = 0;
+
+        foreach (VoxelMeshData packet in packets)
+        {
+            Require(packet.VertexCount > 0, $"{label}: empty packet was returned.");
+            Require(packet.IndexCount > 0 && packet.IndexCount % 3 == 0,
+                $"{label}: invalid index count.");
+            Require(packet.VertexCount <= VoxelChunkMesher.MaximumVerticesPerMesh,
+                $"{label}: vertex packet limit exceeded.");
+            Require(packet.IndexCount <= VoxelChunkMesher.MaximumIndicesPerMesh,
+                $"{label}: index packet limit exceeded.");
+
+            ReadOnlySpan<Vector3> positions = packet.Vertices;
+            ReadOnlySpan<Vector3> normals = packet.Normals;
+            ReadOnlySpan<ushort> meshIndices = packet.Indices;
+
+            for (int i = 0; i < positions.Length; i++)
+            {
+                Vector3 p = positions[i];
+                Vector3 n = normals[i];
+
+                Require(IsFinite(p), $"{label}: non-finite position.");
+                Require(IsFinite(n), $"{label}: non-finite normal.");
+
+                float normalLength = n.Length();
+                Require(normalLength is > 0.90f and < 1.10f,
+                    $"{label}: non-normalized normal ({normalLength}).");
+            }
+
+            foreach (ushort index in meshIndices)
+            {
+                int localIndex = index - packet.IndexBase;
+                Require((uint)localIndex < (uint)packet.VertexCount,
+                    $"{label}: index references outside packet.");
+            }
+
+            vertices += packet.VertexCount;
+            indices += packet.IndexCount;
+        }
+
+        return new MeshSummary(vertices, indices / 3);
+    }
+
+    private static bool IsFinite(Vector3 value) =>
+        float.IsFinite(value.X) &&
+        float.IsFinite(value.Y) &&
+        float.IsFinite(value.Z);
+
+    private static void Return(VoxelMeshData[] packets)
+    {
+        foreach (VoxelMeshData packet in packets)
+            packet.ReturnCpuArrays();
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException(message);
+    }
+
+    private readonly record struct MeshSummary(int Vertices, int Triangles);
+}
