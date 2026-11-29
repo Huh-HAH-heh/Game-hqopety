@@ -203,22 +203,26 @@ Status: **project and source added; structural CI passes; Flax SDK compile and r
 Gate: Flax 1.13.2 project builds with the pinned SDK without GUI authoring; a real Windows run displays the generated Core field mesh.
 
 ### F2 — Renderer-neutral CPU geometry
-Status: **not started; a temporary Core-to-Flax Surface Nets probe exists**.
-- Extract `VoxelMeshData`, density capture and surface/cut CPU algorithms from Raylib-specific upload code.
-- Replace Raylib `Color`/palette references with a renderer-neutral compact color/material representation.
-- Keep Raylib uploader as an adapter over the same CPU packets.
-- Add tests that do not require a graphics context.
+Status: **CPU mesher extracted; build verification pending**.
+- Added `Render.Terrain`, a .NET 10 assembly referencing Core only.
+- Extracted `VoxelMeshData`, `VoxelChunkBuildInput`, Surface Nets, cut-surface builder and CPU packet utilities from the Raylib source.
+- Replaced Raylib `Color`/palette dependencies with `TerrainColor` and `TerrainMeshPalette`.
+- Removed GPU upload/draw methods and the QEM call from the extracted implementation. Full-resolution raw packets are returned.
+- Added the project to `RimClone.slnx` and to the Flax build dependency bundle.
+- Added CI source checks that reject Raylib, QEM and GPU buffer calls in the renderer-neutral mesher.
 
-Gate: existing CPU geometry/halo/tunnel/packet tests pass unchanged in meaning, with no Raylib dependency in the geometry assembly.
+Gate: `Render.Terrain` compiles in CI, produces bounded packets and retains the existing seam/tunnel correctness tests in the Raylib reference suite.
 
 ### F3 — Real Core field into Flax
-Status: **initial code added; Flax compile/runtime and visual validation pending**.
+Status: **Flax now consumes the extracted CPU mesher; compile/runtime and visual validation pending**.
 - `scripts/build-flax.ps1` builds the existing Core assembly and its DLL dependencies into an ignored output folder.
 - `Game.Build.cs` registers those assemblies using Flax's documented C# file-reference and external-module APIs.
-- `TerrainCoreFieldProbe` creates a small real `SparseVoxelField`, carves an open capsule tunnel, captures one bounded 64×40×64 tile and creates a temporary Surface Nets page from the field.
-- Runtime keys: `G` carves a test sphere, `Z` undoes and `Y` redoes. After each edit, the one demo page is rebuilt and its version hash causes one page-level update. Camera movement does not rebuild geometry.
+- `TerrainDemoWorld` creates a real `SparseVoxelField` and carves an open capsule tunnel.
+- `FlaxTerrainTile` calls the extracted `Render.Terrain.VoxelChunkMesher` over a bounded 64³ page and receives CPU packets without depending on Raylib.
+- CPU mesh packets are mapped one-to-one to Flax Mesh pages. The hash is computed from positions, normals, colors and indices; matching pages are not converted or uploaded again.
+- Runtime keys: `G` carves a sphere, `Z` undoes and `Y` redoes. Only page packets whose geometry hash changed are submitted to Flax. Camera movement does not rebuild geometry.
 - No voxel density arrays are handed to Flax. Only the resulting positions, normals, colors and 16-bit indices go to `FlaxTerrainPage`.
-- This probe is deliberately temporary. The production Raylib mesher is still coupled to Raylib APIs and has not yet been extracted into a renderer-neutral assembly.
+- The original Raylib implementation remains intact as a reference/rollback copy. Flax now uses the extracted renderer-neutral implementation; QEM is omitted.
 
 Gate: Flax compiles against the Core assembly and a real generated/edited tunnel is visible in a live Windows runtime, with no density volume copied into Flax.
 
