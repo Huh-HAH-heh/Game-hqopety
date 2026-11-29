@@ -17,6 +17,7 @@ internal static class Program
         Run("Chunk input captures a flat 67^3 density window", TestDensityCapture, ref failures);
         Run("Base surface snapshot copies exact height and material anchors", TestBaseSurfaceCopy, ref failures);
         Run("Sparse edit bricks export exact values and presence masks", TestSparseEditBrickExport, ref failures);
+        Run("Packed sparse edit atlas round-trips overrides and hash slots", TestPackedSparseEditAtlas, ref failures);
         Run("GPU base-field formula matches the authoritative 10 cm density samples", TestBaseDensityParity, ref failures);
         Run("Adjacent chunks sample the same shared halo plane", TestSharedHalo, ref failures);
         Run("Flat procedural density produces a continuous horizontal surface", TestFlatSurface, ref failures);
@@ -217,6 +218,101 @@ internal static class Program
             $"materials={totalMaterialOverrides} maskBits={densityMaskCount}/{materialMaskCount} " +
             $"boundaryCrossed={crossedChunkBoundary} densityMismatch={mismatchedDensity} " +
             $"materialMismatch={mismatchedMaterials} version={version}");
+    }
+
+    private static (bool Passed, string Detail) TestPackedSparseEditAtlas()
+    {
+        WorldMap world = new(regionsX: 1, regionsY: 1, layerCount: 24);
+        Vector3 center = new(1.6f, 1.2f, 1.0f);
+        world.AddVoxelSphere(center, 0.35f, materialId: 1);
+        world.PaintVoxelSphere(center, 0.20f, materialId: 2);
+
+        long version = world.Voxels.Version;
+        VoxelEditAtlasData atlas = VoxelEditAtlasData.Build(world.Voxels);
+        SparseVoxelField.ChunkCoordinate[] coordinates =
+            new SparseVoxelField.ChunkCoordinate[world.Voxels.EditedChunkStorageCount];
+        int chunkCount = world.Voxels.CopyEditedChunkCoordinates(coordinates);
+
+        int densityOverrides = 0;
+        int materialOverrides = 0;
+        int densityMismatches = 0;
+        int materialMismatches = 0;
+        int lookupMisses = 0;
+        HashSet<ushort> slots = new();
+
+        for (int i = 0; i < chunkCount; i++)
+        {
+            SparseVoxelField.ChunkCoordinate coordinate = coordinates[i];
+            if (!atlas.TryGetSlot(coordinate, out ushort slot) || !slots.Add(slot))
+                lookupMisses++;
+
+            int startX = coordinate.X * SparseVoxelField.ChunkSize;
+            int startY = coordinate.Y * SparseVoxelField.ChunkSize;
+            int startZ = coordinate.Z * SparseVoxelField.ChunkSize;
+
+            for (int localZ = 0; localZ < SparseVoxelField.ChunkSize; localZ++)
+            for (int localY = 0; localY < SparseVoxelField.ChunkSize; localY++)
+            for (int localX = 0; localX < SparseVoxelField.ChunkSize; localX++)
+            {
+                int x = startX + localX;
+                int y = startY + localY;
+                int z = startZ + localZ;
+
+                bool hasDensity = atlas.TryGetDensity(x, y, z, out short packedDensity);
+                if (hasDensity)
+                {
+                    densityOverrides++;
+                    float actual = packedDensity / SparseVoxelField.DensityScale;
+                    float expected = world.Voxels.GetDensity(x, y, z);
+                    if (MathF.Abs(actual - expected) > 0.0001f)
+                        densityMismatches++;
+                }
+
+                bool hasMaterial = atlas.TryGetMaterial(x, y, z, out ushort packedMaterial);
+                if (hasMaterial)
+                {
+                    materialOverrides++;
+                    float density = world.Voxels.GetDensity(x, y, z);
+                    if (density > 0f &&
+                        packedMaterial != world.Voxels.GetMaterialId(x, y, z))
+                    {
+                        materialMismatches++;
+                    }
+                }
+            }
+        }
+
+        WorldMap emptyWorld = new(regionsX: 1, regionsY: 1, layerCount: 24);
+        VoxelEditAtlasData emptyAtlas = VoxelEditAtlasData.Build(emptyWorld.Voxels);
+        bool emptyIsEmpty = emptyAtlas.ChunkCount == 0 &&
+            emptyAtlas.DataPixels.Length == 0 &&
+            emptyAtlas.PresencePixels.Length == 0;
+
+        bool passed =
+            version == atlas.SourceVersion &&
+            atlas.ChunkCount == chunkCount &&
+            atlas.ChunkCount >= 2 &&
+            atlas.DataPixels.Length == atlas.AtlasWidth * atlas.AtlasHeight * 4 &&
+            atlas.PresencePixels.Length == atlas.AtlasWidth * atlas.AtlasHeight &&
+            atlas.LookupCapacity >= atlas.ChunkCount * 2 &&
+            atlas.MaximumLookupProbes > 0 &&
+            lookupMisses == 0 &&
+            densityOverrides > 0 &&
+            materialOverrides > 0 &&
+            densityMismatches == 0 &&
+            materialMismatches == 0 &&
+            !atlas.TryGetDensity(world.Voxels.Width, 0, 0, out _) &&
+            !atlas.TryGetMaterial(0, world.Voxels.Height, 0, out _) &&
+            emptyIsEmpty;
+
+        return (
+            passed,
+            $"chunks={atlas.ChunkCount} atlas={atlas.AtlasWidth}x{atlas.AtlasHeight} " +
+            $"data={FormatBytes(atlas.DataPixels.Length)} flags={FormatBytes(atlas.PresencePixels.Length)} " +
+            $"lookup={atlas.LookupCapacity}x{atlas.MaximumLookupProbes} slots={slots.Count} " +
+            $"density={densityOverrides} materials={materialOverrides} " +
+            $"densityMismatch={densityMismatches} materialMismatch={materialMismatches} " +
+            $"lookupMiss={lookupMisses} emptyAtlas={emptyIsEmpty}");
     }
 
     private static (bool Passed, string Detail) TestBaseDensityParity()
