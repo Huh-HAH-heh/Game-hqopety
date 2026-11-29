@@ -28,9 +28,19 @@ if ($LASTEXITCODE -ne 0) {
     throw "RimClone Core build failed with exit code $LASTEXITCODE."
 }
 
+Write-Host "[Terrain] Build renderer-neutral CPU mesher..."
+& dotnet build (Join-Path $repoRoot "Render.Terrain/Render.Terrain.csproj") --configuration Release --output $assembliesPath
+if ($LASTEXITCODE -ne 0) {
+    throw "RimClone terrain mesher build failed with exit code $LASTEXITCODE."
+}
+
 $coreAssembly = Join-Path $assembliesPath "Core.dll"
+$terrainAssembly = Join-Path $assembliesPath "RimClone.Render.Terrain.dll"
 if (-not (Test-Path $coreAssembly)) {
     throw "Core.dll was not produced at $coreAssembly."
+}
+if (-not (Test-Path $terrainAssembly)) {
+    throw "RimClone.Render.Terrain.dll was not produced at $terrainAssembly."
 }
 
 Write-Host "[Flax] Generate C# project files..."
