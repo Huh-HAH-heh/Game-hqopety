@@ -1,7 +1,7 @@
 {
   "ID": "f4c1c67842f6b745a6976aa8e7eff360",
   "TypeName": "FlaxEditor.Content.Settings.InputSettings",
-  "EngineBuild": 7011,
+  "EngineBuild": 7015,
   "Data": {
     "ActionMappings": [
       {
@@ -20,10 +20,10 @@
         "Gamepad": 0,
         "PositiveButton": 0,
         "NegativeButton": 0,
-        "DeadZone": 0.0,
+        "DeadZone": 0,
         "Sensitivity": 0.4,
-        "Gravity": 1.0,
-        "Scale": 1.0,
+        "Gravity": 1,
+        "Scale": 1,
         "Snap": false
       },
       {
@@ -32,10 +32,10 @@
         "Gamepad": 0,
         "PositiveButton": 0,
         "NegativeButton": 0,
-        "DeadZone": 0.0,
+        "DeadZone": 0,
         "Sensitivity": 0.4,
-        "Gravity": 1.0,
-        "Scale": 1.0,
+        "Gravity": 1,
+        "Scale": 1,
         "Snap": false
       },
       {
@@ -45,9 +45,9 @@
         "PositiveButton": 68,
         "NegativeButton": 65,
         "DeadZone": 0.01,
-        "Sensitivity": 5.0,
-        "Gravity": 5.0,
-        "Scale": 1.0,
+        "Sensitivity": 5,
+        "Gravity": 5,
+        "Scale": 1,
         "Snap": true
       },
       {
@@ -57,9 +57,9 @@
         "PositiveButton": 87,
         "NegativeButton": 83,
         "DeadZone": 0.01,
-        "Sensitivity": 5.0,
-        "Gravity": 5.0,
-        "Scale": 1.0,
+        "Sensitivity": 5,
+        "Gravity": 5,
+        "Scale": 1,
         "Snap": true
       }
     ]
