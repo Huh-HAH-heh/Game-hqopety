@@ -439,8 +439,9 @@ internal sealed class OrbitCameraController
         }
 
         _desiredTarget += direction * (speed * deltaTime);
+        float verticalSpeed = speed * VerticalSpeedMultiplier;
         _desiredTarget.Y = Math.Clamp(
-            _desiredTarget.Y + moveY * speed * deltaTime,
+            _desiredTarget.Y + moveY * verticalSpeed * deltaTime,
             -VerticalTargetLimitMeters,
             VerticalTargetLimitMeters);
     }
