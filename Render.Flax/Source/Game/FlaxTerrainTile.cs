@@ -123,12 +123,23 @@ internal sealed class FlaxTerrainTile : IDisposable
                 sourceColors[colorOffset + 3]);
         }
 
-        for (int i = 0; i < sourceIndices.Length; i++)
+        // Flax's Mesh.UpdateMesh expects clockwise triangle winding.
+        // The CPU mesher emits the Raylib/OpenGL order, so reverse each triangle
+        // while preserving the same vertices and their field-derived normals.
+        for (int i = 0; i < sourceIndices.Length; i += 3)
         {
-            int localIndex = sourceIndices[i] - source.IndexBase;
-            if ((uint)localIndex >= (uint)vertices.Length)
+            int a = sourceIndices[i] - source.IndexBase;
+            int b = sourceIndices[i + 1] - source.IndexBase;
+            int c = sourceIndices[i + 2] - source.IndexBase;
+
+            if ((uint)a >= (uint)vertices.Length ||
+                (uint)b >= (uint)vertices.Length ||
+                (uint)c >= (uint)vertices.Length)
                 throw new InvalidOperationException("CPU mesh index references outside its packet.");
-            indices[i] = checked((ushort)localIndex);
+
+            indices[i] = checked((ushort)a);
+            indices[i + 1] = checked((ushort)c);
+            indices[i + 2] = checked((ushort)b);
         }
     }
 
