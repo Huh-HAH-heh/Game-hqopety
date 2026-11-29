@@ -46,6 +46,10 @@ jobs:
           $dependencyCount = (Get-ChildItem $output -Filter "*.dll" -File).Count
           Write-Host "FLAX_CORE_TERRAIN_BUNDLE_PASS dependencies=$dependencyCount"
 
+      - name: Test extracted terrain mesher
+        shell: pwsh
+        run: dotnet run --project Render.Terrain.Tests/Render.Terrain.Tests.csproj --configuration Release
+
       - name: Validate source-controlled Flax project
         shell: pwsh
         run: |
@@ -83,6 +87,8 @@ jobs:
             "Render.Terrain/Render.Terrain.csproj",
             "Render.Terrain/TerrainColor.cs",
             "Render.Terrain/VoxelChunkMesher.cs",
+            "Render.Terrain.Tests/Render.Terrain.Tests.csproj",
+            "Render.Terrain.Tests/Program.cs",
             "scripts/build-flax.ps1"
           )
 
