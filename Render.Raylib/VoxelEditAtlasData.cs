@@ -33,7 +33,11 @@ internal sealed class VoxelEditAtlasData
     public long SourceVersion { get; }
 
     private readonly int _chunkCountX;
+    private readonly int _chunkCountY;
     private readonly int _chunkCountZ;
+    private readonly int _voxelWidth;
+    private readonly int _voxelHeight;
+    private readonly int _voxelDepth;
 
     private VoxelEditAtlasData(
         byte[] dataPixels,
@@ -48,7 +52,11 @@ internal sealed class VoxelEditAtlasData
         int maximumLookupProbes,
         long sourceVersion,
         int chunkCountX,
-        int chunkCountZ)
+        int chunkCountY,
+        int chunkCountZ,
+        int voxelWidth,
+        int voxelHeight,
+        int voxelDepth)
     {
         DataPixels = dataPixels;
         PresencePixels = presencePixels;
@@ -63,7 +71,11 @@ internal sealed class VoxelEditAtlasData
         MaximumLookupProbes = maximumLookupProbes;
         SourceVersion = sourceVersion;
         _chunkCountX = chunkCountX;
+        _chunkCountY = chunkCountY;
         _chunkCountZ = chunkCountZ;
+        _voxelWidth = voxelWidth;
+        _voxelHeight = voxelHeight;
+        _voxelDepth = voxelDepth;
     }
 
     public static VoxelEditAtlasData Build(SparseVoxelField field)
@@ -100,7 +112,24 @@ internal sealed class VoxelEditAtlasData
             if (field.Version != sourceVersion)
                 throw new InvalidOperationException("Voxel edits changed while the edit atlas snapshot was being enumerated.");
 
-            int atlasRows = Math.Max(1, (chunkCount + AtlasColumns - 1) / AtlasColumns);
+            int chunkCountX = DivideRoundUp(field.Width, SparseVoxelField.ChunkSize);
+            int chunkCountY = DivideRoundUp(field.Height, SparseVoxelField.ChunkSize);
+            int chunkCountZ = DivideRoundUp(field.Depth, SparseVoxelField.ChunkSize);
+
+            if (chunkCount == 0)
+            {
+                return new VoxelEditAtlasData(
+                    Array.Empty<byte>(),
+                    Array.Empty<byte>(),
+                    Array.Empty<byte>(),
+                    Array.Empty<byte>(),
+                    0, 0, 1, 1, 1, 1,
+                    sourceVersion,
+                    chunkCountX, chunkCountY, chunkCountZ,
+                    field.Width, field.Height, field.Depth);
+            }
+
+            int atlasRows = (chunkCount + AtlasColumns - 1) / AtlasColumns;
             int atlasWidth = AtlasColumns * TexelsPerChunkAxis;
             int atlasHeight = atlasRows * TexelsPerChunkAxis;
             int texelCount = checked(atlasWidth * atlasHeight);
@@ -114,9 +143,6 @@ internal sealed class VoxelEditAtlasData
             byte[] lookupKeys = new byte[checked(lookupCapacity * 4)];
             byte[] lookupSlots = new byte[checked(lookupCapacity * 2)];
 
-            int chunkCountX = DivideRoundUp(field.Width, SparseVoxelField.ChunkSize);
-            int chunkCountY = DivideRoundUp(field.Height, SparseVoxelField.ChunkSize);
-            int chunkCountZ = DivideRoundUp(field.Depth, SparseVoxelField.ChunkSize);
             int maximumProbe = 1;
 
             for (int slot = 0; slot < chunkCount; slot++)
@@ -202,7 +228,11 @@ internal sealed class VoxelEditAtlasData
                 maximumProbe,
                 sourceVersion,
                 chunkCountX,
-                chunkCountZ);
+                chunkCountY,
+                chunkCountZ,
+                field.Width,
+                field.Height,
+                field.Depth);
         }
         finally
         {
@@ -218,10 +248,19 @@ internal sealed class VoxelEditAtlasData
         SparseVoxelField.ChunkCoordinate coordinate,
         out ushort slot)
     {
+        if ((uint)coordinate.X >= (uint)_chunkCountX ||
+            (uint)coordinate.Y >= (uint)_chunkCountY ||
+            (uint)coordinate.Z >= (uint)_chunkCountZ ||
+            ChunkCount == 0)
+        {
+            slot = 0;
+            return false;
+        }
+
         uint key = PackChunkKey(
             coordinate,
             _chunkCountX,
-            DivideRoundUp(GetVoxelHeightFromChunkKeys(), SparseVoxelField.ChunkSize),
+            _chunkCountY,
             _chunkCountZ);
         int index = (int)(Hash(key) & (uint)(LookupCapacity - 1));
 
@@ -285,7 +324,9 @@ internal sealed class VoxelEditAtlasData
 
     private bool TryGetAtlasTexel(int x, int y, int z, out int texel)
     {
-        if (x < 0 || y < 0 || z < 0)
+        if ((uint)x >= (uint)_voxelWidth ||
+            (uint)y >= (uint)_voxelHeight ||
+            (uint)z >= (uint)_voxelDepth)
         {
             texel = 0;
             return false;
@@ -312,9 +353,6 @@ internal sealed class VoxelEditAtlasData
         texel = pixelY * AtlasWidth + pixelX;
         return true;
     }
-
-    private int GetVoxelHeightFromChunkKeys() =>
-        0; // Height is not needed by the flattened key once the coordinate is validated.
 
     private static int MeasureMaximumProbeRun(byte[] keys, int capacity)
     {
