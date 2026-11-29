@@ -191,25 +191,34 @@ The estimate assumes the current Mesh layout: 28 bytes per vertex (position, nor
 The code-level instrumentation is present, but no live Raylib viewer/GPU log has yet been captured. Do not claim a 512 MiB physical-GPU acceptance result from CI's headless CPU test.
 
 
-### Experimental full-world base raymarch
+### Experimental full-world base + sparse-edit raymarch
 
-An F10-only base-field prototype uploads one 2304 × 2304 RGBA8 anchor texture (20.25 MiB raw payload) and uses one fullscreen draw. It evaluates exact 0.1 m base-density lattice samples and trilinearly interpolates the eight surrounding samples.
+F10 now uploads one 2304 × 2304 RGBA8 base anchor texture (20.25 MiB raw payload) plus a sparse edit atlas for non-empty 16³ bricks. One fullscreen draw evaluates the base field and overlays signed density/material overrides at the same 0.1 m lattice samples.
 
-CPU reference parity on CI:
-- 21,632 lattice samples: zero mismatches;
-- 21,294 subvoxel samples: zero mismatches;
-- 170,352 corner samples: zero mismatches;
+The edit atlas uses:
+- RGBA8 data: signed density short + material ID ushort;
+- R8 presence flags: separate bits for density and material overrides;
+- RGBA8 chunk keys + RG8 atlas slots for bounded open-addressed lookup;
+- a hard limit of 3072 edit bricks.
+
+Maximum raw edit texture payload is approximately 60.05 MiB including lookup. The shader falls back to the procedural base if a presence bit is unset; an explicit zero-valued override remains valid.
+
+CPU CI run 46205723810 passed:
+- 21,632 lattice samples and 21,294 subvoxel samples: zero mismatches;
+- 170,352 base density corners: zero mismatches;
 - maximum normal-direction error: 0.048°;
-- maximum relative gradient-length error: 0.0981%.
+- sparse export: 4 chunks, 1331 density and 160 material overrides, zero mismatches;
+- packed atlas: 5 chunks, 1409 density and 164 material overrides, zero mismatches;
+- 7581 mixed base/edit subvoxel samples: zero mismatches;
+- zero-valued density override presence bit preserved;
+- empty edit atlas returns empty payload arrays.
 
 This is not yet a production renderer:
-- sparse edited density/material bricks are not rendered;
-- material-specific shading is not implemented;
-- GLSL compilation and live GPU execution are not verified;
-- actual GPU time and physical VRAM have not been measured.
+- GLSL compilation/execution and visual output are not verified on the target GPU;
+- actual GPU frame time and physical VRAM are unmeasured;
+- interactive editing and cutaway remain disabled in F10 mode.
 
-The experiment is not the default path. Its `cpuSubmitMs` timer measures CPU command submission, not GPU execution.
-
+The experiment is not the default path. cpuSubmitMs measures CPU command submission, not GPU execution. Its estimated resource accounting does not include driver overhead or hidden staging allocations.
 ## 12. Acceptance thresholds
 
 Initial release gate on the target PC:
