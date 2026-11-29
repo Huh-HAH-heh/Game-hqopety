@@ -215,6 +215,6 @@ Finish Phase 1 acceptance:
 3. Add the live Raylib GPU metrics and page-allocation failure-injection path, or document the exact reason and machine requirement if they cannot run in CI.
 4. Run a local normal-viewer test that proves unchanged meshes are not uploaded again and a failed replacement leaves the previous mesh visible.
 5. Run the F10 base-raymarch experiment on the target GPU. Verify GLSL compilation, camera-ray orientation, surface/cave appearance, GPU frame time and physical allocation. Do not treat CPU submission time as GPU time.
-6. Design sparse-edit lookup/rendering as a separate, byte-budgeted step. Do not enable F10 as a complete renderer while edits, materials and cutaway are missing.
+6. Validate the F10 shader and edit atlas on the target GPU. The CPU atlas is limited to 3072 bricks (~60.05 MiB raw texture payload); startup must refuse larger snapshots. F10 renders existing density/material edits, but interactive editing and cutaway remain disabled until their GPU update paths are validated.
 
 Only after these checks pass should Phase 2 change the scheduler and tile size. Do not combine a mesher rewrite, scheduler rewrite and GPU allocator rewrite into one commit.
