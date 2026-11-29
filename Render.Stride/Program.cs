@@ -7,6 +7,10 @@ using Stride.Rendering.Lights;
 using Stride.Rendering.Materials;
 using Stride.Rendering.Materials.ComputeColors;
 using Stride.Graphics;
+using Stride.Graphics.Font;
+using Stride.Rendering.Fonts;
+using Stride.UI;
+using Stride.UI.Controls;
 
 internal static class Program
 {
@@ -73,7 +77,56 @@ internal static class Program
             });
 
         SparseVoxelFieldFactory.Create(scene, game, terrainMaterial);
+        AddRendererBanner(game, scene);
+        Console.WriteLine("[RENDERER] STRIDE VOXEL TERRAIN RENDERER ACTIVE | Surface Nets | 0.1 m step | Stride 4.4.3");
 
         return Task.CompletedTask;
+    }
+
+    private static void AddRendererBanner(Game game, Scene scene)
+    {
+        GameFontSystem gameFontSystem = game.Services.GetService<GameFontSystem>()
+            ?? throw new InvalidOperationException("Stride GameFontSystem service is unavailable.");
+
+        string fontsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+        string fontPath = Path.Combine(fontsDirectory, "arial.ttf");
+        if (!File.Exists(fontPath))
+            fontPath = Path.Combine(fontsDirectory, "segoeui.ttf");
+        if (!File.Exists(fontPath))
+            throw new FileNotFoundException("Could not find Arial or Segoe UI in the Windows Fonts folder.", fontPath);
+
+        FontSystem fontSystem = gameFontSystem.FontSystem;
+        fontSystem.RuntimeFonts.RegisterFont("RimCloneRendererBanner", fontPath);
+        SpriteFont font = fontSystem.LoadRuntimeFont("RimCloneRendererBanner", 22f)
+            ?? throw new InvalidOperationException("Could not load the Stride renderer banner font.");
+
+        Entity banner = new("Stride renderer banner")
+        {
+            new UIComponent
+            {
+                IsFullScreen = true,
+                Page = new UIPage
+                {
+                    RootElement = new TextBlock
+                    {
+                        Text = "STRIDE VOXEL TERRAIN RENDERER ACTIVE\\nSurface Nets  |  native 0.1 m step  |  Stride 4.4.3",
+                        Font = font,
+                        TextSize = 22f,
+                        TextColor = new Color(95, 255, 225),
+                        OutlineColor = new Color(0, 0, 0),
+                        OutlineThickness = 1.5f,
+                        BackgroundColor = new Color(10, 20, 34),
+                        Width = 650,
+                        Height = 82,
+                        Margin = new Thickness(16, 16, 0, 0),
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        WrapText = false
+                    }
+                }
+            }
+        };
+
+        scene.Entities.Add(banner);
     }
 }
