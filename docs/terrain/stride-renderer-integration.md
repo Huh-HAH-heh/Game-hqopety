@@ -1,0 +1,182 @@
+# Stride terrain renderer integration
+
+Status: **migration started; Core CPU geometry is connected to a code-only Stride host, runtime build/visual verification pending**.
+Branch: `feature/stride-terrain-renderer`.
+Base: `feature/raylib-terrain-renderer`.
+Engine: **Stride 4.4.3**, .NET 10 / C# 14.
+
+## 1. Scope
+
+This is a renderer-host migration, not a rewrite of the voxel world.
+
+Stride owns the window/game loop, graphics device, cameras/input, materials, lighting, shadows, GPU buffers and draw submission.
+
+RimClone Core remains responsible for the authoritative `SparseVoxelField`, sparse 16³ edits, materials, CSG, Undo/Redo, procedural base and persistence.
+
+The renderer-neutral `Render.Terrain` project owns bounded density capture, halo sampling, Surface Nets extraction, cut-surface extraction and CPU packet validation.
+
+Stride receives only derived mesh packets: positions, normals, colors, indices and bounds. It does not receive voxel density arrays, CSG operations, edit history or a full world snapshot.
+
+## 2. Current data path
+
+```text
+Core.SparseVoxelField
+        |
+        | bounded N³ density capture + 1-sample halo
+        v
+Render.Terrain.VoxelChunkMesher
+        |
+        | full-resolution Surface Nets packets; QEM disabled
+        v
+Stride mesh adapter
+        |
+        | VertexPositionNormalColor + indexed MeshDraw
+        v
+Stride ModelComponent / render graph / GPU
+```
+
+Current files:
+- `Render.Terrain/VoxelChunkMesher.cs`: renderer-independent CPU mesher extracted from the existing Raylib implementation. No Raylib, Stride or GPU dependencies.
+- `Render.Terrain.Tests`: headless regression suite for two adjacent tiles, a tunnel crossing their shared boundary, packet/index/normal invariants and density-derived cut geometry.
+- `Render.Stride/Program.cs`: code-only Stride game host.
+- `Render.Stride/SparseVoxelFieldFactory.cs`: creates a real sparse field, carves an open tunnel through two neighbouring render tiles and converts CPU packets into Stride models.
+- `Render.Stride/TerrainFlyCamera.cs`: unrestricted WASD + vertical flight, mouse look and Shift speed multiplier.
+
+The current runtime creates two adjacent 64³ render tiles at native Step=1 (0.1 m), with an open tunnel crossing their shared boundary. The CPU mesher uses the same Surface Nets implementation as the Raylib reference, but the QEM simplification call is absent.
+
+## 3. Geometry and packet rules
+
+- Native field spacing remains 0.1 m.
+- Initial render tile: 64³ cells, one sample halo. This is a bounded vertical-slice size, not a requirement to build the full world in one call.
+- No distance LOD, no QEM and no lower-resolution fallback.
+- Packet caps remain 60,000 vertices and 270,000 index elements while the existing regression suite is used.
+- Each CPU packet maps to its own bounded Stride Mesh. The world is never uploaded as one gigantic mesh.
+- Current test map is small. Before kilometre-scale world streaming, page vertices must become tile-local with an entity transform to protect floating-point precision.
+
+Stride's documented custom-model API exposes vertex/index buffers and a `MeshDraw`, so existing mesher output can be used directly instead of rebuilding terrain with engine primitives.
+
+## 4. GPU resource lifetime and caching
+
+Initial page rules:
+1. Build and upload a page when its field/geometry revision is first requested.
+2. Camera movement, visibility changes and lighting changes must not regenerate CPU geometry.
+3. An unchanged geometry hash must not create a new Model, vertex buffer or index buffer.
+4. Each page has explicit vertex/index counts, conservative bounds and byte estimates.
+5. A local field edit may replace only intersecting pages; other page resources remain intact.
+
+The current vertical slice creates its pages once at startup. Edit-driven hash invalidation and multi-page replacement are not yet implemented. Do not claim them as complete.
+
+Stride exposes `Buffer<T>.SetData(CommandList, ReadOnlySpan<T>, offsetInBytes)`, which can update an existing allocation. Before using it for edit-driven replacement, verify command-list scheduling and buffer usage in the pinned 4.4.3 runtime. Until then, do not assume arbitrary offset uploads are free or thread-safe.
+
+## 5. Memory budgets
+
+Retain the terrain performance contract's initial ceilings:
+
+| Resource | Initial hard cap |
+|---|---:|
+| Physical terrain GPU buffers, including free page capacity | 512 MiB |
+| CPU resident mesh cache, including retained page arrays | 256 MiB |
+| In-flight capture + mesher scratch + output | 64 MiB |
+| One CPU build result | 8 MiB |
+| Pending build descriptors | 256 |
+| Active CPU meshing workers | 3 initially |
+
+Count bytes, not only element totals. Include actual allocated page capacity, CPU array capacity, staging copies and pending replacement memory where measurable.
+
+When memory is unavailable:
+- preserve the last valid page;
+- defer the replacement;
+- cancel stale builds;
+- never truncate triangles, raise Step or silently simplify geometry.
+
+Do not build every tile in the 2304 m world at startup. The next scheduler stage selects visible dirty/missing pages while bounding queue and capture memory.
+
+## 6. Camera, caves and cutaway
+
+The current camera supports WASD horizontal flight, Space/Left Ctrl vertical flight, mouse look, Shift fast movement and Escape cursor-lock toggle.
+
+The first code-only scene uses a directional light and ambient fill. Production lighting/material tuning and cutaway are not complete.
+
+The cutaway design has two independent outputs:
+- outer-surface shader clipping against a world-space plane, without rebuilding outer geometry;
+- a filled section cap generated from the same authoritative density field and material IDs using `BuildCutSurfaceData`.
+
+A heightmap or separately sampled second terrain representation is not an acceptable cut surface.
+
+## 7. Build and run
+
+Requirements:
+- .NET 10 SDK;
+- NuGet access to Stride 4.4.3;
+- Windows x64 for the first visible runtime test.
+
+The code-only host references `Stride.Engine 4.4.3` and includes `Stride.AssetCompiler 4.4.3` as build-only assets. The asset compiler is needed even in code-only applications so built-in Stride shaders are compiled for the graphics API.
+
+From the repository root:
+
+```powershell
+./scripts/build-stride.ps1
+dotnet run --project Render.Stride/Render.Stride.csproj --configuration Release
+```
+
+CI verifies Core compilation, CPU mesher tests and Stride project compilation. A headless CI build does not verify GPU rendering, material correctness, tunnel visibility or camera navigation. These require a live Windows run.
+
+## 8. Migration phases
+
+### S0 — Correct branch and design
+Status: **done**.
+- Created `feature/stride-terrain-renderer` from the Raylib baseline.
+- Preserved the Raylib branch as rollback/reference.
+- Pinned Stride 4.4.3 and documented responsibility boundaries.
+
+### S1 — Renderer-neutral CPU geometry
+Status: **source and tests copied; CI verification pending**.
+- `Render.Terrain` depends only on Core.
+- Existing Surface Nets and cut-surface CPU builders are reused.
+- QEM is not called.
+- Adjacent-tile/tunnel/cut tests are included.
+
+Gate: CPU library and tests compile and pass without Raylib.
+
+### S2 — Stride code-only host
+Status: **source added; build and runtime verification pending**.
+- Create runtime without a visual editor workflow.
+- Render the actual Core field through two adjacent 64³ Step=1 tiles.
+- Add free-flight camera.
+
+Gate: pinned Stride build succeeds and a live Windows run displays the actual Core terrain and open tunnel.
+
+### S3 — Page cache and edit invalidation
+Status: **not started**.
+- Stable page keys and field/halo revisions.
+- Geometry hash before conversion/upload.
+- Reuse unchanged GPU resources.
+- Local edit/Undo/Redo updates only intersecting pages.
+- Byte-accounted cache and bounded streaming.
+
+Gate: unchanged frames cause zero terrain uploads; local edits update only affected pages; physical memory remains within budget.
+
+### S4 — Cutaway and cap
+Status: **not started**.
+- Stride material shader clipping.
+- Density-derived cap using the existing CPU cut-surface builder.
+- Preserve tunnel/cave openings and material identity.
+
+Gate: moving the cut plane does not rebuild outer terrain pages and does not fill tunnel openings.
+
+### S5 — Target-PC comparison
+Status: **not started**.
+- Compare Raylib and Stride with identical fields, tile sizes and camera paths.
+- Measure frame time, CPU capture/mesh, draw calls, triangles, GPU page bytes, upload counts and working set.
+- Adopt Stride only if graphics infrastructure becomes simpler without geometry or memory regressions.
+
+## 9. Explicit non-goals
+
+- No rewrite of AI, simulation, world generation or save format.
+- No second authoritative voxel store.
+- No dense world-sized voxel array.
+- No full-world mesh or upload.
+- No LOD/QEM to hide overload.
+- No visual editor requirement for the initial runtime.
+- No per-frame mesh rebuilds.
+- No claim of visual/GPU acceptance based only on compilation.
