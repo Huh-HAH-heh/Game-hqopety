@@ -1,4 +1,4 @@
-using System.Numerics;
+using NVector3 = System.Numerics.Vector3;
 using Core.Map;
 using Stride.Core.Mathematics;
 using Stride.Engine;
@@ -166,7 +166,3 @@ internal static class SparseVoxelFieldFactory
     }
 }
 
-internal static class NVector3Extensions
-{
-    public static System.Numerics.Vector3 ToNumerics(this System.Numerics.Vector3 value) => value;
-}
