@@ -4,6 +4,7 @@ Binaries/
 Intermediate/
 Output/
 Logs/
+Content/Assemblies/
 *.sln
 *.slnx
 *.csproj.user
