@@ -108,6 +108,10 @@ internal static class Program
         WorldMap world = new(regionsX: 1, regionsY: 1, layerCount: 24);
         Vector3 center = new(1.6f, 1.2f, 1.0f);
         world.AddVoxelSphere(center, 0.35f, materialId: 1);
+        // This radius places one lattice sample exactly on the implicit sphere
+        // boundary. Its signed density is zero but the density presence bit must
+        // still be set, otherwise the shader would incorrectly fall back to base.
+        world.AddVoxelSphere(center, 0.35707143f, materialId: 1);
         world.PaintVoxelSphere(center, 0.20f, materialId: 2);
 
         long version = world.Voxels.Version;
@@ -239,6 +243,9 @@ internal static class Program
         int materialMismatches = 0;
         int lookupMisses = 0;
         HashSet<ushort> slots = new();
+        bool zeroDensityOverridePreserved =
+            atlas.TryGetDensity(19, 11, 9, out short zeroOverride) &&
+            zeroOverride == 0;
 
         for (int i = 0; i < chunkCount; i++)
         {
@@ -314,6 +321,7 @@ internal static class Program
             atlas.LookupCapacity >= atlas.ChunkCount * 2 &&
             atlas.MaximumLookupProbes > 0 &&
             lookupMisses == 0 &&
+            zeroDensityOverridePreserved &&
             densityOverrides > 0 &&
             materialOverrides > 0 &&
             densityMismatches == 0 &&
@@ -332,7 +340,8 @@ internal static class Program
             $"density={densityOverrides} materials={materialOverrides} " +
             $"densityMismatch={densityMismatches} materialMismatch={materialMismatches} " +
             $"editedSubvoxel={editedSubvoxelCompared} mismatches={editedSubvoxelMismatches} " +
-            $"maxError={maximumEditedSubvoxelError:0.000000} lookupMiss={lookupMisses} emptyAtlas={emptyIsEmpty}");
+            $"maxError={maximumEditedSubvoxelError:0.000000} zeroOverride={zeroDensityOverridePreserved} " +
+            $"lookupMiss={lookupMisses} emptyAtlas={emptyIsEmpty}");
     }
 
     private static (bool Passed, string Detail) TestBaseDensityParity()
