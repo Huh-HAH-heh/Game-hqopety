@@ -45,7 +45,7 @@ public sealed class TerrainFlyCamera : Script
             (Input.GetKey(KeyboardKeys.Spacebar) ? 1.0f : 0.0f) -
             (Input.GetKey(KeyboardKeys.Control) ? 1.0f : 0.0f);
 
-        Float3 movement = new(horizontal, vertical, forward);
+        Vector3 movement = new(horizontal, vertical, forward);
         if (movement.LengthSquared > 1.0f)
             movement.Normalize();
 
