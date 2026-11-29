@@ -1,82 +1,74 @@
-# Voxel terrain implementation audit
+# Terrain Editor — аудит реализации
 
-Baseline: `feature/raylib-terrain-renderer` after the 3D density-field migration.
+Ветка: `feature/voxel-storage-core`
+Целевой контракт: [terrain-editor-roadmap.md](terrain-editor-roadmap.md)
 
-## Verdict
+## Текущий вердикт
 
-The Raylib terrain path now has a real sparse 3D voxel representation and derives its rendered surface from that field. It is no longer the previous vertical-interval/XY-column mesh labelled as voxel terrain.
+В коде уже есть основа изменяемого 3D-террейна: процедурная/статическая база, разреженное редактируемое поле, Surface Nets, GPU-кэш и подземные формы. Это больше не heightmap-only renderer.
 
-This is a **compact procedural-base + adaptive 3D voxel-edit** design. The original canyon base is represented by flat 1 m X/Z height and material anchors; its density is evaluated procedurally. Edited areas materialize only changed 0.1 m samples and cell materials in 16³ storage bricks. Each data channel starts sparse and promotes to a flat dense array with bit mask only when override occupancy reaches 2048 entries; `Compact()` can demote it below 1024. This avoids paying for four full arrays for every edited brick.
+**Главный незакрытый вопрос — интеграционная и визуальная приёмка всего рабочего сценария.** Исходный код и console-тесты доказывают отдельные свойства, но не доказывают, что viewer на целевой машине корректно показывает всю геометрию при перемещении камеры, открытии среза и редактировании.
 
-The voxel volume can expand independently of the original tile/navigation grid. New space is empty and remains unallocated until edited. This is a first adaptive storage stage, not yet a full hierarchy of coarse-to-fine base voxels.
+## Реализовано в исходниках
 
-The voxel field, 3D mesher, sphere/capsule/box/ramp CSG, plane flattening, paint/smooth, SDF support-surface queries, portal-linked multi-level routing, vertical falling/landing, bounded Undo/Redo and Raylib edit persistence are implemented in source. Runtime visual acceptance and target-hardware performance remain unverified.
+| Возможность | Реализация |
+|---|---|
+| 3D Density + MaterialId | `SparseVoxelField`, signed-distance samples |
+| Процедурная и статическая база | `VoxelVolumeStore`, base source, CSG |
+| Разреженные динамические edits | 16³ bricks, sparse/dense per channel |
+| Подземная геометрия | static carve operations в `WorldGenerator` |
+| Несколько проходов по высоте | lower tunnel + upper passage/chambers в WorldGenerator |
+| Внутренние поверхности | `VoxelChunkMesher` Surface Nets |
+| Границы mesh areas | shared halo density capture |
+| Лимиты индексированного mesh | maximum vertices/indices per packet |
+| GPU cache | локальные страницы/диапазоны и hashes |
+| Срез по высоте | density clipping перед meshing + shader clip |
+| Инструменты редактирования | sphere/capsule/box/ramp/paint/smooth/flatten |
+| История | bounded Undo/Redo |
+| Сохранение правок viewer | autosave voxel edits |
 
-## Requirements audit
+## Проверки, уже присутствующие в тестах
 
-| Requirement | Current result | Status |
-|---|---|---|
-| 3D voxel coordinates | Isotropic 0.1 m X/Y/Z cell grid | Met |
-| Per-voxel geometry | Signed-distance sample at voxel centres, quantized to signed 16-bit | Met |
-| Per-voxel material | 16-bit MaterialId per cubic cell; material definitions are shared | Met |
-| Sparse large-world storage | 16³ bricks only where edits exist; sparse entries per channel with dense promotion/demotion | Implemented in source; target memory measurement pending |
-| Expandable voxel bounds | Field grows logically without allocating full volume; new space is air | Implemented; legacy tile/nav dimensions remain fixed |
-| Save migration | Compact v3 overrides; v2 dense-brick saves accepted by loader | Implemented in source; existing files not locally exercised |
-| Real 3D surface | Marching-tetrahedra isosurface from eight density samples per source cube, not XY height extrusion | Met |
-| Smooth surface normals | Density-gradient normals | Met in source; visual verification pending |
-| Overhangs and arches | Additive sphere/capsule/box CSG can create disconnected solid volumes and air underneath | Met in source |
-| Tunnels and caves | Subtractive sphere/capsule/box CSG | Met in source |
-| Material painting | PaintSphere writes per-cell material IDs | Met in source |
-| Smoothing | Local six-neighbour density smoothing | Met in source |
-| Flatten / plane | Plane projection with smooth radial falloff in the same signed-density field | Met in source |
-| Ramp | Additive and subtractive sloped triangular-prism CSG brushes with material assignment | Met in source |
-| Camera editing | Camera raycast into the same density field; F3 tool cycle and mouse application | Met in source |
-| Horizontal cutaway | Cut cap clips/intersects the same density field | Implemented in source; flicker/seam test pending |
-| Local mesh rebuild | Field bounds dirty only intersecting cached 3D chunks and sampling neighbours | Met in source |
-| Distance LOD | Current Raylib voxel mesher is fixed Step=1 with 16³ greedy chunks; no active Step4/Step16 LOD path | Not implemented in current branch |
-| Multi-level navigation | `VoxelNavigationSystem` samples multiple upward surfaces in edited regions and runs local 0.5 m A* on `(X,Y,floor)` nodes; portal-linked routes cross adjacent 128 m regions and local edits invalidate only affected routes | Partially met: portal corridor selection tries two Manhattan orders, not a global portal-graph optimum |
-| Physics/collision from voxels | Movement in edited regions queries SDF support surfaces and a vertical capsule against the same 3D field; unsupported pawns integrate gravity and land on voxel floors | Partially met: pawn-pawn contact remains the horizontal crowd solver; no rigid-body/rolling terrain debris |
-| Save/load of edited chunks | Compressed versioned chunk serializer plus atomic world-file save/load; Raylib viewer autosaves edits and restores them at startup | Met for the Raylib terrain viewer; campaign/world seed migration still needs integration |
-| Undo/redo and edit history | Bounded 16-step / 64 MiB chunk-snapshot history; F7 undo and F8 redo in the Raylib editor | Met for in-session edit operations; history is intentionally not persisted between launches |
-| Measured performance | Sparse storage and per-frame build budgets exist; no target-PC benchmark has been run | Unverified |
+`Render.Raylib.Tests` содержит проверки:
+- 67³ capture с halo;
+- совпадение общих density sample соседних областей;
+- плоская непрерывная поверхность;
+- горизонтальная крышка среза на заданной высоте;
+- отсутствие поверхности для полностью твёрдой области;
+- наличие стенок тоннеля внутри твёрдого объёма;
+- ранний выход для пустой области;
+- отмена capture;
+- конечные нормали.
 
-## Architecture
+Эти тесты проверяют CPU capture/meshing. Они не подменяют ручную проверку GPU, камеры, ввода мыши и сохранения viewer.
 
-### Authoritative data
+## Недостатки и риски, требующие закрытия
 
-`Core/Map/SparseVoxelField.cs` stores:
-- a signed-distance sample for each materialized voxel centre;
-- a separate MaterialId for each cubic voxel cell;
-- sparse 16³ chunk allocations;
-- procedural base density/material callbacks for untouched terrain;
-- CSG operations for sphere, capsule and box addition/removal;
-- material painting, local smoothing and field raycasting.
+1. Подземный просмотр ещё не прошёл единый визуальный приёмочный сценарий.
+2. Камере требовалось вертикальное перемещение точки фокуса; оно добавлено в `OrbitCameraController` через Space/Ctrl. Требуется проверить поведение в запущенном viewer.
+3. Горизонтальный срез должен быть проверен на крышках, стенках, соседних mesh areas и при быстром перемещении плоскости.
+4. Нужно проверить, что правка рядом с границей области перестраивает обе стороны стыка, а не оставляет stale mesh.
+5. GPU page/cache корректность и отсутствие повторного upload для неизменённой геометрии требуют runtime-логов.
+6. Производительность на целевом ПК не подтверждена измерениями в этом аудите.
 
-The signed-distance value is not the material's physical mass density. Physical material properties live in `VoxelMaterialCatalog` and are referenced through MaterialId.
+## Что не следует делать сейчас
 
-### Geometry
+- заменять действующий `SparseVoxelField` новым storage;
+- хранить редактируемую пещерную геометрию только как triangle soup;
+- добавлять octree, paging или lossless-compression research без измерения реального дефицита памяти;
+- добавлять lossy resolution reduction;
+- переписывать AI/navigation/physics/multi-world;
+- увеличивать число worker threads или очередей без подтверждённой причины.
 
-`Render.Raylib/VoxelChunkMesher.cs` extracts isosurfaces from 3D density samples using marching tetrahedra and computes normals from density gradients. LOD skips source samples but does not modify the source field resolution.
+## Следующие действия
 
-`Render.Raylib/VoxelTerrainRenderer.cs` caches 3D chunk meshes, applies frustum/distance selection, clips with the horizontal cut plane and rebuilds dirty chunks within per-frame budgets.
+1. Довести и проверить вертикальное перемещение камеры.
+2. Запустить viewer в Voxel mode; пройти F1/F2/C/Tab и осмотреть нижний и верхний подземные маршруты.
+3. Проверить срез на полостях и границах mesh areas.
+4. Пройти редактирование → Undo/Redo → autosave → перезапуск.
+5. Снять короткий лог производительности и исправить только подтверждённые узкие места.
+6. Отметить критерии в [terrain-editor-roadmap.md](terrain-editor-roadmap.md) как пройденные только после фактической проверки.
 
-### Editing
+## Ограничение проверки
 
-`RaylibTerrainViewer` raycasts from the active 3D camera into `WorldMap.Voxels`. The brush operations are CSG/density edits, not changes to a surface-height array. The field raises changed bounds so the world caches and renderer can invalidate only affected areas.
-
-### Base-world compromise
-
-The base canyon profile is still generated from the existing 1 m XY surface data, then evaluated as a 3D signed-distance field at 0.1 m sample spacing. This keeps the large world sparse. It provides a genuinely 3D edit field but does not give the untouched base arbitrary overhangs on its own; those require voxel additions/edits. This is an explicit hybrid design choice, not a claim that the entire 2304 × 2304 × 50 m volume is pre-materialized.
-
-## Remaining acceptance work
-
-1. Build the full .NET solution and resolve any compile/API issues.
-2. Run the Raylib viewer at close, medium and far zoom. Current renderer remains fixed Step=1; record frame time, number of surface candidates, capture time, mesh time and memory. LOD seam acceptance starts only after the multi-resolution path exists.
-3. Sculpt a sphere, long capsule, box cut, additive arch and sloped ramp. Confirm a bridge/overhang and an air gap below it can exist at the same X/Z coordinates.
-4. Move the cut plane through a carved cave and the upper/lower passages. Check for caps, holes, flicker and seams across 3D chunk boundaries.
-5. Measure frame time and memory while moving the camera and editing at close range. Current per-frame budgets are source-level safeguards, not measured performance results.
-6. Extend multi-level routes across 128 m navigation-region boundaries and integrate vertical pawn-to-pawn contacts.
-7. Integrate the voxel edit file with the campaign save-slot/seed lifecycle.
-8. Run the Raylib viewer on the target GPU and capture seam, cutaway, tunnel/bridge and memory/FPS evidence.
-
-Current status: the world has a **single adaptive sparse/dense 3D edit store**, a procedural 1 m heightfield base, compact v3 saves with v2 migration, expandable voxel bounds, immutable worker snapshots and a vertical surface index. Local volume edits, support queries, cutaway and navigation consumers still use the same density field. However, untouched base terrain is not a hierarchy of full 3D voxels, and the current greedy renderer has no active multi-resolution LOD. Target-hardware performance and visual acceptance remain unverified.
+Этот аудит основан на исходниках репозитория и существующих тестах. Сборка и запуск Raylib viewer на пользовательском Windows/GPU в этой сессии не выполнялись. Поэтому визуальная корректность, стабильность среза и целевая производительность остаются **неподтверждёнными**, а не объявляются готовыми.
