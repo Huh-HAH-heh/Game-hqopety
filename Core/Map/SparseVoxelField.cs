@@ -25,6 +25,8 @@ public sealed class SparseVoxelField : IVoxelFieldSource
 {
     public const int ChunkSize = 16;
     public const int DensitySamplesPerAxis = ChunkSize;
+    public const int ChunkVoxelCount = ChunkSize * ChunkSize * ChunkSize;
+    public const int ChunkMaskWordCount = ChunkVoxelCount / 64;
     public const float VoxelSizeMeters = 0.1f;
     public const float DensityScale = 32f;
 
@@ -550,6 +552,70 @@ public sealed class SparseVoxelField : IVoxelFieldSource
                 }
             }
             return cursor == result.Length ? result : result.AsSpan(0, cursor).ToArray();
+        }
+
+        public void CopyOverrideData(
+            Span<short> densityValues,
+            Span<ulong> densityMask,
+            Span<ushort> materialValues,
+            Span<ulong> materialMask)
+        {
+            if (densityValues.Length < SampleCount ||
+                densityMask.Length < MaskWords ||
+                materialValues.Length < CellCount ||
+                materialMask.Length < MaskWords)
+            {
+                throw new ArgumentException("Chunk override destination buffers are too small.");
+            }
+
+            Span<short> density = densityValues[..SampleCount];
+            Span<ulong> densityBits = densityMask[..MaskWords];
+            Span<ushort> materials = materialValues[..CellCount];
+            Span<ulong> materialBits = materialMask[..MaskWords];
+            density.Clear();
+            densityBits.Clear();
+            materials.Clear();
+            materialBits.Clear();
+
+            short[]? denseDensity = Volatile.Read(ref _denseDensity);
+            if (denseDensity != null)
+            {
+                denseDensity.AsSpan().CopyTo(density);
+                long[] mask = Volatile.Read(ref _denseDensityMask)!;
+                for (int i = 0; i < MaskWords; i++)
+                    densityBits[i] = unchecked((ulong)Volatile.Read(ref mask[i]));
+            }
+            else
+            {
+                DensityEntry[]? entries = _sparseDensity;
+                int count = Volatile.Read(ref _densityCount);
+                for (int i = 0; i < count; i++)
+                {
+                    DensityEntry entry = entries![i];
+                    density[entry.Index] = entry.Value;
+                    densityBits[entry.Index >> 6] |= 1UL << (entry.Index & 63);
+                }
+            }
+
+            ushort[]? denseMaterials = Volatile.Read(ref _denseMaterials);
+            if (denseMaterials != null)
+            {
+                denseMaterials.AsSpan().CopyTo(materials);
+                long[] mask = Volatile.Read(ref _denseMaterialMask)!;
+                for (int i = 0; i < MaskWords; i++)
+                    materialBits[i] = unchecked((ulong)Volatile.Read(ref mask[i]));
+            }
+            else
+            {
+                MaterialEntry[]? entries = _sparseMaterials;
+                int count = Volatile.Read(ref _materialCount);
+                for (int i = 0; i < count; i++)
+                {
+                    MaterialEntry entry = entries![i];
+                    materials[entry.Index] = entry.Value;
+                    materialBits[entry.Index >> 6] |= 1UL << (entry.Index & 63);
+                }
+            }
         }
 
         public static int FindDensity(DensityEntry[]? entries, int count, int index)
@@ -1935,6 +2001,87 @@ public sealed class SparseVoxelField : IVoxelFieldSource
             RebuildEditedSpatialIndex();
 
         return compacted;
+    }
+
+    /// <summary>
+    /// Upper bound for the number of stored edit bricks. Empty bricks may be
+    /// included; use CopyEditedChunkCoordinates to obtain only non-empty keys.
+    /// </summary>
+    public int EditedChunkStorageCount => _chunks.Count;
+
+    /// <summary>
+    /// Copies coordinates of non-empty 16³ edit bricks without allocating.
+    /// Destination capacity must be at least EditedChunkStorageCount.
+    /// The caller should capture Version before and after a multi-call export.
+    /// </summary>
+    public int CopyEditedChunkCoordinates(Span<ChunkCoordinate> destination)
+    {
+        int count = 0;
+        foreach (KeyValuePair<ChunkCoordinate, Chunk> pair in _chunks)
+        {
+            if (pair.Value.IsEmpty)
+                continue;
+
+            if ((uint)count >= (uint)destination.Length)
+            {
+                throw new ArgumentException(
+                    "Edit chunk coordinate destination is smaller than the current storage count.",
+                    nameof(destination));
+            }
+
+            destination[count++] = pair.Key;
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// Copies one edit brick into dense values plus explicit presence masks.
+    /// Unset mask bits mean "fall back to the procedural base field", not zero.
+    /// All destination spans are caller-owned; this method allocates no memory.
+    /// </summary>
+    public bool TryCopyEditedChunkData(
+        ChunkCoordinate coordinate,
+        Span<short> densityValues,
+        Span<ulong> densityMask,
+        Span<ushort> materialValues,
+        Span<ulong> materialMask,
+        out int densityCount,
+        out int materialCount)
+    {
+        if (densityValues.Length < ChunkVoxelCount ||
+            densityMask.Length < ChunkMaskWordCount ||
+            materialValues.Length < ChunkVoxelCount ||
+            materialMask.Length < ChunkMaskWordCount)
+        {
+            throw new ArgumentException("Edit chunk destination buffers are too small.");
+        }
+
+        Span<short> density = densityValues[..ChunkVoxelCount];
+        Span<ulong> densityBits = densityMask[..ChunkMaskWordCount];
+        Span<ushort> materials = materialValues[..ChunkVoxelCount];
+        Span<ulong> materialBits = materialMask[..ChunkMaskWordCount];
+
+        density.Clear();
+        densityBits.Clear();
+        materials.Clear();
+        materialBits.Clear();
+
+        if (!_chunks.TryGetValue(coordinate, out Chunk? chunk) || chunk.IsEmpty)
+        {
+            densityCount = 0;
+            materialCount = 0;
+            return false;
+        }
+
+        chunk.CopyOverrideData(
+            density,
+            densityBits,
+            materials,
+            materialBits);
+        densityCount = chunk.DensityCount;
+        materialCount = chunk.MaterialCount;
+        return true;
     }
 
     public long GetChunkRevision(int chunkX, int chunkY, int chunkZ)
