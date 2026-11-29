@@ -61,10 +61,4 @@ public sealed class TerrainFlyCamera : SyncScript
         Entity.Transform.Position += movement * (speed * deltaSeconds);
     }
 
-    public override void Cancel()
-    {
-        if (_mouseLocked)
-            Input.UnlockMousePosition();
-        base.Cancel();
-    }
 }
