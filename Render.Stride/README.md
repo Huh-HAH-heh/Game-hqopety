@@ -25,6 +25,8 @@ dotnet run --project Render.Stride/Render.Stride.csproj --configuration Release
 
 The project references Stride Engine 4.4.3 and the 4.4.3 asset compiler as build-only assets. The compiler builds Stride's internal shaders even when the runtime scene is created entirely in C#.
 
+The asset compiler currently brings ImageSharp 3.1.12 and NuGet reports known advisories. A patched 3.2.1 override requires a paid commercial license key, so it is not included. PKCS is pinned to 8.0.2. The ImageSharp warning remains visible and documented rather than suppressed.
+
 ## Controls
 
 - **WASD** — horizontal flight
