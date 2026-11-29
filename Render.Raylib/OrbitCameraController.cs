@@ -407,11 +407,14 @@ internal sealed class OrbitCameraController
         if (IsKeyDown(KeyboardKey.W)) moveZ += 1f;
         if (IsKeyDown(KeyboardKey.S)) moveZ -= 1f;
         if (IsKeyDown(KeyboardKey.Space)) moveY += 1f;
-        if (IsKeyDown(KeyboardKey.LeftControl) ||
-            IsKeyDown(KeyboardKey.RightControl))
-        {
+        bool controlDown =
+            IsKeyDown(KeyboardKey.LeftControl) ||
+            IsKeyDown(KeyboardKey.RightControl);
+        bool logShortcutDown =
+            IsKeyDown(KeyboardKey.F8) ||
+            IsKeyDown(KeyboardKey.F9);
+        if (controlDown && !logShortcutDown)
             moveY -= 1f;
-        }
 
         if (moveX == 0f && moveY == 0f && moveZ == 0f)
             return;
