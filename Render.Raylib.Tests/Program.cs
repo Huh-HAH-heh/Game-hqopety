@@ -154,20 +154,47 @@ internal static class Program
     private static (bool Passed, string Detail) TestTunnelSurface()
     {
         SyntheticDensityField field = new(256, 256, 256, solidAll: true, tunnel: true);
-        using VoxelChunkBuildInput input = Capture(field, 1, 1, 1);
-        VoxelMeshData[] meshes = VoxelChunkMesher.BuildSurfaceData(input, new TerrainPalette());
+        using VoxelChunkBuildInput firstInput = Capture(field, 1, 1, 1);
+        using VoxelChunkBuildInput secondInput = Capture(field, 1, 1, 2);
+
+        VoxelMeshData[] firstMeshes = VoxelChunkMesher.BuildSurfaceData(
+            firstInput, new TerrainPalette());
+        VoxelMeshData[] secondMeshes = VoxelChunkMesher.BuildSurfaceData(
+            secondInput, new TerrainPalette());
 
         try
         {
-            bool hasInteriorSurface = CountVertices(meshes) > 0 &&
-                HasVertexNear(meshes, new Vector3(9.0f, 9.0f, 9.0f), 0.8f);
+            bool firstWall = HasVertexNear(
+                firstMeshes, new Vector3(9.0f, 9.0f, 10.0f), 0.8f);
+            bool secondWall = HasVertexNear(
+                secondMeshes, new Vector3(9.0f, 9.0f, 15.0f), 0.8f);
+
+            int seamMismatches = 0;
+            for (int y = -1; y <= 65; y++)
+            for (int x = -1; x <= 65; x++)
+            {
+                if (MathF.Abs(
+                    firstInput.GetDensity(x, y, 64) -
+                    secondInput.GetDensity(x, y, 0)) > 1e-6f)
+                {
+                    seamMismatches++;
+                }
+            }
+
+            bool continuous = firstInput.HasPotentialSurface &&
+                secondInput.HasPotentialSurface &&
+                firstWall && secondWall &&
+                seamMismatches == 0;
+
             return (
-                input.HasPotentialSurface && hasInteriorSurface,
-                $"potential={input.HasPotentialSurface} vertices={CountVertices(meshes)} tunnelWall={hasInteriorSurface}");
+                continuous,
+                $"firstVertices={CountVertices(firstMeshes)} secondVertices={CountVertices(secondMeshes)} " +
+                $"firstWall={firstWall} secondWall={secondWall} seamMismatches={seamMismatches}");
         }
         finally
         {
-            ReturnMeshData(meshes);
+            ReturnMeshData(firstMeshes);
+            ReturnMeshData(secondMeshes);
         }
     }
 
@@ -419,7 +446,7 @@ internal static class Program
             if (_tunnel &&
                 x >= 90 && x < 98 &&
                 y >= 90 && y < 94 &&
-                z >= 90 && z < 98)
+                z >= 32 && z < 224)
                 return -1f;
 
             if (_solidAll)
