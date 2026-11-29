@@ -835,7 +835,7 @@ internal sealed class RaylibPauseMenu : IDisposable
         DrawSliderRow(panel, mouse, SliderId.CameraZoom, y + 304f,
             "СКОРОСТЬ МАСШТАБИРОВАНИЯ", Settings.CameraZoomSpeed, "×");
         DrawSliderRow(panel, mouse, SliderId.CameraVertical, y + 382f,
-            "СКОРОСТЬ СМЕНЫ СРЕЗА", Settings.CameraVerticalSpeed, "×");
+            "ВЕРТИКАЛЬНАЯ СКОРОСТЬ", Settings.CameraVerticalSpeed, "×");
         DrawLabel(
             "Shift + MMB: двигай мышь вверх/вниз, чтобы менять скорость камеры.",
             panel.X + 304f,
