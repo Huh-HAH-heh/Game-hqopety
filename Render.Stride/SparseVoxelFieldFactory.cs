@@ -27,10 +27,18 @@ internal static class SparseVoxelFieldFactory
         Game game,
         SparseVoxelField field,
         Material terrainMaterial,
+        StridePaletteSettings settingsPalette,
         int centerPageX,
         int centerPageZ)
     {
-        TerrainMeshPalette palette = new();
+        TerrainMeshPalette palette = new()
+        {
+            BaseRock = new TerrainColor(
+                (byte)settingsPalette.BaseRock.R,
+                (byte)settingsPalette.BaseRock.G,
+                (byte)settingsPalette.BaseRock.B,
+                255)
+        };
 
         int pageCountX = (field.Width + PageSpanSamples - 1) / PageSpanSamples;
         int pageCountZ = (field.Depth + PageSpanSamples - 1) / PageSpanSamples;
