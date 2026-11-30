@@ -34,6 +34,7 @@ public sealed class StrideViewerSettings
     public bool CutawayEnabled { get; set; }
     public float CutawayHeightMeters { get; set; } = 17f;
     public float CutawayStepMeters { get; set; } = 0.1f;
+    public int TerrainMode { get; set; } = 0;
     public bool ShowHud { get; set; } = true;
     public bool ShowControls { get; set; } = true;
     public bool ShowPerformanceStats { get; set; } = true;
