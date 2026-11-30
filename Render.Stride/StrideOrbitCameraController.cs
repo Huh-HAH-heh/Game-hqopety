@@ -172,7 +172,7 @@ public sealed class StrideOrbitCameraController : SyncScript
         if (_mouseMode == MouseMode.None)
             return;
 
-        Vector2 delta = Input.MouseDelta;
+        Vector2 delta = Input.AbsoluteMouseDelta;
         if (_ignoreFirstMouseDelta)
         {
             _ignoreFirstMouseDelta = false;
@@ -351,7 +351,7 @@ public sealed class StrideOrbitCameraController : SyncScript
             MathF.Cos(pitch),
             -MathF.Cos(yaw) * MathF.Sin(pitch)));
 
-    private static bool IsShiftDown() =>
+    private bool IsShiftDown() =>
         Input.IsKeyDown(Keys.LeftShift) || Input.IsKeyDown(Keys.RightShift);
 
     private void NormalizeYawRange()
