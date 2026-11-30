@@ -34,7 +34,10 @@ public static class StrideTerrainGame
         Scene scene = game.SceneSystem.SceneInstance.RootScene;
         GraphicsCompositor compositor = GraphicsCompositorHelper.CreateDefault(
             enablePostEffects: true,
-            clearColor: new Color(31, 35, 43));
+            clearColor: new Color(
+                (byte)settings.Palette.Background.R,
+                (byte)settings.Palette.Background.G,
+                (byte)settings.Palette.Background.B));
         ConfigureUiStage(compositor);
         game.SceneSystem.GraphicsCompositor = compositor;
 
@@ -43,6 +46,12 @@ public static class StrideTerrainGame
             Field = field,
             Settings = settings
         };
+        StrideLegacyViewerUi viewerUiController = new()
+        {
+            Settings = settings,
+            Camera = cameraController
+        };
+        cameraController.Ui = viewerUiController;
         Entity camera = new("Terrain Camera")
         {
             new CameraComponent { Slot = compositor.Cameras[0].ToSlotId() },
@@ -57,11 +66,7 @@ public static class StrideTerrainGame
                 IsFullScreen = true,
                 RenderGroup = RenderGroup.Group31
             },
-            new StrideLegacyViewerUi
-            {
-                Settings = settings,
-                Camera = cameraController
-            }
+            viewerUiController
         };
         scene.Entities.Add(viewerUi);
 
