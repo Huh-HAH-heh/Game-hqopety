@@ -11,8 +11,8 @@ internal static class Program
             TerrainMeshPalette palette = new();
             SparseVoxelField field = CreateField();
 
-            VoxelMeshData[] left = BuildTile(field, palette, chunkX: 0, chunkSize: 32);
-            VoxelMeshData[] right = BuildTile(field, palette, chunkX: 1, chunkSize: 32);
+            VoxelMeshData[] left = BuildTile(field, palette, chunkX: 0);
+            VoxelMeshData[] right = BuildTile(field, palette, chunkX: 1);
             ValidateEmptyInteriorDoesNotGenerateMeshes(palette);
 
             VoxelMeshData[] cut = VoxelChunkMesher.BuildCutSurfaceData(
@@ -78,8 +78,7 @@ internal static class Program
     private static VoxelMeshData[] BuildTile(
         SparseVoxelField field,
         TerrainMeshPalette palette,
-        int chunkX,
-        int chunkSize)
+        int chunkX)
     {
         using VoxelChunkBuildInput input = new(
             field,
