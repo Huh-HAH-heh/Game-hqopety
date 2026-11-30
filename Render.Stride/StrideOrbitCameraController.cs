@@ -296,6 +296,37 @@ public sealed class StrideOrbitCameraController : SyncScript
         ApplyCamera();
     }
 
+    public void FocusLowerTunnel()
+    {
+        Vector3 target = new(
+            Field.Width * SparseVoxelField.VoxelSizeMeters * 0.5f,
+            17f,
+            Field.Depth * SparseVoxelField.VoxelSizeMeters * 0.5f);
+        FocusOn(target, 108f, 0.82f);
+    }
+
+    public void FocusUpperPassage()
+    {
+        Vector3 target = new(
+            Field.Width * SparseVoxelField.VoxelSizeMeters * 0.5f,
+            28f,
+            Field.Depth * SparseVoxelField.VoxelSizeMeters * 0.5f);
+        FocusOn(target, 34f, 0.82f);
+    }
+
+    public void FocusOn(Vector3 target, float distance, float pitch)
+    {
+        _fitViewActive = false;
+        _target = _desiredTarget = target;
+        _yaw = _desiredYaw = 0f;
+        float minimumPitch = _mode == StrideCameraMode.Rts ? RtsMinimumPitch : MinimumPitch;
+        float maximumPitch = _mode == StrideCameraMode.Rts ? RtsMaximumPitch : TopDownPitch;
+        _pitch = _desiredPitch = Math.Clamp(pitch, minimumPitch, maximumPitch);
+        _distance = _desiredDistance = Math.Clamp(distance, _minimumDistance, _maximumDistance);
+        ResetSmoothing();
+        ApplyCamera();
+    }
+
     private void SetMode(StrideCameraMode mode)
     {
         _mode = mode;
