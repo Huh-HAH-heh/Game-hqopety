@@ -1,5 +1,6 @@
 using Stride.Core.Mathematics;
 using Stride.Engine;
+using Stride.Graphics;
 using Stride.Input;
 using Stride.Rendering.UI;
 using Stride.UI;
@@ -37,6 +38,7 @@ public sealed class StrideLegacyViewerUi : SyncScript
     private bool _layerPanelOpen;
     private bool _uiDirty = true;
     private double _lastHudRefresh;
+    private double _totalElapsed;
     private float _fps;
 
     public bool IsMenuOpen => _menuPage != 0;
@@ -71,7 +73,7 @@ public sealed class StrideLegacyViewerUi : SyncScript
             changed = true;
         }
 
-        Vector2 mouse = Input.MousePosition;
+        Vector2 mouse = Input.AbsoluteMousePosition;
         int width = Math.Max(1, Game.Window.ClientBounds.Width);
         int height = Math.Max(1, Game.Window.ClientBounds.Height);
 
@@ -88,10 +90,11 @@ public sealed class StrideLegacyViewerUi : SyncScript
         if (changed)
             RefreshLayout();
 
-        double now = Game.UpdateTime.Total.TotalSeconds;
         double delta = Game.UpdateTime.Elapsed.TotalSeconds;
+        _totalElapsed += delta;
         if (delta > 0.0001d)
             _fps = (float)(1d / delta);
+        double now = _totalElapsed;
 
         if (now - _lastHudRefresh >= 0.10d)
         {
@@ -299,7 +302,7 @@ public sealed class StrideLegacyViewerUi : SyncScript
         float x = (width - w) * 0.5f;
         float y = (height - h) * 0.5f;
         Canvas panel = AddBox(_root, x, y, w, h, new Color(8, 12, 18, 248));
-        AddText(panel, "RIMCLONE", "RIMCLONE", 24, 18, 412, 50, 25f, new Color(232, 236, 242, 255));
+        AddText(panel, "RIMCLONE", 24, 18, 412, 50, 25f, new Color(232, 236, 242, 255));
         AddButton(panel, "ПРОДОЛЖИТЬ", 24, 100, 412, 48);
         AddButton(panel, "НАСТРОЙКИ", 24, 158, 412, 48);
         AddButton(panel, "ВЫХОД", 24, 216, 412, 48);
