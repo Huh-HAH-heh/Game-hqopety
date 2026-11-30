@@ -1,3 +1,4 @@
+using Core.Map;
 using Stride.Core.Mathematics;
 using Stride.Engine;
 using Stride.Graphics;
@@ -12,16 +13,20 @@ using Stride.UI;
 using Stride.UI.Controls;
 using Stride.UI.Panels;
 
-internal static class Program
+namespace RimClone.Render.Stride;
+
+public static class StrideTerrainGame
 {
-    private static void Main()
+    public static void Run(SparseVoxelField field)
     {
+        ArgumentNullException.ThrowIfNull(field);
+
         using Game game = new();
-        game.Script.AddTask(() => Start(game));
+        game.Script.AddTask(() => Start(game, field));
         game.Run();
     }
 
-    private static Task Start(Game game)
+    private static Task Start(Game game, SparseVoxelField field)
     {
         game.Window.Title = "RimClone — Stride terrain renderer";
 
@@ -32,14 +37,19 @@ internal static class Program
         ConfigureUiStage(compositor);
         game.SceneSystem.GraphicsCompositor = compositor;
 
+        float centerX = field.Width * SparseVoxelField.VoxelSizeMeters * 0.5f;
+        float centerZ = field.Depth * SparseVoxelField.VoxelSizeMeters * 0.5f;
+        float surfaceY = FindSurfaceHeight(field, field.Width / 2, field.Depth / 2);
+        float cameraHeight = surfaceY + 18f;
+
         Entity camera = new("Terrain Camera")
         {
             new CameraComponent { Slot = compositor.Cameras[0].ToSlotId() },
-            new TerrainFlyCamera()
+            new TerrainFlyCamera { MoveSpeed = 18f, FastMultiplier = 4f }
         };
-        camera.Transform.Position = new Vector3(4.0f, 5.0f, -5.0f);
+        camera.Transform.Position = new Vector3(centerX, cameraHeight, centerZ - 28f);
         camera.Transform.Rotation = Quaternion.RotationYawPitchRoll(
-            0f, MathUtil.DegreesToRadians(-12f), 0f);
+            0f, MathUtil.DegreesToRadians(-28f), 0f);
         scene.Entities.Add(camera);
 
         Entity sun = new("Sun")
@@ -77,11 +87,27 @@ internal static class Program
                 }
             });
 
-        SparseVoxelFieldFactory.Create(scene, game, terrainMaterial);
+        SparseVoxelFieldFactory.Create(
+            scene, game, field, terrainMaterial, centerPageX: field.Width / 2 / SparseVoxelFieldFactory.PageSpanSamples,
+            centerPageZ: field.Depth / 2 / SparseVoxelFieldFactory.PageSpanSamples);
+
         AddRendererBanner(game, scene);
-        Console.WriteLine("[RENDERER] STRIDE VOXEL TERRAIN RENDERER ACTIVE | Surface Nets | 0.1 m step | Stride 4.4.3");
+        Console.WriteLine(
+            "[RENDERER] STRIDE VOXEL TERRAIN RENDERER ACTIVE | " +
+            "source=WorldMap.Voxels | Surface Nets | storage=0.1m | render=0.4m | Stride 4.4.3");
 
         return Task.CompletedTask;
+    }
+
+    private static float FindSurfaceHeight(SparseVoxelField field, int x, int z)
+    {
+        for (int y = field.Height; y >= 0; y--)
+        {
+            if (field.GetDensity(x, y, z) > 0f)
+                return (y + 1) * SparseVoxelField.VoxelSizeMeters;
+        }
+
+        return field.Height * SparseVoxelField.VoxelSizeMeters * 0.5f;
     }
 
     private static void ConfigureUiStage(GraphicsCompositor compositor)
@@ -165,7 +191,7 @@ internal static class Program
 
         panel.Children.Add(new TextBlock
         {
-            Text = "STRIDE VOXEL TERRAIN RENDERER ACTIVE\nSurface Nets  |  native 0.1 m step  |  Stride 4.4.3",
+            Text = "STRIDE RENDERER ACTIVE — REAL RIMCLONE WORLD\nSurface Nets  |  0.1 m storage  |  0.4 m render sampling",
             TextColor = new Color(95, 255, 225),
             OutlineColor = Color.Black,
             OutlineThickness = 1.5f,
