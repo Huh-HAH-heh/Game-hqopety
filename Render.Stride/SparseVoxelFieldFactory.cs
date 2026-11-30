@@ -8,7 +8,16 @@ using Stride.Rendering;
 
 internal static class SparseVoxelFieldFactory
 {
-    private const int CellsPerAxis = 64;
+    // Render at 0.4 m while Core keeps its native editable 0.1 m density field.
+    // 16 cells * 0.4 m preserves the same 6.4 m page extent as 64 cells * 0.1 m.
+    private const int CellsPerAxis = 16;
+    private const int RenderStep = 4;
+
+    private readonly record struct TileStats(
+        long CapturedSamples,
+        int MeshPages,
+        int SurfaceVertices,
+        int Triangles);
 
     public static void Create(Scene scene, Game game, Material terrainMaterial)
     {
@@ -36,16 +45,24 @@ internal static class SparseVoxelFieldFactory
 
         TerrainMeshPalette palette = new();
 
-        BuildTile(scene, game, field, palette, terrainMaterial, 0);
-        BuildTile(scene, game, field, palette, terrainMaterial, 1);
+        TileStats left = BuildTile(scene, game, field, palette, terrainMaterial, 0);
+        TileStats right = BuildTile(scene, game, field, palette, terrainMaterial, 1);
+
+        long capturedSamples = left.CapturedSamples + right.CapturedSamples;
+        int pages = left.MeshPages + right.MeshPages;
+        int vertices = left.SurfaceVertices + right.SurfaceVertices;
+        int triangles = left.Triangles + right.Triangles;
 
         Console.WriteLine(
             $"STRIDE_TERRAIN_READY source=Core.SparseVoxelField " +
-            $"mesher=Render.Terrain.VoxelChunkMesher step=0.1m " +
-            $"tiles=2 editedBricks={field.ChunkCount} fieldBytes={field.EstimatedStorageBytes}");
+            $"mesher=SurfaceNets renderStep={RenderStep} resolution=0.4m " +
+            $"tileCells={CellsPerAxis}^3 capturedSamples={capturedSamples} " +
+            $"surfaceOnly=true pages={pages} surfaceVertices={vertices} triangles={triangles} " +
+            $"cameraCulling=Frustum pageAabb=true backFaceCulling=GPU " +
+            $"storageStep=0.1m editedBricks={field.ChunkCount} fieldBytes={field.EstimatedStorageBytes}");
     }
 
-    private static void BuildTile(
+    private static TileStats BuildTile(
         Scene scene,
         Game game,
         SparseVoxelField field,
@@ -58,11 +75,14 @@ internal static class SparseVoxelFieldFactory
             chunkX: 0,
             chunkY: 0,
             chunkZ,
-            step: 1,
+            step: RenderStep,
             cellsPerAxis: CellsPerAxis);
 
         input.CaptureAll();
         VoxelMeshData[] packets = VoxelChunkMesher.BuildSurfaceData(input, palette);
+
+        int vertices = 0;
+        int triangles = 0;
 
         try
         {
@@ -72,7 +92,11 @@ internal static class SparseVoxelFieldFactory
                 Entity page = CreatePage(game, packet, material,
                     $"Terrain Z{chunkZ} Page {i}");
                 scene.Entities.Add(page);
+                vertices += packet.VertexCount;
+                triangles += packet.TriangleCount;
             }
+
+            return new TileStats(input.TotalSamples, packets.Length, vertices, triangles);
         }
         finally
         {
@@ -166,4 +190,3 @@ internal static class SparseVoxelFieldFactory
         return entity;
     }
 }
-
