@@ -13,6 +13,8 @@ internal static class Program
 
             VoxelMeshData[] left = BuildTile(field, palette, chunkX: 0, chunkSize: 32);
             VoxelMeshData[] right = BuildTile(field, palette, chunkX: 1, chunkSize: 32);
+            ValidateEmptyInteriorDoesNotGenerateMeshes(palette);
+
             VoxelMeshData[] cut = VoxelChunkMesher.BuildCutSurfaceData(
                 field, layer: 20, palette, step: 1);
 
@@ -27,7 +29,7 @@ internal static class Program
                 Require(cutSummary.Triangles > 0, "Cut surface produced no triangles.");
 
                 Console.WriteLine(
-                    $"PASS SurfaceNets tiles=2 " +
+                    $"PASS SurfaceNets coarseStep=4 samplesPerTile=1331 " +
                     $"left={leftSummary.Vertices}v/{leftSummary.Triangles}t " +
                     $"right={rightSummary.Vertices}v/{rightSummary.Triangles}t " +
                     $"cut={cutSummary.Vertices}v/{cutSummary.Triangles}t");
@@ -84,11 +86,48 @@ internal static class Program
             chunkX,
             chunkY: 0,
             chunkZ: 0,
-            step: 1,
-            cellsPerAxis: chunkSize);
+            step: 4,
+            cellsPerAxis: 8);
+
+        Require(input.TotalSamples == 1331, "Coarse render capture did not use the expected 11^3 density samples.");
 
         input.CaptureAll();
         return VoxelChunkMesher.BuildSurfaceData(input, palette);
+    }
+
+    private static void ValidateEmptyInteriorDoesNotGenerateMeshes(TerrainMeshPalette palette)
+    {
+        foreach (float density in new[] { 1f, -1f })
+        {
+            SparseVoxelField uniform = new(
+                width: 96,
+                height: 96,
+                depth: 96,
+                baseDensity: (_, _, _) => density,
+                baseMaterial: static (_, _, _) => (ushort)1);
+
+            using VoxelChunkBuildInput input = new(
+                uniform,
+                chunkX: 1,
+                chunkY: 1,
+                chunkZ: 1,
+                step: 4,
+                cellsPerAxis: 8);
+
+            input.CaptureAll();
+            VoxelMeshData[] packets = VoxelChunkMesher.BuildSurfaceData(input, palette);
+            try
+            {
+                Require(packets.Length == 0,
+                    density > 0f
+                        ? "Uniform solid interior generated mesh geometry."
+                        : "Uniform air volume generated mesh geometry.");
+            }
+            finally
+            {
+                Return(packets);
+            }
+        }
     }
 
     private static MeshSummary ValidatePackets(VoxelMeshData[] packets, string label)
