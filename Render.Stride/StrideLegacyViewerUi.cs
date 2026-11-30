@@ -114,7 +114,7 @@ public sealed class StrideLegacyViewerUi : SyncScript
             else if (Hit(mouse, x + 24f, y + 158f, 412f, 48f))
                 _menuPage = 2;
             else if (Hit(mouse, x + 24f, y + 216f, 412f, 48f))
-                Game.Exit();
+                ((Game)Game).Exit();
             return;
         }
 
