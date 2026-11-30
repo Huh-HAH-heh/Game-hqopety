@@ -336,6 +336,17 @@ public sealed class StrideOrbitCameraController : SyncScript
         _camera.ViewMatrix = Matrix.LookAtRH(position, _target, up);
     }
 
+    private static float FindSurfaceHeight(SparseVoxelField field, int x, int z)
+    {
+        for (int y = field.Height; y >= 0; y--)
+        {
+            if (field.GetDensity(x, y, z) > 0f)
+                return (y + 1) * SparseVoxelField.VoxelSizeMeters;
+        }
+
+        return field.Height * SparseVoxelField.VoxelSizeMeters * 0.5f;
+    }
+
     private static Vector3 CalculateCameraOffset(float yaw, float pitch, float distance)
     {
         float horizontal = distance * MathF.Cos(pitch);
