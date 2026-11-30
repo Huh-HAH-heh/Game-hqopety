@@ -21,14 +21,15 @@ public static class StrideTerrainGame
     {
         ArgumentNullException.ThrowIfNull(field);
 
+        StrideViewerSettings settings = StrideViewerSettings.Load();
         using Game game = new();
-        game.Script.AddTask(() => Start(game, field));
+        game.Script.AddTask(() => Start(game, field, settings));
         game.Run();
     }
 
-    private static Task Start(Game game, SparseVoxelField field)
+    private static Task Start(Game game, SparseVoxelField field, StrideViewerSettings settings)
     {
-        game.Window.Title = "RimClone — Stride terrain renderer";
+        game.Window.Title = "RimClone";
 
         Scene scene = game.SceneSystem.SceneInstance.RootScene;
         GraphicsCompositor compositor = GraphicsCompositorHelper.CreateDefault(
@@ -37,26 +38,38 @@ public static class StrideTerrainGame
         ConfigureUiStage(compositor);
         game.SceneSystem.GraphicsCompositor = compositor;
 
-        float centerX = field.Width * SparseVoxelField.VoxelSizeMeters * 0.5f;
-        float centerZ = field.Depth * SparseVoxelField.VoxelSizeMeters * 0.5f;
-        float surfaceY = FindSurfaceHeight(field, field.Width / 2, field.Depth / 2);
-        float cameraHeight = surfaceY + 18f;
-
+        StrideOrbitCameraController cameraController = new()
+        {
+            Field = field,
+            Settings = settings
+        };
         Entity camera = new("Terrain Camera")
         {
             new CameraComponent { Slot = compositor.Cameras[0].ToSlotId() },
-            new TerrainFlyCamera { MoveSpeed = 18f, FastMultiplier = 4f }
+            cameraController
         };
-        camera.Transform.Position = new Vector3(centerX, cameraHeight, centerZ - 28f);
-        camera.Transform.Rotation = Quaternion.RotationYawPitchRoll(
-            0f, MathUtil.DegreesToRadians(-28f), 0f);
         scene.Entities.Add(camera);
+
+        Entity viewerUi = new("Legacy RimClone Viewer UI")
+        {
+            new UIComponent
+            {
+                IsFullScreen = true,
+                RenderGroup = RenderGroup.Group31
+            },
+            new StrideLegacyViewerUi
+            {
+                Settings = settings,
+                Camera = cameraController
+            }
+        };
+        scene.Entities.Add(viewerUi);
 
         Entity sun = new("Sun")
         {
             new LightComponent
             {
-                Intensity = 18f,
+                Intensity = settings.Palette.SunIntensity,
                 Type = new LightDirectional
                 {
                     Color = new ColorRgbProvider(Color.White),
@@ -70,7 +83,7 @@ public static class StrideTerrainGame
         scene.Entities.Add(sun);
         scene.Entities.Add(new Entity("Ambient")
         {
-            new LightComponent { Intensity = 0.22f, Type = new LightAmbient() }
+            new LightComponent { Intensity = settings.Palette.AmbientLight, Type = new LightAmbient() }
         });
 
         Material terrainMaterial = Material.New(
@@ -88,13 +101,13 @@ public static class StrideTerrainGame
             });
 
         SparseVoxelFieldFactory.Create(
-            scene, game, field, terrainMaterial, centerPageX: field.Width / 2 / SparseVoxelFieldFactory.PageSpanSamples,
+            scene, game, field, terrainMaterial, settings.Palette,
+            centerPageX: field.Width / 2 / SparseVoxelFieldFactory.PageSpanSamples,
             centerPageZ: field.Depth / 2 / SparseVoxelFieldFactory.PageSpanSamples);
 
-        AddRendererBanner(game, scene);
         Console.WriteLine(
-            "[RENDERER] STRIDE VOXEL TERRAIN RENDERER ACTIVE | " +
-            "source=WorldMap.Voxels | Surface Nets | storage=0.1m | render=0.4m | Stride 4.4.3");
+            "[RENDERER] STRIDE TERRAIN BACKEND ACTIVE | " +
+            "legacy RTS camera, mouse controls and viewer UI enabled");
 
         return Task.CompletedTask;
     }
@@ -176,43 +189,5 @@ public static class StrideTerrainGame
         compositor.Game = collection;
     }
 
-    private static void AddRendererBanner(Game game, Scene scene)
-    {
-        SpriteFont font = game.Content.Load<SpriteFont>("/Stride.Engine/StrideDefaultFont");
 
-        Canvas panel = new()
-        {
-            Width = 760,
-            Height = 104,
-            BackgroundColor = new Color(8, 18, 30, 235),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top
-        };
-
-        panel.Children.Add(new TextBlock
-        {
-            Text = "STRIDE RENDERER ACTIVE — REAL RIMCLONE WORLD\nSurface Nets  |  0.1 m storage  |  0.4 m render sampling",
-            TextColor = new Color(95, 255, 225),
-            OutlineColor = Color.Black,
-            OutlineThickness = 1.5f,
-            Font = font,
-            TextSize = 22,
-            Margin = new Thickness(16, 12, 16, 0),
-            Width = 728,
-            Height = 88,
-            WrapText = false
-        });
-
-        Entity banner = new("Stride renderer identity")
-        {
-            new UIComponent
-            {
-                IsFullScreen = true,
-                Page = new UIPage { RootElement = panel },
-                RenderGroup = RenderGroup.Group31
-            }
-        };
-
-        scene.Entities.Add(banner);
-    }
 }
