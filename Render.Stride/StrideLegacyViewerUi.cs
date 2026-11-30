@@ -167,9 +167,9 @@ public sealed class StrideLegacyViewerUi : SyncScript
         }
         else if (_selectedSection == 3)
         {
-            if (Hit(mouse, rightX, rightY, 650f, 48f))
-                Settings.Palette.ShowCutHatching = !Settings.Palette.ShowCutHatching;
-            else if (Hit(mouse, rightX, rightY + 62f, 650f, 48f))
+            // Color is retained in the shared viewer profile and applied when
+            // the static page meshes are next generated.
+            if (Hit(mouse, rightX, rightY + 62f, 650f, 48f))
                 CycleRockColor();
         }
         else if (_selectedSection == 4)
@@ -278,7 +278,7 @@ public sealed class StrideLegacyViewerUi : SyncScript
         if (Settings.ShowControls)
         {
             lines.Add("WASD move | Shift+RMB orbit | MMB pan | Shift+MMB speed | Wheel zoom | T top-down");
-            lines.Add("ESC menu | TAB layers | F3 edit tool | F4 material | F5/F6 brush");
+            lines.Add("ESC menu | TAB layers | Shift+WASD faster travel");
         }
 
         if (Settings.ShowCaveCoordinates)
@@ -355,9 +355,9 @@ public sealed class StrideLegacyViewerUi : SyncScript
         switch (_selectedSection)
         {
             case 0:
-                AddButton(panel, $"VSync: {(Settings.VSync ? "ВКЛ" : "ВЫКЛ")}", x, y, 650, 48);
-                AddButton(panel, $"MSAA 4x: {(Settings.Msaa4x ? "ВКЛ" : "ВЫКЛ")}", x, y + 62, 650, 48);
-                AddText(panel, "Параметры окна задаются конфигурацией Stride.", x, y + 132, 650, 48, 15f, Color.White);
+                AddText(panel, $"VSync в профиле: {(Settings.VSync ? "ВКЛ" : "ВЫКЛ")}", x, y, 650, 42, 15f, Color.White);
+                AddText(panel, $"MSAA 4x в профиле: {(Settings.Msaa4x ? "ВКЛ" : "ВЫКЛ")}", x, y + 52, 650, 42, 15f, Color.White);
+                AddText(panel, "Управление swap chain и сглаживанием пока остаётся за Stride GraphicsDevice.", x, y + 112, 650, 72, 14f, new Color(190, 198, 208, 255));
                 break;
             case 1:
                 AddButton(panel, $"Режим камеры: {Settings.CameraMode}", x, y, 650, 48);
@@ -368,12 +368,12 @@ public sealed class StrideLegacyViewerUi : SyncScript
                 AddText(panel, "Shift+ПКМ — вращение | СКМ — панорамирование", x, y + 312, 650, 48, 14f, Color.White);
                 break;
             case 2:
-                AddText(panel, "Система среза Stride ещё не подключена.", x, y, 650, 48, 16f, new Color(226, 190, 120, 255));
-                AddText(panel, "Исходное поле Core не изменяется.", x, y + 58, 650, 48, 14f, Color.White);
+                AddText(panel, "Горизонтальный срез и построение крышки ещё не перенесены.", x, y, 650, 54, 16f, new Color(226, 190, 120, 255));
+                AddText(panel, "Это только состояние интерфейса: геометрия и поле Core не меняются.", x, y + 66, 650, 64, 14f, Color.White);
                 break;
             case 3:
-                AddButton(panel, $"Геологическая штриховка: {(Settings.Palette.ShowCutHatching ? "ВКЛ" : "ВЫКЛ")}", x, y, 650, 48);
-                AddButton(panel, $"Цвет поверхности: {Settings.Palette.BaseRock.R}, {Settings.Palette.BaseRock.G}, {Settings.Palette.BaseRock.B}", x, y + 62, 650, 48);
+                AddText(panel, "Штриховка применяется к крышке среза; её Stride-вариант ещё не подключён.", x, y, 650, 60, 14f, Color.White);
+                AddButton(panel, $"Цвет поверхности (после перезапуска): {Settings.Palette.BaseRock.R}, {Settings.Palette.BaseRock.G}, {Settings.Palette.BaseRock.B}", x, y + 72, 650, 48);
                 break;
             case 4:
                 AddButton(panel, $"HUD: {(Settings.ShowHud ? "ВКЛ" : "ВЫКЛ")}", x, y, 650, 48);
@@ -382,9 +382,9 @@ public sealed class StrideLegacyViewerUi : SyncScript
                 AddButton(panel, $"Координаты пещер: {(Settings.ShowCaveCoordinates ? "ВКЛ" : "ВЫКЛ")}", x, y + 186, 650, 48);
                 break;
             case 5:
-                AddButton(panel, $"Лимит FPS: {(Settings.TargetFps == 0 ? "без лимита" : Settings.TargetFps)}", x, y, 650, 48);
-                AddButton(panel, $"Дистанция: {Settings.RenderDistanceMeters:0} м", x, y + 62, 650, 48);
-                AddText(panel, "Управление логированием: Ctrl+F8 / Ctrl+F9", x, y + 132, 650, 48, 14f, Color.White);
+                AddText(panel, $"Целевой FPS в профиле: {(Settings.TargetFps == 0 ? "без лимита" : Settings.TargetFps)}", x, y, 650, 42, 14f, Color.White);
+                AddText(panel, $"Дистанция в профиле: {Settings.RenderDistanceMeters:0} м", x, y + 52, 650, 42, 14f, Color.White);
+                AddText(panel, "Лимит FPS и дистанционное отсечение Stride ещё не связаны с этими настройками.", x, y + 112, 650, 72, 14f, new Color(190, 198, 208, 255));
                 break;
         }
     }
