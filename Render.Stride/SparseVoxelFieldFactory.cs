@@ -1,5 +1,6 @@
 using Core.Map;
 using RimClone.Render.Terrain;
+using RimClone.Render.Stride;
 using Stride.Core.Mathematics;
 using Stride.Engine;
 using Stride.Graphics;
