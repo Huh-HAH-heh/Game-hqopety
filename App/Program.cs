@@ -117,10 +117,16 @@ namespace RimClone
                 System.Console.WriteLine("[Render] Starting legacy SFML renderer.");
                 GameBootstrap.Run();
             }
+            else if (Array.Exists(args, arg =>
+                    string.Equals(arg, "--raylib", System.StringComparison.OrdinalIgnoreCase)))
+            {
+                System.Console.WriteLine("[Render] Starting legacy Raylib terrain renderer.");
+                RaylibGameBootstrap.Run();
+            }
             else
             {
-                System.Console.WriteLine("[Render] Starting isolated Raylib terrain renderer.");
-                RaylibGameBootstrap.Run();
+                System.Console.WriteLine("[Render] Starting Stride 4.4.3 renderer with WorldMap.Voxels.");
+                StrideGameBootstrap.Run();
             }
         }
     }
