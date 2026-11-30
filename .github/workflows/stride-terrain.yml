@@ -26,11 +26,14 @@ jobs:
       - name: Build Stride runtime
         run: dotnet build Render.Stride/Render.Stride.csproj --configuration Release
 
+      - name: Build RimClone App using Stride by default
+        run: dotnet build App/App.csproj --configuration Release
+
       - name: Upload Stride build output
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: RimClone-Stride-Release
-          path: Render.Stride/bin/Release/net10.0/
+          path: App/bin/Release/net10.0/
           if-no-files-found: ignore
           retention-days: 7
