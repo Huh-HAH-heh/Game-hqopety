@@ -178,7 +178,7 @@ public static class StrideTerrainGame
 
     private static void AddRendererBanner(Game game, Scene scene)
     {
-        SpriteFont font = game.Content.Load<SpriteFont>("StrideDefaultFont");
+        SpriteFont font = game.Content.Load<SpriteFont>("/Stride.Engine/StrideDefaultFont");
 
         Canvas panel = new()
         {
