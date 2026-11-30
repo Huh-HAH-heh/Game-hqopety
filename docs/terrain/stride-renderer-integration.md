@@ -26,7 +26,7 @@ Core.SparseVoxelField
         v
 Render.Terrain.VoxelChunkMesher
         |
-        | full-resolution Surface Nets packets; QEM disabled
+        | Step=4 (0.4 m) Surface Nets packets; QEM disabled
         v
 Stride mesh adapter
         |
@@ -42,7 +42,7 @@ Current files:
 - `Render.Stride/SparseVoxelFieldFactory.cs`: creates a real sparse field, carves an open tunnel through two neighbouring render tiles and converts CPU packets into Stride models.
 - `Render.Stride/TerrainFlyCamera.cs`: unrestricted WASD + vertical flight, mouse look and Shift speed multiplier.
 
-The current runtime keeps Core storage at native 0.1 m, but samples it for rendering at Step=4 (0.4 m) in two adjacent 16³ render tiles. Their physical extent remains 6.4 m per tile, matching the previous 64³ Step=1 page. Each page captures only 19³ = 6,859 density samples including its halo, instead of 67³ = 300,763: about 44x fewer captured samples and 64x fewer meshing cells. An open 0.8 m-radius tunnel crosses the shared page boundary. The CPU mesher uses Surface Nets; QEM remains disabled.
+The current runtime keeps Core storage at native 0.1 m, but samples it for rendering at Step=4 (0.4 m) in two adjacent 16³ render tiles. Their physical extent remains 6.4 m per tile, matching the previous 64³ Step=1 page. Each page captures only 19³ = 6,859 density samples including its halo, instead of 67³ = 300,763: about 44x fewer captured samples and 49x fewer halo-inclusive mesher cell iterations (the interior cell volume itself is 64x smaller). An open 0.8 m-radius tunnel crosses the shared page boundary. The CPU mesher uses Surface Nets; QEM remains disabled.
 
 ## 3. Geometry and packet rules
 
