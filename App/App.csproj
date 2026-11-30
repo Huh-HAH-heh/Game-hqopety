@@ -23,6 +23,7 @@
     <ProjectReference Include="..\Core\Core.csproj" />
     <ProjectReference Include="..\Render\Render.csproj" />
     <ProjectReference Include="..\Render.Raylib\Render.Raylib.csproj" />
+    <ProjectReference Include="..\Render.Stride\Render.Stride.csproj" />
     <ProjectReference Include="..\Units\Test.csproj" />
     <ProjectReference Include="..\World\World.csproj" />
   </ItemGroup>
