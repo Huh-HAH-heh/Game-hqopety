@@ -1,4 +1,3 @@
-using NVector3 = System.Numerics.Vector3;
 using Core.Map;
 using RimClone.Render.Terrain;
 using Stride.Core.Mathematics;
@@ -8,79 +7,105 @@ using Stride.Rendering;
 
 internal static class SparseVoxelFieldFactory
 {
-    // Render at 0.4 m while Core keeps its native editable 0.1 m density field.
-    // 16 cells * 0.4 m preserves the same 6.4 m page extent as 64 cells * 0.1 m.
-    private const int CellsPerAxis = 16;
-    private const int RenderStep = 4;
+    internal const int CellsPerAxis = 16;
+    internal const int RenderStep = 4;
+    internal const int PageSpanSamples = CellsPerAxis * RenderStep;
+    private const int VisibleRadiusPages = 6;
+    private const int StorageChunksPerPageAxis =
+        PageSpanSamples / SparseVoxelField.ChunkSize;
 
     private readonly record struct TileStats(
         long CapturedSamples,
+        int CandidatePages,
+        int EmptyPages,
         int MeshPages,
         int SurfaceVertices,
         int Triangles);
 
-    public static void Create(Scene scene, Game game, Material terrainMaterial)
+    public static void Create(
+        Scene scene,
+        Game game,
+        SparseVoxelField field,
+        Material terrainMaterial,
+        int centerPageX,
+        int centerPageZ)
     {
-        SparseVoxelField field = new(
-            width: 128,
-            height: 48,
-            depth: 128,
-            baseDensity: static (x, y, z) =>
-            {
-                float height =
-                    31.0f +
-                    MathF.Sin(x * 0.105f) * 2.0f +
-                    MathF.Cos(z * 0.087f) * 1.5f +
-                    MathF.Sin((x + z) * 0.045f) * 0.8f;
-
-                return (height - (y + 0.5f)) * SparseVoxelField.VoxelSizeMeters;
-            },
-            baseMaterial: static (_, _, _) => (ushort)1);
-
-        // One open tunnel runs across the boundary between the two visible tiles.
-        field.CarveCapsule(
-            new NVector3(4.0f, 2.0f, 0.35f),
-            new NVector3(4.0f, 2.0f, 12.45f),
-            0.8f);
-
         TerrainMeshPalette palette = new();
 
-        TileStats left = BuildTile(scene, game, field, palette, terrainMaterial, 0);
-        TileStats right = BuildTile(scene, game, field, palette, terrainMaterial, 1);
+        int pageCountX = (field.Width + PageSpanSamples - 1) / PageSpanSamples;
+        int pageCountZ = (field.Depth + PageSpanSamples - 1) / PageSpanSamples;
+        int firstPageX = Math.Max(0, centerPageX - VisibleRadiusPages);
+        int firstPageZ = Math.Max(0, centerPageZ - VisibleRadiusPages);
+        int lastPageX = Math.Min(pageCountX - 1, centerPageX + VisibleRadiusPages);
+        int lastPageZ = Math.Min(pageCountZ - 1, centerPageZ + VisibleRadiusPages);
+        int pageCountY = (field.Height + PageSpanSamples - 1) / PageSpanSamples;
 
-        long capturedSamples = left.CapturedSamples + right.CapturedSamples;
-        int pages = left.MeshPages + right.MeshPages;
-        int vertices = left.SurfaceVertices + right.SurfaceVertices;
-        int triangles = left.Triangles + right.Triangles;
+        TileStats total = default;
+        for (int pageZ = firstPageZ; pageZ <= lastPageZ; pageZ++)
+        for (int pageX = firstPageX; pageX <= lastPageX; pageX++)
+        {
+            // The Core spatial index stores potential vertical occupancy in 16^3
+            // edit-brick units. One render page spans four such bricks per axis.
+            ulong verticalMask = field.GetPotentialVerticalChunkMask(
+                pageX, pageZ, PageSpanSamples);
+
+            for (int pageY = 0; pageY < pageCountY; pageY++)
+            {
+                int firstStorageChunkY = pageY * StorageChunksPerPageAxis;
+                ulong pageBits = (verticalMask >> firstStorageChunkY) &
+                    ((1UL << StorageChunksPerPageAxis) - 1UL);
+                if (pageBits == 0)
+                    continue;
+
+                TileStats built = BuildPage(
+                    scene, game, field, palette, terrainMaterial,
+                    pageX, pageY, pageZ);
+                total = new TileStats(
+                    total.CapturedSamples + built.CapturedSamples,
+                    total.CandidatePages + built.CandidatePages,
+                    total.EmptyPages + built.EmptyPages,
+                    total.MeshPages + built.MeshPages,
+                    total.SurfaceVertices + built.SurfaceVertices,
+                    total.Triangles + built.Triangles);
+            }
+        }
 
         Console.WriteLine(
-            $"STRIDE_TERRAIN_READY source=Core.SparseVoxelField " +
-            $"mesher=SurfaceNets renderStep={RenderStep} resolution=0.4m " +
-            $"tileCells={CellsPerAxis}^3 capturedSamples={capturedSamples} " +
-            $"surfaceOnly=true pages={pages} surfaceVertices={vertices} triangles={triangles} " +
-            $"cameraCulling=Frustum pageAabb=true backFaceCulling=GPU " +
-            $"storageStep=0.1m editedBricks={field.ChunkCount} fieldBytes={field.EstimatedStorageBytes}");
+            $"STRIDE_TERRAIN_READY source=WorldMap.Voxels " +
+            $"world={field.Width}x{field.Height}x{field.Depth} " +
+            $"renderStep={RenderStep} resolution=0.4m page={CellsPerAxis}^3 " +
+            $"candidatePages={total.CandidatePages} emptyPages={total.EmptyPages} " +
+            $"meshPages={total.MeshPages} surfaceVertices={total.SurfaceVertices} " +
+            $"triangles={total.Triangles} capturedSamples={total.CapturedSamples} " +
+            $"surfaceOnly=true verticalIndex=Core.GetPotentialVerticalChunkMask " +
+            $"cameraCulling=Stride.Frustum storageStep=0.1m " +
+            $"editedBricks={field.ChunkCount} fieldBytes={field.EstimatedStorageBytes} " +
+            $"viewPages={firstPageX}:{lastPageX},{firstPageZ}:{lastPageZ}");
     }
 
-    private static TileStats BuildTile(
+    private static TileStats BuildPage(
         Scene scene,
         Game game,
         SparseVoxelField field,
         TerrainMeshPalette palette,
         Material material,
-        int chunkZ)
+        int pageX,
+        int pageY,
+        int pageZ)
     {
         using VoxelChunkBuildInput input = new(
             field,
-            chunkX: 0,
-            chunkY: 0,
-            chunkZ,
+            pageX,
+            pageY,
+            pageZ,
             step: RenderStep,
             cellsPerAxis: CellsPerAxis);
 
         input.CaptureAll();
-        VoxelMeshData[] packets = VoxelChunkMesher.BuildSurfaceData(input, palette);
+        if (!input.HasPotentialSurface)
+            return new TileStats(input.TotalSamples, 1, 1, 0, 0, 0);
 
+        VoxelMeshData[] packets = VoxelChunkMesher.BuildSurfaceData(input, palette);
         int vertices = 0;
         int triangles = 0;
 
@@ -89,14 +114,19 @@ internal static class SparseVoxelFieldFactory
             for (int i = 0; i < packets.Length; i++)
             {
                 VoxelMeshData packet = packets[i];
-                Entity page = CreatePage(game, packet, material,
-                    $"Terrain Z{chunkZ} Page {i}");
+                Entity page = CreatePage(
+                    game,
+                    packet,
+                    material,
+                    $"Terrain {pageX}:{pageY}:{pageZ} Page {i}");
                 scene.Entities.Add(page);
                 vertices += packet.VertexCount;
                 triangles += packet.TriangleCount;
             }
 
-            return new TileStats(input.TotalSamples, packets.Length, vertices, triangles);
+            return new TileStats(
+                input.TotalSamples, 1, packets.Length == 0 ? 1 : 0,
+                packets.Length, vertices, triangles);
         }
         finally
         {
@@ -142,13 +172,12 @@ internal static class SparseVoxelFieldFactory
             maximum = Vector3.Max(maximum, position);
         }
 
-        // Stride's custom mesh API accepts 32-bit index buffers. Convert packet-local
-        // indices here; the source packets still retain their ushort validation limits.
         for (int i = 0; i < source.IndexCount; i++)
         {
             int localIndex = sourceIndices[i] - source.IndexBase;
             if ((uint)localIndex >= (uint)source.VertexCount)
-                throw new InvalidOperationException("Terrain packet index exceeds its local vertex range.");
+                throw new InvalidOperationException(
+                    "Terrain packet index exceeds its local vertex range.");
             indices[i] = localIndex;
         }
 
@@ -182,11 +211,9 @@ internal static class SparseVoxelFieldFactory
         model.Meshes.Add(mesh);
         model.Materials.Add(material);
 
-        Entity entity = new(name)
+        return new Entity(name)
         {
             new ModelComponent(model)
         };
-
-        return entity;
     }
 }
