@@ -164,6 +164,18 @@ public sealed class StrideLegacyViewerUi : SyncScript
             {
                 Settings.CameraZoomSpeed = NextSpeed(Settings.CameraZoomSpeed);
             }
+            else if (Hit(mouse, rightX, rightY + 310f, 650f, 48f))
+            {
+                Camera.ResetTopDownView();
+            }
+            else if (Hit(mouse, rightX, rightY + 372f, 315f, 48f))
+            {
+                Camera.FocusLowerTunnel();
+            }
+            else if (Hit(mouse, rightX + 335f, rightY + 372f, 315f, 48f))
+            {
+                Camera.FocusUpperPassage();
+            }
         }
         else if (_selectedSection == 3)
         {
