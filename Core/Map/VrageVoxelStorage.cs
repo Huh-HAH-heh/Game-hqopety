@@ -342,7 +342,7 @@ public sealed class VrageVoxelStorage
             while (true)
             {
                 if (_providerLeaves.Contains(cell))
-                    return _provider(lod, x, y, z);
+                    return ReadProvider(lod, x, y, z);
 
                 if (_microLeaves.TryGetValue(cell, out VrageVoxelMicroOctree? micro))
                 {
@@ -505,7 +505,13 @@ public sealed class VrageVoxelStorage
             {
                 micro = MaterializeProviderLeaf(cell);
             }
-            else if (!_microLeaves.TryGetValue(cell, out micro!))
+            else if (_microLeaves.TryGetValue(
+                         cell, out VrageVoxelMicroOctree? existingMicro) &&
+                     existingMicro != null)
+            {
+                micro = existingMicro;
+            }
+            else
             {
                 micro = new VrageVoxelMicroOctree(_channel, inheritedValue);
             }
@@ -545,7 +551,7 @@ public sealed class VrageVoxelStorage
                 {
                     int index = x + y * VrageVoxelMicroOctree.Side +
                         z * VrageVoxelMicroOctree.Side * VrageVoxelMicroOctree.Side;
-                    buffer[index] = _provider(
+                    buffer[index] = ReadProvider(
                         0, originX + x, originY + y, originZ + z);
                 }
 
@@ -559,6 +565,20 @@ public sealed class VrageVoxelStorage
             {
                 ArrayPool<ushort>.Shared.Return(buffer, clearArray: false);
             }
+        }
+
+        private ushort ReadProvider(int lod, int x, int y, int z)
+        {
+            if (x < 0 || y < 0 || z < 0)
+                return _outsideValue;
+
+            long sampleX = (long)x << lod;
+            long sampleY = (long)y << lod;
+            long sampleZ = (long)z << lod;
+            if (sampleX >= _width || sampleY >= _height || sampleZ >= _depth)
+                return _outsideValue;
+
+            return _provider(lod, x, y, z);
         }
 
         private void SplitProviderLeaf(CellKey cell)
@@ -591,10 +611,13 @@ public sealed class VrageVoxelStorage
         private ushort GetChildSummary(CellKey child)
         {
             if (_providerLeaves.Contains(child))
-                return _provider(child.Lod, child.X, child.Y, child.Z);
+                return ReadProvider(child.Lod, child.X, child.Y, child.Z);
 
-            if (_microLeaves.TryGetValue(child, out VrageVoxelMicroOctree? micro))
+            if (_microLeaves.TryGetValue(child, out VrageVoxelMicroOctree? micro) &&
+                micro != null)
+            {
                 return micro.GetFilteredValue();
+            }
 
             if (_nodes.TryGetValue(child, out Node node))
                 return Filter(node, child.Lod);
