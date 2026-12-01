@@ -332,6 +332,12 @@ public sealed class VrageVoxelStorage
                 return _outsideValue;
             }
 
+            long fineX = (long)x << lod;
+            long fineY = (long)y << lod;
+            long fineZ = (long)z << lod;
+            if (fineX >= _width || fineY >= _height || fineZ >= _depth)
+                return _outsideValue;
+
             CellKey cell = new(_rootLod, 0, 0, 0);
             while (true)
             {
