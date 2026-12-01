@@ -793,11 +793,8 @@ public sealed class VrageVoxelStorage
             CellKey leaf = new(
                 VrageVoxelStorage.LeafLod, leafX, leafY, leafZ);
 
-            if (_providerLeaves.Contains(leaf) &&
-                !_microLeaves.ContainsKey(leaf))
-            {
+            if (IsCoveredByProviderLeaf(root, leaf))
                 return false;
-            }
 
             ResetCellToProvider(root, leaf, _outsideValue, out _);
             return true;
@@ -809,6 +806,31 @@ public sealed class VrageVoxelStorage
             _microLeaves.Clear();
             _providerLeaves.Clear();
             _providerLeaves.Add(new CellKey(_rootLod, 0, 0, 0));
+        }
+
+        private bool IsCoveredByProviderLeaf(CellKey root, CellKey targetLeaf)
+        {
+            CellKey cell = root;
+            while (true)
+            {
+                if (_providerLeaves.Contains(cell))
+                    return true;
+
+                if (cell.Lod == VrageVoxelStorage.LeafLod)
+                    return false;
+
+                int childLod = cell.Lod - 1;
+                int shift = childLod - VrageVoxelStorage.LeafLod;
+                int childX = (targetLeaf.X >> shift) & 1;
+                int childY = (targetLeaf.Y >> shift) & 1;
+                int childZ = (targetLeaf.Z >> shift) & 1;
+
+                cell = new CellKey(
+                    childLod,
+                    (cell.X << 1) | childX,
+                    (cell.Y << 1) | childY,
+                    (cell.Z << 1) | childZ);
+            }
         }
 
         private void ResetCellToProvider(
