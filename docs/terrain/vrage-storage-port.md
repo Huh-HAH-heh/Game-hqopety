@@ -1,6 +1,6 @@
 # VRage-style voxel storage and Stride surface pipeline
 
-Status: **architecture selected; the first sparse-octree channel primitive and its regression cases are committed, but the runtime has not migrated to it yet.**
+Status: **architecture selected; Stage A is committed as an isolated storage primitive with regression cases. Stage B (macro tree + providers + 16³ editable leaves) and runtime migration are not implemented yet.**
 
 Reference: the public, archived Space Engineers 1 source tree from Keen Software House. That source archive is from 2022 and is not a claim about every detail of the current commercial game.
 
@@ -107,10 +107,12 @@ Core/Map/VRage/SparseVoxelOctreeStorage.cs introduces:
 - byte-valued sparse octree channels;
 - independent Content, Material and Flags channels;
 - compact eight-child nodes with a child mask;
+- 64-bit packed node IDs matching the VRage MyCellCoord layout (4 LOD bits + 20 bits per axis);
 - automatic collapse of uniform child subtrees;
 - VRage-style Content reduction;
 - dominant non-null Material reduction;
-- bitwise-OR Flags reduction.
+- bitwise-OR Flags reduction;
+- root aggregate reads and bounded range reads/writes.
 
 Render.Terrain.Tests includes a large logical-world test: a 32768³ uniform volume starts with one node per channel; editing one sample allocates only its root-to-leaf path; restoring the default value collapses that path.
 
