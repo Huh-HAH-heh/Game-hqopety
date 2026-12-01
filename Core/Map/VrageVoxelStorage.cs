@@ -469,6 +469,21 @@ public sealed class VrageVoxelStorage
 
         private void ValidateTree()
         {
+            HashSet<CellKey> representedCells = new(
+                _nodes.Count + _providerLeaves.Count + _microLeaves.Count);
+
+            foreach (CellKey key in _nodes.Keys)
+                if (!representedCells.Add(key))
+                    throw new InvalidDataException("Duplicate VRAGE octree cell representation.");
+
+            foreach (CellKey key in _providerLeaves)
+                if (!representedCells.Add(key))
+                    throw new InvalidDataException("Duplicate VRAGE octree cell representation.");
+
+            foreach (CellKey key in _microLeaves.Keys)
+                if (!representedCells.Add(key))
+                    throw new InvalidDataException("Duplicate VRAGE octree cell representation.");
+
             CellKey root = new(_rootLod, 0, 0, 0);
             int rootRepresentations =
                 (_nodes.ContainsKey(root) ? 1 : 0) +
