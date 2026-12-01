@@ -208,6 +208,33 @@ internal static class Program
         Require(storage.GetContent(7, 9, 11) == -1200,
             "Material edit modified Content.");
 
+        using MemoryStream storageStream = new();
+        using (BinaryWriter writer = new(
+                   storageStream, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            storage.WriteTo(writer);
+            writer.Flush();
+        }
+
+        storageStream.Position = 0;
+        VrageVoxelStorage restoredStorage;
+        using (BinaryReader reader = new(
+                   storageStream, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            restoredStorage = VrageVoxelStorage.ReadFrom(
+                reader,
+                static (_, _, _, _) => 1000,
+                static (_, _, _, _) => 1);
+        }
+
+        Require(restoredStorage.GetContent(7, 9, 11) == -1200 &&
+            restoredStorage.GetContent(6, 9, 11) == 1000 &&
+            restoredStorage.GetMaterial(7, 9, 11) == 2 &&
+            restoredStorage.GetMaterial(6, 9, 11) == 1 &&
+            restoredStorage.ContentMicroLeafCount == storage.ContentMicroLeafCount &&
+            restoredStorage.MaterialMicroLeafCount == storage.MaterialMicroLeafCount,
+            "VRAGE macro storage serialization did not preserve edited and provider-backed regions.");
+
         Span<short> contentRange = stackalloc short[2];
         storage.ReadContentRange(
             lod: 0, minX: 6, minY: 9, minZ: 11,
