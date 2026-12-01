@@ -119,6 +119,21 @@ internal static class Program
         Require(source.AsSpan().SequenceEqual(copied),
             "Micro-octree Fill/CopyValues did not round-trip the complete 16^3 field.");
 
+        using MemoryStream serialized = new();
+        using (BinaryWriter writer = new(serialized, System.Text.Encoding.UTF8, leaveOpen: true))
+            material.WriteTo(writer);
+
+        serialized.Position = 0;
+        VrageVoxelMicroOctree restoredTree;
+        using (BinaryReader reader = new(serialized, System.Text.Encoding.UTF8, leaveOpen: true))
+            restoredTree = VrageVoxelMicroOctree.ReadFrom(reader);
+
+        ushort[] restoredValues = new ushort[VrageVoxelMicroOctree.ValueCount];
+        restoredTree.CopyValues(restoredValues);
+        Require(source.AsSpan().SequenceEqual(restoredValues) &&
+            restoredTree.NodeCount == material.NodeCount,
+            "Micro-octree serialization did not preserve data and tree structure.");
+
         VrageVoxelMicroOctree clone = material.Clone();
         clone.SetMaterial(0, 0, 0, 99);
         Require(material.GetMaterial(0, 0, 0) != 99 &&
