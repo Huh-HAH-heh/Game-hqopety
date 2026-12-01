@@ -190,6 +190,18 @@ public sealed class VrageVoxelStorage
         return _material.SetAtFineVoxel(x, y, z, value);
     }
 
+    public bool ResetContentLeafToProvider(int leafX, int leafY, int leafZ) =>
+        _content.ResetLeafToProvider(leafX, leafY, leafZ);
+
+    public bool ResetMaterialLeafToProvider(int leafX, int leafY, int leafZ) =>
+        _material.ResetLeafToProvider(leafX, leafY, leafZ);
+
+    public void ResetAllToProvider()
+    {
+        _content.ResetAllToProvider();
+        _material.ResetAllToProvider();
+    }
+
     public void ReadContentRange(
         int lod,
         int minX,
@@ -762,6 +774,117 @@ public sealed class VrageVoxelStorage
                 out _);
 
             return true;
+        }
+
+        public bool ResetLeafToProvider(int leafX, int leafY, int leafZ)
+        {
+            int leafCount = _rootSize >> VrageVoxelStorage.LeafLod;
+            if ((uint)leafX >= (uint)leafCount ||
+                (uint)leafY >= (uint)leafCount ||
+                (uint)leafZ >= (uint)leafCount ||
+                (long)leafX * VrageVoxelStorage.LeafSize >= _width ||
+                (long)leafY * VrageVoxelStorage.LeafSize >= _height ||
+                (long)leafZ * VrageVoxelStorage.LeafSize >= _depth)
+            {
+                throw new ArgumentOutOfRangeException(nameof(leafX));
+            }
+
+            CellKey root = new(_rootLod, 0, 0, 0);
+            CellKey leaf = new(
+                VrageVoxelStorage.LeafLod, leafX, leafY, leafZ);
+
+            if (_providerLeaves.Contains(leaf) &&
+                !_microLeaves.ContainsKey(leaf))
+            {
+                return false;
+            }
+
+            ResetCellToProvider(root, leaf, _outsideValue, out _);
+            return true;
+        }
+
+        public void ResetAllToProvider()
+        {
+            _nodes.Clear();
+            _microLeaves.Clear();
+            _providerLeaves.Clear();
+            _providerLeaves.Add(new CellKey(_rootLod, 0, 0, 0));
+        }
+
+        private void ResetCellToProvider(
+            CellKey cell,
+            CellKey targetLeaf,
+            ushort inheritedValue,
+            out ushort summary)
+        {
+            if (cell.Lod == VrageVoxelStorage.LeafLod)
+            {
+                _microLeaves.Remove(cell);
+                _providerLeaves.Add(cell);
+                summary = ReadProvider(cell.Lod, cell.X, cell.Y, cell.Z);
+                return;
+            }
+
+            if (_providerLeaves.Remove(cell))
+                SplitProviderLeaf(cell);
+
+            Node node = _nodes.TryGetValue(cell, out Node existing)
+                ? existing
+                : Node.Uniform(inheritedValue);
+
+            int childLod = cell.Lod - 1;
+            int shift = childLod - VrageVoxelStorage.LeafLod;
+            int childX = (targetLeaf.X >> shift) & 1;
+            int childY = (targetLeaf.Y >> shift) & 1;
+            int childZ = (targetLeaf.Z >> shift) & 1;
+            int childIndex = childX | (childY << 1) | (childZ << 2);
+
+            CellKey child = new(
+                childLod,
+                (cell.X << 1) | childX,
+                (cell.Y << 1) | childY,
+                (cell.Z << 1) | childZ);
+
+            ushort previousValue = node.GetValue(childIndex);
+            ResetCellToProvider(child, targetLeaf, previousValue, out ushort childSummary);
+
+            node.ChildMask |= (byte)(1 << childIndex);
+            node.SetValue(childIndex, childSummary);
+
+            if (node.ChildMask == byte.MaxValue &&
+                AreAllChildrenProviderLeaves(cell))
+            {
+                RemoveProviderChildren(cell);
+                _nodes.Remove(cell);
+                _providerLeaves.Add(cell);
+                summary = ReadProvider(cell.Lod, cell.X, cell.Y, cell.Z);
+                return;
+            }
+
+            _nodes[cell] = node;
+            summary = Filter(node, cell.Lod);
+        }
+
+        private bool AreAllChildrenProviderLeaves(CellKey parent)
+        {
+            for (int childIndex = 0; childIndex < 8; childIndex++)
+            {
+                CellKey child = GetChildCell(parent, childIndex);
+                if (!_providerLeaves.Contains(child) ||
+                    _nodes.ContainsKey(child) ||
+                    _microLeaves.ContainsKey(child))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private void RemoveProviderChildren(CellKey parent)
+        {
+            for (int childIndex = 0; childIndex < 8; childIndex++)
+                _providerLeaves.Remove(GetChildCell(parent, childIndex));
         }
 
         private bool SetCell(
