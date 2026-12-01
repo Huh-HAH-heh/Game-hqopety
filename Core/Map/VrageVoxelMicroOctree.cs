@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace Core.Map;
 
@@ -202,6 +203,171 @@ public sealed class VrageVoxelMicroOctree
         foreach (KeyValuePair<int, Node> pair in _nodes)
             clone._nodes.Add(pair.Key, pair.Value);
         return clone;
+    }
+
+
+    /// <summary>
+    /// Writes a deterministic compact representation. The node dictionary is
+    /// sorted by key so identical trees produce identical byte streams.
+    /// </summary>
+    public void WriteTo(BinaryWriter writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+
+        writer.Write((byte)1);
+        writer.Write((byte)_channel);
+        writer.Write(_defaultValue);
+        writer.Write(_nodes.Count);
+
+        int[] keys = new int[_nodes.Count];
+        _nodes.Keys.CopyTo(keys, 0);
+        Array.Sort(keys);
+
+        foreach (int key in keys)
+        {
+            Node node = _nodes[key];
+            writer.Write(key);
+            writer.Write(node.ChildMask);
+            writer.Write(node._valuesLow);
+            writer.Write(node._valuesHigh);
+        }
+    }
+
+    public static VrageVoxelMicroOctree ReadFrom(BinaryReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+
+        byte version = reader.ReadByte();
+        if (version != 1)
+            throw new InvalidDataException("Unsupported VRAGE micro-octree version.");
+
+        Channel channel = (Channel)reader.ReadByte();
+        if (channel is not Channel.Content and not Channel.Material)
+            throw new InvalidDataException("Invalid VRAGE micro-octree data channel.");
+
+        ushort defaultValue = reader.ReadUInt16();
+        int nodeCount = reader.ReadInt32();
+        if (nodeCount is < 1 or > 585)
+            throw new InvalidDataException("Invalid VRAGE micro-octree node count.");
+
+        VrageVoxelMicroOctree tree = new(channel, defaultValue);
+        tree._nodes.Clear();
+
+        for (int i = 0; i < nodeCount; i++)
+        {
+            int key = reader.ReadInt32();
+            byte childMask = reader.ReadByte();
+            ulong valuesLow = reader.ReadUInt64();
+            ulong valuesHigh = reader.ReadUInt64();
+
+            DecodeNodeKey(key, out int level, out int x, out int y, out int z);
+            int coordinateLimit = 1 << (RootLevel - level);
+            if (x >= coordinateLimit || y >= coordinateLimit || z >= coordinateLimit ||
+                (level == 0 && childMask != 0))
+            {
+                throw new InvalidDataException("Invalid VRAGE micro-octree node coordinate.");
+            }
+
+            Node node = new()
+            {
+                ChildMask = childMask,
+                _valuesLow = valuesLow,
+                _valuesHigh = valuesHigh
+            };
+
+            if (!tree._nodes.TryAdd(key, node))
+                throw new InvalidDataException("Duplicate VRAGE micro-octree node.");
+        }
+
+        tree.ValidateStructure();
+        return tree;
+    }
+
+    private void ValidateStructure()
+    {
+        if (!_nodes.TryGetValue(RootKey, out _))
+            throw new InvalidDataException("VRAGE micro-octree root node is missing.");
+
+        foreach (KeyValuePair<int, Node> pair in _nodes)
+        {
+            DecodeNodeKey(pair.Key, out int level, out int x, out int y, out int z);
+            Node node = pair.Value;
+
+            if (level == RootLevel)
+            {
+                if (pair.Key != RootKey)
+                    throw new InvalidDataException("VRAGE micro-octree has an invalid root.");
+            }
+            else
+            {
+                int parentLevel = level + 1;
+                int parentX = x >> 1;
+                int parentY = y >> 1;
+                int parentZ = z >> 1;
+                int childIndex = (x & 1) | ((y & 1) << 1) | ((z & 1) << 2);
+                byte childBit = (byte)(1 << childIndex);
+
+                if (!_nodes.TryGetValue(
+                        PackNode(parentLevel, parentX, parentY, parentZ),
+                        out Node parent) ||
+                    (parent.ChildMask & childBit) == 0)
+                {
+                    throw new InvalidDataException(
+                        "VRAGE micro-octree contains an unreachable child node.");
+                }
+
+                if (node.ChildMask == 0 && node.TryGetUniformValue(out _))
+                {
+                    throw new InvalidDataException(
+                        "VRAGE micro-octree contains a subtree that should be collapsed.");
+                }
+            }
+
+            for (int childIndex = 0; childIndex < 8; childIndex++)
+            {
+                byte childBit = (byte)(1 << childIndex);
+                bool hasChild = (node.ChildMask & childBit) != 0;
+                if (!hasChild)
+                    continue;
+
+                if (level == 0)
+                    throw new InvalidDataException(
+                        "A leaf-level micro-octree node cannot have children.");
+
+                int childX = (x << 1) | (childIndex & 1);
+                int childY = (y << 1) | ((childIndex >> 1) & 1);
+                int childZ = (z << 1) | ((childIndex >> 2) & 1);
+                if (!_nodes.TryGetValue(
+                        PackNode(level - 1, childX, childY, childZ),
+                        out Node child))
+                {
+                    throw new InvalidDataException(
+                        "VRAGE micro-octree child mask references a missing node.");
+                }
+
+                if (node.GetValue(childIndex) != Filter(child, level))
+                {
+                    throw new InvalidDataException(
+                        "VRAGE micro-octree child summary does not match its subtree.");
+                }
+            }
+        }
+    }
+
+    private static void DecodeNodeKey(
+        int key,
+        out int level,
+        out int x,
+        out int y,
+        out int z)
+    {
+        if (key < 0 || (key & ~0x3FFF) != 0)
+            throw new InvalidDataException("Invalid VRAGE micro-octree node key.");
+
+        level = (key >> 12) & 0x3;
+        x = (key >> 8) & 0xF;
+        y = (key >> 4) & 0xF;
+        z = key & 0xF;
     }
 
     private bool SetValue(int x, int y, int z, ushort value)
