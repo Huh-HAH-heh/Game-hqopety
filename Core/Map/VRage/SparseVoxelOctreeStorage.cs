@@ -33,6 +33,8 @@ public sealed class SparseVoxelOctreeChannel
         public byte ChildMask;
         private ChildValues _values;
 
+        public readonly bool HasChildren => ChildMask != 0;
+
         public readonly bool HasChild(int index) =>
             (ChildMask & (1 << index)) != 0;
 
@@ -190,7 +192,7 @@ public sealed class SparseVoxelOctreeChannel
         Write(childKey, level - 1, x, y, z, value);
 
         Node child = _nodes[childKey];
-        if (!child.HasChildren() && child.AllValuesSame(out byte uniformValue))
+        if (!child.HasChildren && child.AllValuesSame(out byte uniformValue))
         {
             node.SetChild(childIndex, false);
             node.SetValue(childIndex, uniformValue);
