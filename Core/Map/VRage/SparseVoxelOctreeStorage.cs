@@ -183,9 +183,11 @@ public sealed class SparseVoxelOctreeChannel
         int lod,
         Span<byte> destination)
     {
-        if (width < 0 || height < 0 || depth < 0 ||
-            (long)width * height * depth > destination.Length)
-            throw new ArgumentOutOfRangeException(nameof(width));
+        if ((uint)lod > (uint)_rootLod)
+            throw new ArgumentOutOfRangeException(nameof(lod));
+        ValidateRange(startX, startY, startZ, width, height, depth, 1L << lod);
+        if ((long)width * height * depth > destination.Length)
+            throw new ArgumentOutOfRangeException(nameof(destination));
 
         int step = 1 << lod;
         int index = 0;
@@ -214,9 +216,9 @@ public sealed class SparseVoxelOctreeChannel
         int depth,
         ReadOnlySpan<byte> source)
     {
-        if (width < 0 || height < 0 || depth < 0 ||
-            (long)width * height * depth > source.Length)
-            throw new ArgumentOutOfRangeException(nameof(width));
+        ValidateRange(startX, startY, startZ, width, height, depth, 1);
+        if ((long)width * height * depth > source.Length)
+            throw new ArgumentOutOfRangeException(nameof(source));
 
         int index = 0;
         for (int z = 0; z < depth; z++)
@@ -406,6 +408,29 @@ public sealed class SparseVoxelOctreeChannel
         ((ulong)(uint)x << XShift) |
         ((ulong)(uint)y << YShift) |
         (uint)z;
+
+    private void ValidateRange(
+        int startX,
+        int startY,
+        int startZ,
+        int width,
+        int height,
+        int depth,
+        long step)
+    {
+        if (width < 0 || height < 0 || depth < 0 ||
+            startX < 0 || startY < 0 || startZ < 0)
+            throw new ArgumentOutOfRangeException(nameof(width));
+
+        if (width == 0 || height == 0 || depth == 0)
+            return;
+
+        long endX = startX + (width - 1L) * step;
+        long endY = startY + (height - 1L) * step;
+        long endZ = startZ + (depth - 1L) * step;
+        if (endX >= Size || endY >= Size || endZ >= Size)
+            throw new ArgumentOutOfRangeException(nameof(width), "Range exceeds octree bounds.");
+    }
 
     private void ValidateCoordinate(int x, int y, int z)
     {
