@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/stride-terrain-renderer
+      - feature/stride-vrage-voxel-storage
   pull_request:
     branches:
       - feature/stride-terrain-renderer
