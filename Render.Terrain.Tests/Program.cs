@@ -8,6 +8,7 @@ internal static class Program
     {
         try
         {
+            ValidateVrageMicroOctree();
             TerrainMeshPalette palette = new();
             SparseVoxelField field = CreateField();
 
@@ -47,6 +48,95 @@ internal static class Program
             Console.Error.WriteLine(error);
             return 1;
         }
+    }
+
+
+    private static void ValidateVrageMicroOctree()
+    {
+        const short flatContent = 1200;
+        VrageVoxelMicroOctree content = new(
+            VrageVoxelMicroOctree.Channel.Content,
+            unchecked((ushort)flatContent));
+
+        Require(content.NodeCount == 1, "Uniform content must occupy only the root node.");
+        Require(content.TryGetUniformValue(out ushort initial) &&
+            unchecked((short)initial) == flatContent,
+            "Uniform content root did not retain its value.");
+
+        content.SetContent(0, 0, 0, -1200);
+        Require(content.GetContent(0, 0, 0) == -1200,
+            "Content write was not readable.");
+        Require(content.GetContent(15, 15, 15) == flatContent,
+            "Content write changed an unrelated sample.");
+        Require(content.NodeCount > 1,
+            "A non-uniform content edit did not split the octree.");
+
+        content.SetContent(0, 0, 0, flatContent);
+        Require(content.NodeCount == 1 &&
+            content.TryGetUniformValue(out ushort restored) &&
+            unchecked((short)restored) == flatContent,
+            "Uniform content subtree did not collapse after restoring the original value.");
+
+        VrageVoxelMicroOctree material = new(
+            VrageVoxelMicroOctree.Channel.Material,
+            defaultValue: 0);
+        ushort[] block =
+        {
+            1, 1, 1, 2,
+            2, 2, 2, 0
+        };
+        for (int z = 0; z < 2; z++)
+        for (int y = 0; y < 2; y++)
+        for (int x = 0; x < 2; x++)
+        {
+            int index = x + y * 2 + z * 4;
+            material.SetMaterial(x, y, z, block[index]);
+        }
+
+        Require(material.GetValueAtLod(1, 0, 0, 0) == 2,
+            "Material LOD reduction did not choose the majority material.");
+
+        ushort[] source = new ushort[VrageVoxelMicroOctree.ValueCount];
+        for (int z = 0; z < VrageVoxelMicroOctree.Side; z++)
+        for (int y = 0; y < VrageVoxelMicroOctree.Side; y++)
+        for (int x = 0; x < VrageVoxelMicroOctree.Side; x++)
+        {
+            source[x + y * 16 + z * 256] =
+                (ushort)(1 + ((x * 17 + y * 31 + z * 47) % 7));
+        }
+
+        material.Fill(source);
+        ushort[] copied = new ushort[VrageVoxelMicroOctree.ValueCount];
+        material.CopyValues(copied);
+        Require(source.AsSpan().SequenceEqual(copied),
+            "Micro-octree Fill/CopyValues did not round-trip the complete 16^3 field.");
+
+        VrageVoxelMicroOctree clone = material.Clone();
+        clone.SetMaterial(0, 0, 0, 99);
+        Require(material.GetMaterial(0, 0, 0) != 99 &&
+            clone.GetMaterial(0, 0, 0) == 99,
+            "Micro-octree clone shares mutable node state.");
+
+        VrageVoxelMicroOctree smooth = new(
+            VrageVoxelMicroOctree.Channel.Material,
+            defaultValue: 1);
+        VrageVoxelMicroOctree rough = new(
+            VrageVoxelMicroOctree.Channel.Material,
+            defaultValue: 1);
+        for (int z = 0; z < 16; z++)
+        for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++)
+        {
+            if (((x * 13 + y * 7 + z * 3) & 1) != 0)
+                rough.SetMaterial(x, y, z, 2);
+        }
+
+        Require(smooth.NodeCount < rough.NodeCount,
+            "A uniform plateau did not use less octree data than a highly irregular region.");
+
+        Console.WriteLine(
+            $"PASS VrageMicroOctree nodes={smooth.NodeCount}/{rough.NodeCount} " +
+            $"materialLod1={material.GetValueAtLod(1, 0, 0, 0)}");
     }
 
     private static SparseVoxelField CreateField()
