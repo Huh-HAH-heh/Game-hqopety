@@ -71,10 +71,13 @@ public sealed class SparseVoxelOctreeChannel
         }
     }
 
-    private readonly record struct NodeKey(int X, int Y, int Z, byte Lod);
-
-    private readonly Dictionary<NodeKey, Node> _nodes = new();
-    private readonly NodeKey _rootKey;
+    // Packed like VRage MyCellCoord.PackId64: 4 LOD bits + 20 bits per axis.
+    private const int LodShift = 60;
+    private const int XShift = 40;
+    private const int YShift = 20;
+    private const ulong CoordinateMask = (1UL << 20) - 1UL;
+    private readonly Dictionary<ulong, Node> _nodes = new();
+    private readonly ulong _rootKey;
     private readonly byte _nullMaterial;
     private readonly VoxelOctreeChannelKind _kind;
     private readonly int _rootLod;
@@ -98,12 +101,12 @@ public sealed class SparseVoxelOctreeChannel
         byte defaultValue,
         byte nullMaterial = byte.MaxValue)
     {
-        if (size < 2 || !BitOperations.IsPow2((uint)size))
+        if (size < 2 || size > 65_536 || !BitOperations.IsPow2((uint)size))
             throw new ArgumentOutOfRangeException(nameof(size), "Octree size must be a power of two and at least 2.");
 
         Size = size;
         _rootLod = BitOperations.Log2((uint)size) - 1;
-        _rootKey = new NodeKey(0, 0, 0, checked((byte)_rootLod));
+        _rootKey = PackKey(0, 0, 0, _rootLod);
         _kind = kind;
         _nullMaterial = nullMaterial;
         DefaultValue = defaultValue;
@@ -121,7 +124,7 @@ public sealed class SparseVoxelOctreeChannel
         if ((uint)lod > (uint)_rootLod)
             throw new ArgumentOutOfRangeException(nameof(lod));
 
-        NodeKey key = _rootKey;
+        ulong key = _rootKey;
         Node node = _nodes[key];
         int level = _rootLod;
 
@@ -169,7 +172,7 @@ public sealed class SparseVoxelOctreeChannel
         return false;
     }
 
-    private void Write(NodeKey key, int level, int x, int y, int z, byte value)
+    private void Write(ulong key, int level, int x, int y, int z, byte value)
     {
         Node node = _nodes[key];
         int childIndex = ChildIndex(x, y, z, level);
@@ -181,7 +184,7 @@ public sealed class SparseVoxelOctreeChannel
             return;
         }
 
-        NodeKey childKey = ChildKey(key, childIndex, checked((byte)(level - 1)));
+        ulong childKey = ChildKey(key, childIndex, level - 1);
         if (!node.HasChild(childIndex))
         {
             byte inheritedValue = node.GetValue(childIndex);
@@ -322,12 +325,23 @@ public sealed class SparseVoxelOctreeChannel
         (((y >> level) & 1) << 1) |
         (((z >> level) & 1) << 2);
 
-    private static NodeKey ChildKey(NodeKey parent, int childIndex, byte childLod) =>
-        new(
-            (parent.X << 1) | (childIndex & 1),
-            (parent.Y << 1) | ((childIndex >> 1) & 1),
-            (parent.Z << 1) | ((childIndex >> 2) & 1),
+    private static ulong ChildKey(ulong parent, int childIndex, int childLod)
+    {
+        int parentX = (int)((parent >> XShift) & CoordinateMask);
+        int parentY = (int)((parent >> YShift) & CoordinateMask);
+        int parentZ = (int)(parent & CoordinateMask);
+        return PackKey(
+            (parentX << 1) | (childIndex & 1),
+            (parentY << 1) | ((childIndex >> 1) & 1),
+            (parentZ << 1) | ((childIndex >> 2) & 1),
             childLod);
+    }
+
+    private static ulong PackKey(int x, int y, int z, int lod) =>
+        ((ulong)lod << LodShift) |
+        ((ulong)(uint)x << XShift) |
+        ((ulong)(uint)y << YShift) |
+        (uint)z;
 
     private void ValidateCoordinate(int x, int y, int z)
     {
