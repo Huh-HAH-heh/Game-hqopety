@@ -290,6 +290,27 @@ internal static class Program
             storage.ContentMicroLeafCount == 0,
             "Restoring a uniform provider-backed leaf did not collapse its micro-octree.");
 
+        VrageVoxelStorage untouched = new(
+            width: 64,
+            height: 64,
+            depth: 64,
+            contentProvider: static (_, _, _, _) => 1000,
+            materialProvider: static (_, _, _, _) => 1);
+        Require(!untouched.ResetContentLeafToProvider(0, 0, 0) &&
+            untouched.ContentProviderLeafCount == 1 &&
+            untouched.ContentMacroNodeCount == 0,
+            "Resetting an untouched provider region must not split the octree.");
+
+        storage.ResetContentLeafToProvider(0, 0, 0);
+        storage.ResetMaterialLeafToProvider(0, 0, 0);
+        Require(storage.GetContent(7, 9, 11) == 1000 &&
+            storage.GetMaterial(7, 9, 11) == 1 &&
+            storage.ContentMacroNodeCount == 0 &&
+            storage.MaterialMacroNodeCount == 0 &&
+            storage.ContentProviderLeafCount == 1 &&
+            storage.MaterialProviderLeafCount == 1,
+            "Resetting the final edited leaf did not collapse the octree back to its procedural root.");
+
         VrageVoxelStorage singleLeafWorld = new(
             width: 16,
             height: 16,
