@@ -118,15 +118,18 @@ The leaf currently exists as an isolated, testable storage component. It is not 
 
 ### B. Macro storage
 
-Next implement the actual storage root:
+Implemented as an isolated Core component in `VrageVoxelStorage`:
 
-1. pad dimensions to a power-of-two cube;
-2. keep independent Content and Material macro-node maps;
-3. add provider leaves for untouched procedural ranges;
-4. add editable 16³ micro-octree leaves;
-5. split only touched provider paths;
-6. collapse uniform macro branches after writes;
-7. add range-based read/write at requested LOD.
+- rounds dimensions to a power-of-two cube;
+- keeps independent Content and Material macro trees;
+- begins with one procedural provider leaf per channel;
+- splits only the provider path touched by a write;
+- retains untouched siblings as provider leaves;
+- materializes only the affected 16³ leaf through the micro-octree;
+- collapses a micro leaf when it becomes uniform and propagates that value upward;
+- supports range reads at an LOD and range writes at native resolution.
+
+The macro and micro components are covered by tests in `Render.Terrain.Tests`. They are not yet wired into `SparseVoxelField`; the existing field remains authoritative until migration and old-save compatibility are implemented together.
 
 Do not create a full-world sample array and do not convert untouched provider ranges into editable leaves.
 
