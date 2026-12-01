@@ -529,6 +529,15 @@ public sealed class VrageVoxelStorage
 
             if (micro.TryGetUniformValue(out uniformValue))
             {
+                // The world itself can be exactly one 16^3 leaf. Keep its
+                // one-node micro tree as the root representation; there is
+                // no parent node in which to store a folded constant.
+                if (cell.Lod == _rootLod)
+                {
+                    _microLeaves[cell] = micro;
+                    return false;
+                }
+
                 _microLeaves.Remove(cell);
                 return true;
             }
