@@ -9,6 +9,7 @@ internal static class Program
         try
         {
             ValidateVrageMicroOctree();
+            ValidateVrageMacroStorage();
             TerrainMeshPalette palette = new();
             SparseVoxelField field = CreateField();
 
@@ -160,6 +161,82 @@ internal static class Program
         Console.WriteLine(
             $"PASS VrageMicroOctree nodes={smooth.NodeCount}/{rough.NodeCount} " +
             $"materialLod1={material.GetValueAtLod(1, 0, 0, 0)}");
+    }
+
+
+    private static void ValidateVrageMacroStorage()
+    {
+        VrageVoxelStorage storage = new(
+            width: 64,
+            height: 64,
+            depth: 64,
+            contentProvider: static (_, _, _, _) => 1000,
+            materialProvider: static (_, _, _, _) => 1);
+
+        Require(storage.RootSize == 64 && storage.RootLod == 6,
+            "VRAGE storage did not round dimensions to the expected root cube.");
+        Require(storage.ContentProviderLeafCount == 1 &&
+            storage.ContentMacroNodeCount == 0 &&
+            storage.ContentMicroLeafCount == 0,
+            "Untouched world must remain one procedural provider leaf.");
+
+        Require(storage.GetContent(40, 9, 11) == 1000 &&
+            storage.GetMaterial(40, 9, 11) == 1,
+            "Initial provider reads returned incorrect data.");
+        Require(storage.ContentProviderLeafCount == 1,
+            "A read-only provider query allocated storage nodes.");
+
+        storage.SetContent(7, 9, 11, -1200);
+        Require(storage.GetContent(7, 9, 11) == -1200 &&
+            storage.GetContent(6, 9, 11) == 1000 &&
+            storage.GetContent(40, 9, 11) == 1000,
+            "A local content edit changed unrelated provider samples.");
+
+        Require(storage.ContentMacroNodeCount == 2 &&
+            storage.ContentProviderLeafCount == 14 &&
+            storage.ContentMicroLeafCount == 1,
+            "A local edit did not split only its macro path and one 16^3 micro leaf.");
+        Require(storage.MaterialProviderLeafCount == 1 &&
+            storage.MaterialMacroNodeCount == 0 &&
+            storage.MaterialMicroLeafCount == 0,
+            "Content edits unexpectedly modified the independent material tree.");
+
+        storage.SetMaterial(7, 9, 11, 2);
+        Require(storage.GetMaterial(7, 9, 11) == 2 &&
+            storage.GetMaterial(6, 9, 11) == 1,
+            "Material edit did not preserve neighboring provider values.");
+        Require(storage.GetContent(7, 9, 11) == -1200,
+            "Material edit modified Content.");
+
+        Span<short> contentRange = stackalloc short[2];
+        storage.ReadContentRange(
+            lod: 0, minX: 6, minY: 9, minZ: 11,
+            sizeX: 2, sizeY: 1, sizeZ: 1,
+            contentRange);
+        Require(contentRange[0] == 1000 && contentRange[1] == -1200,
+            "Range read did not combine provider and editable leaf data.");
+
+        Span<ushort> materialRange = stackalloc ushort[2];
+        storage.ReadMaterialRange(
+            lod: 0, minX: 6, minY: 9, minZ: 11,
+            sizeX: 2, sizeY: 1, sizeZ: 1,
+            materialRange);
+        Require(materialRange[0] == 1 && materialRange[1] == 2,
+            "Material range read did not combine provider and editable leaf data.");
+
+        Require(storage.GetContent(-1, 9, 11) == -32,
+            "Out-of-bounds range sample did not return the configured outside value.");
+
+        storage.SetContent(7, 9, 11, 1000);
+        Require(storage.GetContent(7, 9, 11) == 1000 &&
+            storage.ContentMicroLeafCount == 0,
+            "Restoring a uniform provider-backed leaf did not collapse its micro-octree.");
+
+        Console.WriteLine(
+            $"PASS VrageMacroStorage root={storage.RootSize} " +
+            $"contentNodes={storage.ContentMacroNodeCount} " +
+            $"providerLeaves={storage.ContentProviderLeafCount} " +
+            $"microLeaves={storage.ContentMicroLeafCount}");
     }
 
     private static SparseVoxelField CreateField()
