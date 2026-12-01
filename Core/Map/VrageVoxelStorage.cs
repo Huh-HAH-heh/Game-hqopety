@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.IO;
 
 namespace Core.Map;
 
@@ -98,6 +99,71 @@ public sealed class VrageVoxelStorage
             depth,
             outsideMaterial,
             (sampleLod, x, y, z) => materialProvider(sampleLod, x, y, z));
+    }
+
+
+    /// <summary>
+    /// Saves only the materialized octree state. Provider leaves are saved as
+    /// leaf markers; their actual voxel data remains owned by the procedural
+    /// provider supplied to ReadFrom.
+    /// </summary>
+    public void WriteTo(BinaryWriter writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+
+        writer.Write((byte)1);
+        writer.Write(Width);
+        writer.Write(Height);
+        writer.Write(Depth);
+        writer.Write(_outsideContent);
+        writer.Write(_outsideMaterial);
+        writer.Write(RootSize);
+        writer.Write(RootLod);
+
+        _content.WriteTo(writer);
+        _material.WriteTo(writer);
+    }
+
+    public static VrageVoxelStorage ReadFrom(
+        BinaryReader reader,
+        ContentProvider contentProvider,
+        MaterialProvider materialProvider)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(contentProvider);
+        ArgumentNullException.ThrowIfNull(materialProvider);
+
+        byte version = reader.ReadByte();
+        if (version != 1)
+            throw new InvalidDataException("Unsupported VRAGE voxel storage version.");
+
+        int width = reader.ReadInt32();
+        int height = reader.ReadInt32();
+        int depth = reader.ReadInt32();
+        short outsideContent = reader.ReadInt16();
+        ushort outsideMaterial = reader.ReadUInt16();
+        int expectedRootSize = reader.ReadInt32();
+        int expectedRootLod = reader.ReadInt32();
+
+        VrageVoxelStorage storage = new(
+            width,
+            height,
+            depth,
+            contentProvider,
+            materialProvider,
+            outsideContent,
+            outsideMaterial);
+
+        if (storage.RootSize != expectedRootSize ||
+            storage.RootLod != expectedRootLod)
+        {
+            throw new InvalidDataException(
+                "Serialized VRAGE voxel storage root does not match its dimensions.");
+        }
+
+        storage._content.ReadFrom(reader);
+        storage._material.ReadFrom(reader);
+        return storage;
     }
 
     public short GetContent(int x, int y, int z) =>
@@ -318,6 +384,279 @@ public sealed class VrageVoxelStorage
             _outsideValue = outsideValue;
             _provider = provider;
             _providerLeaves.Add(new CellKey(rootLod, 0, 0, 0));
+        }
+
+
+        public void WriteTo(BinaryWriter writer)
+        {
+            List<CellKey> nodeKeys = new(_nodes.Keys);
+            nodeKeys.Sort(CompareCells);
+            writer.Write(nodeKeys.Count);
+            foreach (CellKey key in nodeKeys)
+            {
+                Node node = _nodes[key];
+                WriteCell(writer, key);
+                writer.Write(node.ChildMask);
+                for (int i = 0; i < 8; i++)
+                    writer.Write(node.GetValue(i));
+            }
+
+            List<CellKey> providerKeys = new(_providerLeaves);
+            providerKeys.Sort(CompareCells);
+            writer.Write(providerKeys.Count);
+            foreach (CellKey key in providerKeys)
+                WriteCell(writer, key);
+
+            List<CellKey> microKeys = new(_microLeaves.Keys);
+            microKeys.Sort(CompareCells);
+            writer.Write(microKeys.Count);
+            foreach (CellKey key in microKeys)
+            {
+                WriteCell(writer, key);
+                _microLeaves[key].WriteTo(writer);
+            }
+        }
+
+        public void ReadFrom(BinaryReader reader)
+        {
+            _nodes.Clear();
+            _providerLeaves.Clear();
+            _microLeaves.Clear();
+
+            int maxNodes = GetMaximumMacroNodeCount();
+            int nodeCount = ReadCount(reader, maxNodes, "macro node");
+            for (int i = 0; i < nodeCount; i++)
+            {
+                CellKey key = ReadCell(reader);
+                ValidateCell(key, minimumLod: VrageVoxelStorage.LeafLod + 1);
+                Node node = new() { ChildMask = reader.ReadByte() };
+                for (int child = 0; child < 8; child++)
+                    node.SetValue(child, reader.ReadUInt16());
+
+                if (!_nodes.TryAdd(key, node))
+                    throw new InvalidDataException("Duplicate VRAGE macro node.");
+            }
+
+            int leafCapacity = GetMaximumLeafCount();
+            int providerCount = ReadCount(reader, leafCapacity, "provider leaf");
+            for (int i = 0; i < providerCount; i++)
+            {
+                CellKey key = ReadCell(reader);
+                ValidateCell(key, minimumLod: VrageVoxelStorage.LeafLod);
+                if (!_providerLeaves.Add(key))
+                    throw new InvalidDataException("Duplicate VRAGE provider leaf.");
+            }
+
+            int microCount = ReadCount(reader, leafCapacity, "micro leaf");
+            for (int i = 0; i < microCount; i++)
+            {
+                CellKey key = ReadCell(reader);
+                ValidateCell(key, minimumLod: VrageVoxelStorage.LeafLod);
+                if (key.Lod != VrageVoxelStorage.LeafLod)
+                    throw new InvalidDataException("VRAGE micro leaves must be exactly 16^3.");
+
+                VrageVoxelMicroOctree micro = VrageVoxelMicroOctree.ReadFrom(reader);
+                if (micro.DataChannel != _channel ||
+                    !_microLeaves.TryAdd(key, micro))
+                {
+                    throw new InvalidDataException(
+                        "Invalid or duplicate VRAGE micro-octree leaf.");
+                }
+            }
+
+            ValidateTree();
+        }
+
+        private void ValidateTree()
+        {
+            CellKey root = new(_rootLod, 0, 0, 0);
+            int rootRepresentations =
+                (_nodes.ContainsKey(root) ? 1 : 0) +
+                (_providerLeaves.Contains(root) ? 1 : 0) +
+                (_microLeaves.ContainsKey(root) ? 1 : 0);
+
+            if (rootRepresentations != 1)
+                throw new InvalidDataException("VRAGE octree must have exactly one root representation.");
+
+            if (_rootLod == VrageVoxelStorage.LeafLod &&
+                (_nodes.Count != 0 ||
+                 (_providerLeaves.Count + _microLeaves.Count != 1)))
+            {
+                throw new InvalidDataException("Invalid single-leaf VRAGE storage.");
+            }
+
+            foreach (KeyValuePair<CellKey, Node> pair in _nodes)
+            {
+                CellKey key = pair.Key;
+                Node node = pair.Value;
+
+                if (key.Lod < _rootLod &&
+                    node.ChildMask == 0 &&
+                    node.TryGetUniformValue(out _))
+                {
+                    throw new InvalidDataException(
+                        "Uniform non-root VRAGE macro nodes must be collapsed.");
+                }
+
+                for (int childIndex = 0; childIndex < 8; childIndex++)
+                {
+                    byte bit = (byte)(1 << childIndex);
+                    if ((node.ChildMask & bit) == 0)
+                        continue;
+
+                    CellKey child = GetChildCell(key, childIndex);
+                    ushort childSummary = GetExplicitChildSummary(child);
+                    if (node.GetValue(childIndex) != childSummary)
+                    {
+                        throw new InvalidDataException(
+                            "VRAGE macro child summary does not match its child.");
+                    }
+                }
+            }
+
+            foreach (CellKey key in _providerLeaves)
+                ValidateParentLink(key);
+
+            foreach (KeyValuePair<CellKey, VrageVoxelMicroOctree> pair in _microLeaves)
+            {
+                ValidateParentLink(pair.Key);
+                if (pair.Key.Lod < _rootLod &&
+                    pair.Value.TryGetUniformValue(out _))
+                {
+                    throw new InvalidDataException(
+                        "Uniform non-root VRAGE micro leaves must be folded into their parent.");
+                }
+            }
+
+            foreach (CellKey key in _nodes.Keys)
+                ValidateParentLink(key);
+
+            if (_rootLod > VrageVoxelStorage.LeafLod &&
+                !_nodes.ContainsKey(root) &&
+                !_providerLeaves.Contains(root))
+            {
+                throw new InvalidDataException("VRAGE macro root is missing.");
+            }
+        }
+
+        private void ValidateParentLink(CellKey child)
+        {
+            if (child == new CellKey(_rootLod, 0, 0, 0))
+                return;
+
+            CellKey parent = new(
+                child.Lod + 1,
+                child.X >> 1,
+                child.Y >> 1,
+                child.Z >> 1);
+            if (!_nodes.TryGetValue(parent, out Node node))
+                throw new InvalidDataException("VRAGE octree child has no parent node.");
+
+            int childIndex =
+                (child.X & 1) |
+                ((child.Y & 1) << 1) |
+                ((child.Z & 1) << 2);
+            if ((node.ChildMask & (1 << childIndex)) == 0)
+                throw new InvalidDataException("VRAGE octree parent does not mark its child as present.");
+        }
+
+        private ushort GetExplicitChildSummary(CellKey child)
+        {
+            if (_providerLeaves.Contains(child))
+                return ReadProvider(child.Lod, child.X, child.Y, child.Z);
+
+            if (_microLeaves.TryGetValue(child, out VrageVoxelMicroOctree? micro) &&
+                micro != null)
+            {
+                return micro.GetFilteredValue();
+            }
+
+            if (_nodes.TryGetValue(child, out Node node))
+                return Filter(node, child.Lod);
+
+            throw new InvalidDataException("VRAGE macro node references a missing child.");
+        }
+
+        private int GetMaximumMacroNodeCount()
+        {
+            long count = 0;
+            long levelCount = 1;
+            for (int lod = _rootLod; lod > VrageVoxelStorage.LeafLod; lod--)
+            {
+                count += levelCount;
+                levelCount *= 8;
+                if (count > int.MaxValue)
+                    return int.MaxValue;
+            }
+
+            return (int)count;
+        }
+
+        private int GetMaximumLeafCount()
+        {
+            long count = 1;
+            for (int lod = _rootLod; lod > VrageVoxelStorage.LeafLod; lod--)
+            {
+                count *= 8;
+                if (count > int.MaxValue)
+                    return int.MaxValue;
+            }
+
+            return (int)count;
+        }
+
+        private void ValidateCell(CellKey key, int minimumLod)
+        {
+            if (key.Lod < minimumLod || key.Lod > _rootLod)
+                throw new InvalidDataException("VRAGE octree cell has an invalid LOD.");
+
+            int coordinateLimit = 1 << (_rootLod - key.Lod);
+            if ((uint)key.X >= (uint)coordinateLimit ||
+                (uint)key.Y >= (uint)coordinateLimit ||
+                (uint)key.Z >= (uint)coordinateLimit)
+            {
+                throw new InvalidDataException("VRAGE octree cell is outside the root bounds.");
+            }
+        }
+
+        private static int ReadCount(BinaryReader reader, int maximum, string kind)
+        {
+            int count = reader.ReadInt32();
+            if (count < 0 || count > maximum)
+                throw new InvalidDataException($"Invalid VRAGE {kind} count.");
+            return count;
+        }
+
+        private static void WriteCell(BinaryWriter writer, CellKey key)
+        {
+            writer.Write(key.Lod);
+            writer.Write(key.X);
+            writer.Write(key.Y);
+            writer.Write(key.Z);
+        }
+
+        private static CellKey ReadCell(BinaryReader reader) =>
+            new(
+                reader.ReadInt32(),
+                reader.ReadInt32(),
+                reader.ReadInt32(),
+                reader.ReadInt32());
+
+        private static CellKey GetChildCell(CellKey parent, int childIndex) =>
+            new(
+                parent.Lod - 1,
+                (parent.X << 1) | (childIndex & 1),
+                (parent.Y << 1) | ((childIndex >> 1) & 1),
+                (parent.Z << 1) | ((childIndex >> 2) & 1));
+
+        private static int CompareCells(CellKey a, CellKey b)
+        {
+            int result = a.Lod.CompareTo(b.Lod);
+            if (result != 0) return result;
+            result = a.Z.CompareTo(b.Z);
+            if (result != 0) return result;
+            result = a.Y.CompareTo(b.Y);
+            return result != 0 ? result : a.X.CompareTo(b.X);
         }
 
         public ushort GetAtLod(int lod, int x, int y, int z)
