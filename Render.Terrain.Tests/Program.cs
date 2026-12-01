@@ -158,9 +158,40 @@ internal static class Program
         Require(smooth.NodeCount < rough.NodeCount,
             "A uniform plateau did not use less octree data than a highly irregular region.");
 
+        ushort[] plateauValues = new ushort[VrageVoxelMicroOctree.ValueCount];
+        ushort[] mountainValues = new ushort[VrageVoxelMicroOctree.ValueCount];
+        for (int z = 0; z < 16; z++)
+        for (int x = 0; x < 16; x++)
+        {
+            int mountainHeight = 8 + (int)MathF.Round(
+                2.5f * MathF.Sin(x * 0.61f) * MathF.Cos(z * 0.47f));
+
+            for (int y = 0; y < 16; y++)
+            {
+                int index = x + y * 16 + z * 256;
+                plateauValues[index] = unchecked((ushort)(
+                    y < 8 ? short.MaxValue : short.MinValue));
+                mountainValues[index] = unchecked((ushort)(
+                    y < mountainHeight ? short.MaxValue : short.MinValue));
+            }
+        }
+
+        VrageVoxelMicroOctree plateau = new(
+            VrageVoxelMicroOctree.Channel.Content,
+            unchecked((ushort)short.MinValue));
+        VrageVoxelMicroOctree mountain = new(
+            VrageVoxelMicroOctree.Channel.Content,
+            unchecked((ushort)short.MinValue));
+        plateau.Fill(plateauValues);
+        mountain.Fill(mountainValues);
+
+        Require(plateau.NodeCount < mountain.NodeCount,
+            $"A flat plateau must compress better than a rough surface ({plateau.NodeCount} vs {mountain.NodeCount}).");
+
         Console.WriteLine(
             $"PASS VrageMicroOctree nodes={smooth.NodeCount}/{rough.NodeCount} " +
-            $"materialLod1={material.GetValueAtLod(1, 0, 0, 0)}");
+            $"materialLod1={material.GetValueAtLod(1, 0, 0, 0)} " +
+            $"plateauNodes={plateau.NodeCount} mountainNodes={mountain.NodeCount}");
     }
 
 
