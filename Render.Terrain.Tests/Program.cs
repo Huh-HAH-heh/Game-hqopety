@@ -232,6 +232,19 @@ internal static class Program
             storage.ContentMicroLeafCount == 0,
             "Restoring a uniform provider-backed leaf did not collapse its micro-octree.");
 
+        VrageVoxelStorage singleLeafWorld = new(
+            width: 16,
+            height: 16,
+            depth: 16,
+            contentProvider: static (_, _, _, _) => 1000,
+            materialProvider: static (_, _, _, _) => 1);
+        singleLeafWorld.SetContent(2, 3, 4, -500);
+        singleLeafWorld.SetContent(2, 3, 4, 1000);
+        Require(singleLeafWorld.GetContent(2, 3, 4) == 1000 &&
+            singleLeafWorld.ContentMicroLeafCount == 1 &&
+            singleLeafWorld.ContentMacroNodeCount == 0,
+            "A uniform micro-octree that is also the storage root was lost.");
+
         Console.WriteLine(
             $"PASS VrageMacroStorage root={storage.RootSize} " +
             $"contentNodes={storage.ContentMacroNodeCount} " +
