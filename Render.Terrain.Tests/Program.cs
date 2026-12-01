@@ -1,5 +1,6 @@
 using System.Numerics;
 using Core.Map;
+using Core.Map.VRage;
 using RimClone.Render.Terrain;
 
 internal static class Program
@@ -8,6 +9,8 @@ internal static class Program
     {
         try
         {
+            ValidateVrageOctreeStorage();
+
             TerrainMeshPalette palette = new();
             SparseVoxelField field = CreateField();
 
@@ -47,6 +50,52 @@ internal static class Program
             Console.Error.WriteLine(error);
             return 1;
         }
+    }
+
+
+    private static void ValidateVrageOctreeStorage()
+    {
+        const int worldSize = 32_768;
+        SparseVoxelOctreeStorage storage = new(worldSize);
+
+        Require(storage.Content.IsUniform, "New content octree is not uniform.");
+        Require(storage.Material.IsUniform, "New material octree is not uniform.");
+        Require(storage.Flags.IsUniform, "New flags octree is not uniform.");
+        Require(storage.Content.AllocatedNodeCount == 1,
+            "A uniform world must allocate only the root content node.");
+
+        // A 32768^3 world is represented without allocating a world-sized array.
+        storage.SetContent(20_000, 17, 30_000, 255);
+        Require(storage.GetContent(20_000, 17, 30_000) == 255,
+            "Edited content was not read back.");
+        Require(storage.GetContent(19_999, 17, 30_000) == 0,
+            "An adjacent unedited voxel changed.");
+        Require(storage.Content.AllocatedNodeCount <= 16,
+            "One voxel edit expanded more than one root-to-leaf path.");
+
+        // Returning the edited sample to the inherited value must collapse the path.
+        storage.SetContent(20_000, 17, 30_000, 0);
+        Require(storage.Content.IsUniform &&
+                storage.Content.AllocatedNodeCount == 1,
+            "Uniform octree path did not collapse after restoring the default value.");
+
+        storage.SetMaterial(100, 8, 100, 12);
+        Require(storage.GetMaterial(100, 8, 100) == 12,
+            "Material channel did not preserve the native sample.");
+        Require(storage.GetMaterial(100, 8, 100, lod: 1) == 12,
+            "Material LOD aggregation did not select the dominant non-null material.");
+
+        storage.SetFlags(100, 8, 100, 0b0001);
+        storage.SetFlags(101, 8, 100, 0b0100);
+        Require(storage.GetFlags(100, 8, 100, lod: 1) == 0b0101,
+            "Flags LOD aggregation did not preserve the union of child flags.");
+
+        Console.WriteLine(
+            $"PASS VrageSparseOctree size={worldSize}^3 " +
+            $"contentNodes={storage.Content.AllocatedNodeCount} " +
+            $"materialNodes={storage.Material.AllocatedNodeCount} " +
+            $"flagNodes={storage.Flags.AllocatedNodeCount} " +
+            $"contentUniform={storage.Content.IsUniform}");
     }
 
     private static SparseVoxelField CreateField()
