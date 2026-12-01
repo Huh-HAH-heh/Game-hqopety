@@ -82,6 +82,8 @@ internal static class Program
         storage.SetMaterial(100, 8, 100, 12);
         Require(storage.GetMaterial(100, 8, 100) == 12,
             "Material channel did not preserve the native sample.");
+        storage.SetMaterial(101, 8, 100, 12);
+        storage.SetMaterial(100, 9, 100, 13);
         Require(storage.GetMaterial(100, 8, 100, lod: 1) == 12,
             "Material LOD aggregation did not select the dominant non-null material.");
 
@@ -89,6 +91,16 @@ internal static class Program
         storage.SetFlags(101, 8, 100, 0b0100);
         Require(storage.GetFlags(100, 8, 100, lod: 1) == 0b0101,
             "Flags LOD aggregation did not preserve the union of child flags.");
+
+        byte[] writeRange = { 5, 6, 7, 8, 9, 10, 11, 12 };
+        storage.Content.WriteRange(16, 16, 16, 2, 2, 2, writeRange);
+        byte[] readRange = new byte[8];
+        storage.Content.ReadRange(16, 16, 16, 2, 2, 2, lod: 0, readRange);
+        Require(readRange.AsSpan().SequenceEqual(writeRange),
+            "Octree range read/write did not preserve sample order.");
+
+        Require(storage.Content.GetRootSummary() == 0,
+            "Content root summary should retain the predominant empty volume.");
 
         Console.WriteLine(
             $"PASS VrageSparseOctree size={worldSize}^3 " +
