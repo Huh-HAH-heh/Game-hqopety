@@ -13,21 +13,23 @@ This directory contains the authoritative design and execution context for the n
 5. [Phase-1 CI baseline](performance-results/phase-1-ci-baseline.md) — verified CPU geometry/packet results and their limits.
 6. [Procedural base raymarch parity](performance-results/procedural-base-raymarch-parity.md) — F10 prototype, exact field sampling, normal parity and known limits.
 
-## Core decision
+## Current decision
 
-Keep the current procedural base + sparse editable signed field. Do not replace it with a dense world array, a new voxel database, OpenVDB dependency or an SVO rewrite.
+The storage direction has changed: implement the Space Engineers 1 / VRage-style volumetric storage pipeline on the dedicated branch `feature/stride-vrage-voxel-storage`.
 
-The production target is:
+Read [VRage storage port](vrage-storage-port.md) first. It supersedes the earlier sparse-brick target in [target architecture](target-architecture.md) for the new branch.
 
-- native 0.1 m field sampling for geometry that is actually built;
-- arbitrary editable 3D volume shapes, not a heightmap-only world;
-- sparse storage and local CSG edits;
-- fixed-resolution geometry extraction, with no distance LOD and no lossy QEM decimation;
-- small spatial build tiles and 16-bit-safe mesh packets;
-- bounded CPU/GPU memory measured in bytes;
-- visibility-driven streaming, cache reuse and transactional mesh replacement.
+The intended pipeline is:
 
-Camera visibility may decide which exact geometry is needed now. It must never change the source field or substitute a coarser representation.
+- independent sparse octree channels for Content and Material;
+- provider-backed untouched regions;
+- 16³ editable micro-octree leaves;
+- channel-specific parent aggregation;
+- Dual Contouring to triangle meshes;
+- cached mesh cells and VRage-style clipmap coverage;
+- Stride as renderer only, with the existing Raylib renderer retained as the reference and rollback path.
+
+The existing `feature/stride-terrain-renderer` branch remains the baseline and must not be destructively rewritten until storage, mesher and rendering parity have passed their acceptance gates.
 
 ## Status
 
