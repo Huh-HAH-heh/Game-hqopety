@@ -84,7 +84,7 @@ public sealed class SparseVoxelOctreeChannel
 
     public int Size { get; }
     public VoxelOctreeChannelKind Kind => _kind;
-    public byte DefaultValue { get; }
+    public byte DefaultValue { get; private set; }
     public int AllocatedNodeCount => _nodes.Count;
 
     /// <summary>Payload bytes of node data only; excludes Dictionary capacity and runtime overhead.</summary>
@@ -159,6 +159,70 @@ public sealed class SparseVoxelOctreeChannel
     {
         _nodes.Clear();
         _nodes.Add(_rootKey, Node.Uniform(value));
+        DefaultValue = value;
+    }
+
+    /// <summary>Returns the filtered value representing the complete octree volume.</summary>
+    public byte GetRootSummary()
+    {
+        Node root = _nodes[_rootKey];
+        return Filter(root, _rootLod);
+    }
+
+    /// <summary>
+    /// Reads an axis-aligned range. Destination is tightly packed with X as the
+    /// fastest axis, then Y, then Z. Coordinates and dimensions are in LOD voxels.
+    /// </summary>
+    public void ReadRange(
+        int startX,
+        int startY,
+        int startZ,
+        int width,
+        int height,
+        int depth,
+        int lod,
+        Span<byte> destination)
+    {
+        if (width < 0 || height < 0 || depth < 0 ||
+            (long)width * height * depth > destination.Length)
+            throw new ArgumentOutOfRangeException(nameof(width));
+
+        int step = 1 << lod;
+        int index = 0;
+        for (int z = 0; z < depth; z++)
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            destination[index++] = Get(
+                startX + x * step,
+                startY + y * step,
+                startZ + z * step,
+                lod);
+        }
+    }
+
+    /// <summary>
+    /// Writes a tightly packed X-major range. The caller owns synchronization;
+    /// changes are applied sample-by-sample and uniform subtrees collapse eagerly.
+    /// </summary>
+    public void WriteRange(
+        int startX,
+        int startY,
+        int startZ,
+        int width,
+        int height,
+        int depth,
+        ReadOnlySpan<byte> source)
+    {
+        if (width < 0 || height < 0 || depth < 0 ||
+            (long)width * height * depth > source.Length)
+            throw new ArgumentOutOfRangeException(nameof(width));
+
+        int index = 0;
+        for (int z = 0; z < depth; z++)
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+            Set(startX + x, startY + y, startZ + z, source[index++]);
     }
 
     public bool TryGetUniformValue(out byte value)
