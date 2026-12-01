@@ -77,6 +77,14 @@ internal static class Program
             unchecked((short)restored) == flatContent,
             "Uniform content subtree did not collapse after restoring the original value.");
 
+        VrageVoxelMicroOctree coarseContent = new(
+            VrageVoxelMicroOctree.Channel.Content,
+            unchecked((ushort)(short)1200));
+        coarseContent.SetContent(0, 0, 0, -1200);
+        Require(
+            unchecked((short)coarseContent.GetValueAtLod(1, 0, 0, 0)) == -600,
+            "Content LOD reduction did not preserve the signed-distance halving rule.");
+
         VrageVoxelMicroOctree material = new(
             VrageVoxelMicroOctree.Channel.Material,
             defaultValue: 0);
