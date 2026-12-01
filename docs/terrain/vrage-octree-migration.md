@@ -116,6 +116,8 @@ Implemented on this branch as `VrageVoxelMicroOctree`:
 
 The leaf currently exists as an isolated, testable storage component. It is not yet wired into `SparseVoxelField`.
 
+The micro-tree stores the current project's signed `short` density values and `ushort` material IDs. This preserves the existing 0.1 m field precision and current material catalog while porting the VRAGE tree behavior. It is not byte-for-byte save compatible with Space Engineers.
+
 ### B. Macro storage
 
 Implemented as an isolated Core component in `VrageVoxelStorage`:
@@ -129,7 +131,17 @@ Implemented as an isolated Core component in `VrageVoxelStorage`:
 - collapses a micro leaf when it becomes uniform and propagates that value upward;
 - supports range reads at an LOD and range writes at native resolution.
 
-The macro and micro components are covered by tests in `Render.Terrain.Tests`. They are not yet wired into `SparseVoxelField`; the existing field remains authoritative until migration and old-save compatibility are implemented together.
+The macro and micro components are covered by tests in `Render.Terrain.Tests`, including:
+- one-point edits and sibling provider preservation;
+- split / collapse behavior;
+- separate Content and Material trees;
+- LOD filtering;
+- flat plateau versus irregular surface compression;
+- deterministic micro and macro serialization round-trips.
+
+Both storage levels now have validated serialization. The macro save stores provider-leaf markers and edited micro-octrees, not procedural base samples. Its caller must supply the same procedural providers when loading.
+
+They are not yet wired into `SparseVoxelField`; the existing field remains authoritative until migration, undo/redo snapshots and old-save compatibility are implemented together. The C# tests have been added but were not run in this environment because the .NET SDK is unavailable.
 
 Do not create a full-world sample array and do not convert untouched provider ranges into editable leaves.
 
