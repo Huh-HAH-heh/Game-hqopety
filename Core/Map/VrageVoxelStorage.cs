@@ -344,7 +344,9 @@ public sealed class VrageVoxelStorage
                 if (_providerLeaves.Contains(cell))
                     return ReadProvider(lod, x, y, z);
 
-                if (_microLeaves.TryGetValue(cell, out VrageVoxelMicroOctree? micro))
+                if (_microLeaves.TryGetValue(
+                        cell, out VrageVoxelMicroOctree? micro) &&
+                    micro != null)
                 {
                     if (lod > VrageVoxelStorage.LeafLod)
                         throw new InvalidOperationException(
@@ -602,7 +604,7 @@ public sealed class VrageVoxelStorage
 
                 _providerLeaves.Add(child);
                 node.ChildMask |= (byte)(1 << i);
-                node.SetValue(i, _provider(childLod, child.X, child.Y, child.Z));
+                node.SetValue(i, ReadProvider(childLod, child.X, child.Y, child.Z));
             }
 
             _nodes[cell] = node;
