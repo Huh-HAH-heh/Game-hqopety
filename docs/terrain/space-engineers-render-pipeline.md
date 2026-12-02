@@ -1,6 +1,6 @@
 # Space Engineers 1 / VRage — как проходит рендер террейна
 
-Этот документ дополняет [карту функций террейна](space-engineers-function-map.md). Здесь описан полный путь от camera/clipmap cell request до GPU draw.
+Этот документ — краткое прохождение active render path. Per-file технологии и полная архитектура находятся в [цельной модели террейна](space-engineers-terrain-model.md) и [разборе render/GPU файлов](space-engineers-render-files.md).
 
 Версия источника та же: открытый архив SpaceEngineers (KeenSoftwareHouse), неактуальный коммерческий snapshot. Ссылки ведут на исходные файлы.
 
@@ -87,6 +87,8 @@ GBuffer / Forward / Depth passes
 
 ## 4. Clipmap: выбор видимых ячеек и LOD
 
+Активные файлы находятся в VRage.Render, а не в Sources/VRage/Voxels. Последние содержат legacy-копию MyClipmap и partials, отсутствующую в compile list VRage.csproj.
+
 Файлы:
 - [MyClipmap.cs](https://github.com/KeenSoftwareHouse/SpaceEngineers/blob/master/Sources/VRage.Render/Voxels/MyClipmap.cs)
 - [MyClipmap.LodLevel.cs](https://github.com/KeenSoftwareHouse/SpaceEngineers/blob/master/Sources/VRage.Render/Voxels/MyClipmap.LodLevel.cs)
@@ -144,9 +146,7 @@ LodLevel поддерживает Dithering:
 
 ### 4.5 Кэш render cells
 
-MyClipmap хранит CellsCache (LRU, capacity 4096 в этом коде). Кэш позволяет повторно использовать ранее построенные cell data, когда ячейка снова становится нужна.
-
-В MyPrecalcJobRender дополнительно объявлен IsoMeshCache с capacity 4096, но UseIsoCache по умолчанию false в рассмотренном файле. Его нельзя считать всегда включённой частью runtime.
+MyClipmap хранит CellsCache (Active clipmap CellsCache — LRU capacity 32768 (см. Sources/VRage.Render/Voxels/MyClipmap.Update.cs). Отдельный IsoMeshCache capacity 4096 объявлен в MyPrecalcJobRender, но UseIsoCache по умолчанию false.nder дополнительно объявлен IsoMeshCache с capacity 4096, но UseIsoCache по умолчанию false в рассмотренном файле. Его нельзя считать всегда включённой частью runtime.
 
 ### 4.6 RequestCollector
 
@@ -380,4 +380,4 @@ MyVoxelRenderableComponent переводит cell mesh в render proxies:
 - В native mesher есть дополнительные border samples; если убрать halo, появятся швы и неверные нормали.
 - LOD morphing — дополнительный quality path, а не условие корректности storage.
 - В inspected MyMeshes implementation при замене cell GPU buffers пере-создаются как immutable; RimClone может улучшить жизненный цикл ресурсами постоянного page allocator, но это будет собственное решение, а не буквальное повторение VRage.
-- Clipmap cache не означает, что вся геометрия мира постоянно находится в VRAM: cell может быть снята со сцены и её GPU buffers выгружены, при этом metadata/raw mesh data остаются в cache.
+- Clipmap CellsCache не означает, что вся геометрия мира постоянно находится в VRAM: cell может быть снята со сцены и её GPU buffers выгружены, при этом metadata/raw mesh data остаются в cache. Не путай этот LRU (32768) с IsoMeshCache (4096, выключен по умолчанию).
