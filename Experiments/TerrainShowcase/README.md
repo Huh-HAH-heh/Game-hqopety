@@ -37,6 +37,8 @@ WorldMap, SparseVoxelField, edit-brick export, atlas packing and shader path.
 - **T** — reset top-down camera;
 - **Esc** — open viewer settings / exit.
 
+The F1 cut plane clips terrain above the selected height and exposes the interior field; it is a raymarch-only diagnostic, not a permanent world edit.
+
 The HUD reports FPS, frame time, edit-brick count and CPU edit-data size.
 The viewer settings profile is isolated at:
 
