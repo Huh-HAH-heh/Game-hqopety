@@ -1,6 +1,6 @@
 # Per-file разбор: active clipmap, render messages и GPU renderer
 
-В этом документе описана именно активная render implementation открытого source snapshot. Важно: в архиве есть старые одноимённые MyClipmap files под Sources/VRage/Voxels. Они не включены в Sources/VRage/VRage.csproj; компилируемая clipmap implementation расположена под Sources/VRage.Render/Voxels и имеет namespace VRageRender.Voxels.
+В этом документе описана именно активная render implementation открытого source snapshot. Детальный per-file разбор HLSL triplanar materials и Depth/GBuffer/Forward shader stages вынесен в [отдельный shader документ](space-engineers-voxel-shaders.md). Важно: в архиве есть старые одноимённые MyClipmap files под Sources/VRage/Voxels. Они не включены в Sources/VRage/VRage.csproj; компилируемая clipmap implementation расположена под Sources/VRage.Render/Voxels и имеет namespace VRageRender.Voxels.
 
 ## A. Game-side render owner
 
