@@ -19,6 +19,7 @@ internal static class Program
         Run("Sparse edit bricks export exact values and presence masks", TestSparseEditBrickExport, ref failures);
         Run("Packed sparse edit atlas round-trips overrides and hash slots", TestPackedSparseEditAtlas, ref failures);
         Run("GPU base-field formula matches the authoritative 10 cm density samples", TestBaseDensityParity, ref failures);
+        Run("Smooth base profile matches the raymarch density without procedural detail", TestSmoothBaseDensityParity, ref failures);
         Run("Adjacent chunks sample the same shared halo plane", TestSharedHalo, ref failures);
         Run("Flat procedural density produces a continuous horizontal surface", TestFlatSurface, ref failures);
         Run("Naive face mesher emits only exposed cubes for a flat surface", TestNaiveFlatSurface, ref failures);
@@ -648,6 +649,49 @@ internal static class Program
         return field.GetDensity(x, y, z);
     }
 
+    private static (bool Passed, string Detail) TestSmoothBaseDensityParity()
+    {
+        WorldMap world = new(
+            regionsX: 1,
+            regionsY: 1,
+            layerCount: 128,
+            useProceduralBaseDetail: false);
+
+        int width = world.TileWidth;
+        int depth = world.TileHeight;
+        ushort[] heights = new ushort[checked(width * depth)];
+        for (int z = 0; z < depth; z++)
+        for (int x = 0; x < width; x++)
+            heights[x + z * width] = (ushort)(72 + (x * 3 + z * 5) % 24);
+        world.SetSurfaceHeightPatches(heights, patchSize: 1, materialId: 1);
+
+        int compared = 0;
+        int mismatches = 0;
+        float maximumError = 0f;
+        int[] sampleX = [0, 1, 7, 49, 500, 1200, 1900, 1919];
+        int[] sampleZ = [0, 3, 43, 430, 900, 1500, 1919];
+        foreach (int z in sampleZ)
+        foreach (int x in sampleX)
+        for (int y = 0; y < world.Voxels.Height; y++)
+        {
+            float shaderDensity = SampleShaderBaseVoxelDensity(
+                heights, width, depth,
+                world.Voxels.Width, world.Voxels.Height, world.Voxels.Depth,
+                x, y, z,
+                useProceduralBaseDetail: false);
+            float sourceDensity = world.Voxels.GetDensity(x, y, z);
+            float error = MathF.Abs(shaderDensity - sourceDensity);
+            maximumError = MathF.Max(maximumError, error);
+            compared++;
+            if (error > 0.0001f)
+                mismatches++;
+        }
+
+        bool passed = !world.UsesProceduralBaseDetail &&
+            compared > 0 && mismatches == 0;
+        return (passed, $"samples={compared} mismatches={mismatches} maxError={maximumError:0.000000}");
+    }
+
     private static float SampleShaderBaseDensity(
         ushort[] heights,
         int width,
@@ -753,7 +797,8 @@ internal static class Program
     private static float SampleShaderBaseVoxelDensity(
         ushort[] heights, int width, int depth,
         int sampleWidth, int sampleHeight, int sampleDepth,
-        int voxelX, int voxelY, int voxelZ)
+        int voxelX, int voxelY, int voxelZ,
+        bool useProceduralBaseDetail = true)
     {
         if (voxelX < 0 || voxelY < 0 || voxelZ < 0 ||
             voxelX >= sampleWidth || voxelY >= sampleHeight || voxelZ >= sampleDepth)
@@ -786,12 +831,19 @@ internal static class Program
         float baseDistance = (surfaceHeight - (voxelY + 0.5f)) / gradientLength;
 
         return SampleShaderContinuousBaseDensity(
-            voxelX, voxelY, voxelZ, baseDistance);
+            voxelX, voxelY, voxelZ, baseDistance, useProceduralBaseDetail);
     }
 
     private static float SampleShaderContinuousBaseDensity(
-        float voxelX, float voxelY, float voxelZ, float baseDistance)
+        float voxelX,
+        float voxelY,
+        float voxelZ,
+        float baseDistance,
+        bool useProceduralBaseDetail = true)
     {
+        if (!useProceduralBaseDetail)
+            return baseDistance;
+
         if (baseDistance >= -24f && baseDistance <= 24f)
         {
             float displacement = SampleShaderNoise(

@@ -26,7 +26,11 @@ internal static class Program
             Path.Combine(profileDirectory, "settings.json"));
 
         Console.WriteLine("[Showcase] Creating a compact 384 x 384 m terrain field...");
-        WorldMap world = new(regionsX: 2, regionsY: 2, layerCount: 500);
+        WorldMap world = new(
+            regionsX: 2,
+            regionsY: 2,
+            layerCount: 500,
+            useProceduralBaseDetail: false);
         BuildBaseSurface(world);
         BuildVoxelFeatures(world);
 
@@ -35,11 +39,11 @@ internal static class Program
             $"[Showcase] World={world.TileWidth}x{world.TileHeight} m, " +
             $"editBricks={editBricks}, editBytes={world.Voxels.EstimatedStorageBytes:N0}");
 
-        if (editBricks > 3072)
+        if (editBricks > 1536)
         {
             throw new InvalidOperationException(
                 $"The showcase created {editBricks} edit bricks; " +
-                "the raymarch atlas limit is 3072.");
+                "the demonstration budget is 1536 to leave atlas headroom.");
         }
 
         Console.WriteLine("[Showcase] F10 compares fullscreen raymarch with the voxel mesh backend.");
@@ -61,13 +65,12 @@ internal static class Program
             for (int x = 0; x < width; x++)
             {
                 float dx = (x - centerX) / 46f;
-                float ridge = 20f * MathF.Exp(-(dx * dx + dz * dz));
+                float ridge = 22f * MathF.Exp(-(dx * dx + dz * dz));
                 float undulation =
-                    MathF.Sin(x * 0.043f) * MathF.Cos(z * 0.037f) * 0.85f +
-                    MathF.Sin((x + z) * 0.021f) * 0.45f;
+                    MathF.Sin(x * 0.021f) * MathF.Cos(z * 0.018f) * 0.18f;
 
                 float heightMeters = Math.Clamp(
-                    17.5f + ridge + undulation,
+                    16.5f + ridge + undulation,
                     15f,
                     42f);
 
@@ -90,28 +93,28 @@ internal static class Program
         float centerZ = world.TileHeight * 0.5f;
 
         world.CarveVoxelCapsule(
-            new Vector3(centerX - 72f, 18f, centerZ),
-            new Vector3(centerX + 72f, 18f, centerZ),
-            radiusMeters: 2.6f);
+            new Vector3(centerX - 70f, 18.5f, centerZ),
+            new Vector3(centerX + 70f, 18.5f, centerZ),
+            radiusMeters: 1.5f);
 
         world.CarveVoxelSphere(
-            new Vector3(centerX, 19.5f, centerZ),
-            radiusMeters: 7.5f);
+            new Vector3(centerX, 20f, centerZ),
+            radiusMeters: 4.5f);
 
         world.CarveVoxelCapsule(
-            new Vector3(centerX, 19.5f, centerZ),
+            new Vector3(centerX, 20f, centerZ),
             new Vector3(centerX, 44f, centerZ),
-            radiusMeters: 1.8f);
+            radiusMeters: 1.0f);
 
         world.AddVoxelSphere(
             new Vector3(centerX + 48f, 30f, centerZ + 20f),
-            radiusMeters: 3.5f,
+            radiusMeters: 2.2f,
             materialId: AccentMaterial);
 
         world.AddVoxelCapsule(
-            new Vector3(centerX + 32f, 27.5f, centerZ + 12f),
-            new Vector3(centerX + 45f, 29f, centerZ + 19f),
-            radiusMeters: 1.5f,
+            new Vector3(centerX + 34f, 27.5f, centerZ + 12f),
+            new Vector3(centerX + 46f, 29.5f, centerZ + 19f),
+            radiusMeters: 0.8f,
             materialId: AccentMaterial);
     }
 }

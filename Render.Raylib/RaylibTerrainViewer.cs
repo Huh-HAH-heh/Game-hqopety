@@ -164,6 +164,7 @@ public static class RaylibTerrainViewer
         bool baseRaymarchActive = false;
         bool cutawayMode = false;
         bool showcaseCutawayEnabled = false;
+        bool showcaseBaseOnly = false;
         float showcaseCutHeightMeters = 22f;
         float maximumCutHeight = Math.Max(
             0f,
@@ -210,7 +211,7 @@ public static class RaylibTerrainViewer
                 $"({terrain.RegionSize}x{terrain.RegionSize} tiles), " +
                 $"GPU batches: {terrain.StorageRegionsX}x{terrain.StorageRegionsY}, " +
                 $"world: {terrain.WorldWidth:0}x{terrain.WorldDepth:0} m, " +
-                $"maximum height: {terrain.MaximumHeightMeters:0.0} m.");
+                $"vertical extent: {terrain.VerticalWorldExtentMeters:0.0} m.");
 
             Console.WriteLine(
                 $"[Settings] Saved viewer profile: {RaylibViewerSettings.GetSettingsPath()}");
@@ -400,10 +401,12 @@ public static class RaylibTerrainViewer
 
                 camera.ApplySettings(menu.Settings);
 
-                if (showcaseMode && baseRaymarchActive &&
-                    !menu.IsOpen && IsKeyPressed(KeyboardKey.F1))
+                if (showcaseMode && baseRaymarchActive && !menu.IsOpen)
                 {
-                    showcaseCutawayEnabled = !showcaseCutawayEnabled;
+                    if (IsKeyPressed(KeyboardKey.F1))
+                        showcaseCutawayEnabled = !showcaseCutawayEnabled;
+                    if (IsKeyPressed(KeyboardKey.F2))
+                        showcaseBaseOnly = !showcaseBaseOnly;
                 }
 
                 if (menu.PaletteRevision != appliedPaletteRevision)
@@ -698,13 +701,15 @@ public static class RaylibTerrainViewer
                         cutEnabled: showcaseMode && showcaseCutawayEnabled,
                         cutHeightMeters: showcaseMode
                             ? showcaseCutHeightMeters
-                            : menu.Settings.CutawayHeightMeters);
+                            : menu.Settings.CutawayHeightMeters,
+                        editsEnabled: !showcaseMode || !showcaseBaseOnly);
                     if (showcaseMode)
                         DrawShowcaseHud(
                             worldMap,
                             raymarchActive: true,
                             showcaseCutawayEnabled,
-                            showcaseCutHeightMeters);
+                            showcaseCutHeightMeters,
+                            showcaseBaseOnly);
                     else
                         DrawText(
                             "EXPERIMENTAL BASE + EDIT ATLAS | VOXEL EDITING OFF | F10: RETURN",
@@ -764,7 +769,8 @@ public static class RaylibTerrainViewer
                         worldMap,
                         raymarchActive: false,
                         showcaseCutawayEnabled,
-                        showcaseCutHeightMeters);
+                        showcaseCutHeightMeters,
+                        showcaseBaseOnly);
 
                 long menuStarted = Stopwatch.GetTimestamp();
                 menu.Draw();
@@ -819,10 +825,11 @@ public static class RaylibTerrainViewer
         WorldMap worldMap,
         bool raymarchActive,
         bool cutawayEnabled,
-        float cutHeightMeters)
+        float cutHeightMeters,
+        bool baseOnly)
     {
-        DrawRectangle(14, 14, 790, 154, new Color(8, 12, 18, 222));
-        DrawRectangle(14, 14, 4, 154, new Color(86, 154, 190, 255));
+        DrawRectangle(14, 14, 790, 176, new Color(8, 12, 18, 222));
+        DrawRectangle(14, 14, 4, 176, new Color(86, 154, 190, 255));
 
         DrawText(
             "RIMCLONE / 3D VOXEL TERRAIN LAB",
@@ -839,13 +846,21 @@ public static class RaylibTerrainViewer
             $"WORLD {worldMap.TileWidth}x{worldMap.TileHeight} m | CPU EDIT DATA {worldMap.Voxels.EstimatedStorageBytes / (1024f * 1024f):0.0} MiB",
             30, 99, 14, Color.LightGray);
         DrawText(
+            $"BASE {(worldMap.UsesProceduralBaseDetail ? "PROCEDURAL DETAIL" : "SMOOTH")} | " +
+            (raymarchActive
+                ? $"FIELD {(baseOnly ? "BASE ONLY" : "BASE + SPARSE EDITS")} | F2 TOGGLE EDIT ATLAS"
+                : "FIELD: FULL SOURCE DATA"),
+            30, 121, 13, raymarchActive && baseOnly
+                ? new Color(255, 194, 96, 255)
+                : Color.LightGray);
+        DrawText(
             $"CUT {(cutawayEnabled ? "ON" : "OFF")} @ {cutHeightMeters:0.0} m | F1 TOGGLE | CTRL+WHEEL HEIGHT",
-            30, 121, 13, cutawayEnabled
+            30, 143, 13, cutawayEnabled
                 ? new Color(118, 205, 160, 255)
                 : Color.LightGray);
         DrawText(
             "F10 SWITCH BACKEND | WASD MOVE | SHIFT+RMB ORBIT | MMB PAN | WHEEL ZOOM | ESC MENU",
-            30, 143, 12, Color.LightGray);
+            30, 165, 12, Color.LightGray);
     }
 
     private static RenderLogMode NextRenderLogMode(RenderLogMode mode) =>

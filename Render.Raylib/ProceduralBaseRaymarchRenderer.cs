@@ -23,6 +23,7 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
         uniform sampler2D uEditLookupKeys;
         uniform sampler2D uEditLookupSlots;
         uniform int uEditEnabled;
+        uniform int uBaseDetailEnabled;
         uniform int uEditLookupWidth;
         uniform int uEditLookupCapacity;
         uniform int uEditMaximumProbes;
@@ -309,6 +310,9 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             if (TryGetEditedDensity(voxel, editedDensity))
                 return editedDensity;
 
+            if (uBaseDetailEnabled == 0)
+                return baseDistance;
+
             if (baseDistance >= -24.0 && baseDistance <= 24.0)
             {
                 float surfaceNoise = Noise3D(vec3(
@@ -469,6 +473,32 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             return farDistance >= max(nearDistance, 0.0);
         }
 
+        float AxisChunkBoundaryDistance(float voxelCoordinate, float rayDirection)
+        {
+            if (abs(rayDirection) < 0.000001)
+                return 1e20;
+
+            float chunkStart = floor(voxelCoordinate / 16.0) * 16.0;
+            float boundary = rayDirection > 0.0
+                ? chunkStart + 16.0
+                : chunkStart;
+            float distance = (boundary - voxelCoordinate) /
+                (rayDirection * 10.0);
+            return distance > 0.001 ? distance : 0.01;
+        }
+
+        float DistanceToNextEditChunkBoundary(
+            vec3 worldPosition,
+            vec3 rayDirection)
+        {
+            vec3 voxel = worldPosition * 10.0 - vec3(0.5);
+            return min(
+                min(
+                    AxisChunkBoundaryDistance(voxel.x, rayDirection.x),
+                    AxisChunkBoundaryDistance(voxel.y, rayDirection.y)),
+                AxisChunkBoundaryDistance(voxel.z, rayDirection.z));
+        }
+
         vec3 TerrainNormal(vec3 p)
         {
             float baseDistance;
@@ -530,10 +560,31 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
                     0.02,
                     8.0);
 
-                if (previousBaseDistance > 24.0 &&
+                if (uBaseDetailEnabled != 0 &&
+                    previousBaseDistance > 24.0 &&
                     previousBaseDistance < 128.0)
                 {
                     stepLength = min(stepLength, 0.10);
+                }
+
+                if (uEditEnabled != 0)
+                {
+                    vec3 samplePosition = uCameraPosition + rayDirection * t;
+                    ivec3 sampleVoxel = ivec3(floor(
+                        samplePosition * 10.0 - vec3(0.5)));
+                    uint editSlot;
+                    if (FindEditChunkSlot(sampleVoxel, editSlot))
+                    {
+                        stepLength = min(stepLength, 0.10);
+                    }
+                    else
+                    {
+                        stepLength = min(
+                            stepLength,
+                            DistanceToNextEditChunkBoundary(
+                                samplePosition,
+                                rayDirection));
+                    }
                 }
 
                 // Step is bounded by the conservative field-distance estimate.
@@ -637,6 +688,7 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
     private readonly int _editLookupKeysLocation;
     private readonly int _editLookupSlotsLocation;
     private readonly int _editEnabledLocation;
+    private readonly int _baseDetailEnabledLocation;
     private readonly int _editLookupWidthLocation;
     private readonly int _editLookupCapacityLocation;
     private readonly int _editMaximumProbesLocation;
@@ -675,6 +727,7 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
         _editLookupKeysLocation = GetShaderLocation(_shader, "uEditLookupKeys");
         _editLookupSlotsLocation = GetShaderLocation(_shader, "uEditLookupSlots");
         _editEnabledLocation = GetShaderLocation(_shader, "uEditEnabled");
+        _baseDetailEnabledLocation = GetShaderLocation(_shader, "uBaseDetailEnabled");
         _editLookupWidthLocation = GetShaderLocation(_shader, "uEditLookupWidth");
         _editLookupCapacityLocation = GetShaderLocation(_shader, "uEditLookupCapacity");
         _editMaximumProbesLocation = GetShaderLocation(_shader, "uEditMaximumProbes");
@@ -700,6 +753,7 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             _editLookupKeysLocation < 0 ||
             _editLookupSlotsLocation < 0 ||
             _editEnabledLocation < 0 ||
+            _baseDetailEnabledLocation < 0 ||
             _editLookupWidthLocation < 0 ||
             _editLookupCapacityLocation < 0 ||
             _editMaximumProbesLocation < 0 ||
@@ -781,7 +835,8 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
         int viewportWidth,
         int viewportHeight,
         bool cutEnabled,
-        float cutHeightMeters)
+        float cutHeightMeters,
+        bool editsEnabled = true)
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(worldMap);
@@ -815,7 +870,11 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             ShaderUniformDataType.Vec3);
         SetShaderValue(
             _shader, _editEnabledLocation,
-            _editAtlas!.ChunkCount > 0 ? 1 : 0,
+            editsEnabled && _editAtlas!.ChunkCount > 0 ? 1 : 0,
+            ShaderUniformDataType.Int);
+        SetShaderValue(
+            _shader, _baseDetailEnabledLocation,
+            worldMap.UsesProceduralBaseDetail ? 1 : 0,
             ShaderUniformDataType.Int);
         SetShaderValue(
             _shader, _editLookupWidthLocation,

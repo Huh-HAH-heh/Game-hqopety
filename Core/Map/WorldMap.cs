@@ -43,6 +43,7 @@ public sealed class WorldMap
     public WaterLayer Water { get; }
     public BlockTerrain Blocks { get; }
     public SparseVoxelField Voxels { get; }
+    public bool UsesProceduralBaseDetail { get; }
     public bool UsesDiscreteBlockTerrain { get; private set; }
 
     private readonly TerrainTileRegion?[] _tileRegions;
@@ -60,7 +61,8 @@ public sealed class WorldMap
     public WorldMap(
         int regionsX = 4,
         int regionsY = 4,
-        int layerCount = DefaultTerrainLayerCount)
+        int layerCount = DefaultTerrainLayerCount,
+        bool useProceduralBaseDetail = true)
     {
         if (regionsX <= 0)
             throw new ArgumentOutOfRangeException(nameof(regionsX));
@@ -76,6 +78,7 @@ public sealed class WorldMap
 
         RegionsX = regionsX;
         RegionsY = regionsY;
+        UsesProceduralBaseDetail = useProceduralBaseDetail;
 
         int width = TileWidth;
         int height = TileHeight;
@@ -1821,7 +1824,7 @@ public sealed class WorldMap
             surfaceHeight, gradientLength);
     }
 
-    private static float ComposeBaseVoxelDensity(
+    private float ComposeBaseVoxelDensity(
         int voxelX,
         int voxelY,
         int voxelZ,
@@ -1830,6 +1833,9 @@ public sealed class WorldMap
     {
         float baseDistance =
             (surfaceHeight - (voxelY + 0.5f)) / gradientLength;
+
+        if (!UsesProceduralBaseDetail)
+            return baseDistance;
 
         // Keep the untouched surface gently irregular. The old 2.2 m,
         // high-frequency displacement dominated the 1 m base relief and
