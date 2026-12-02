@@ -112,9 +112,11 @@ void VrVoxelMesh_GetMeshData(
 | Vector3I | 3 × int32 = 12 bytes |
 | Byte4 | 4 bytes |
 | VrVoxelTriangle | 3 × ushort, Pack=2 = 6 bytes |
-| VrVoxelVertex | Cell + Position + Normal + Color + Material, Pack=4 = 40 bytes |
+| VrVoxelVertex | В forwarder comment says 40 bytes, но layout требует отдельной проверки: 12 + 12 + 12 + 4 + 1 = 41 байт полей, а Pack=4 обычно даёт sizeof 44 bytes, Material offset = 40 |
 
-Через GetVertexCount и GetTriangleCount можно определить размеры destination arrays. GetMeshData копирует позиции, нормали, материал, исходную cell coordinate, color shift и треугольники в массивы вызывающей стороны.
+В C++ forwarder есть несогласованность: комментарий говорит, что VrVoxelVertex занимает 40 bytes, хотя сумма объявленных полей составляет 41 byte, а 4-byte alignment даёт размер 44 bytes. Это может быть ошибкой комментария/структуры в форвардере. Не читать VrVoxelMesh_GetVertices как массив с guessed stride, пока sizeof и offsets не проверены на точной версии DLL. Для первого интеграционного probe использовать VrVoxelMesh_GetMeshData: он копирует позиции, нормали, материал, исходную cell coordinate, color shift и треугольники в отдельные массивы, не требуя угадывать stride vertex-структуры.
+
+Через GetVertexCount и GetTriangleCount можно определить размеры destination arrays.
 
 У этого протокола есть важное ограничение: triangle indices — ushort. Следовательно, нельзя автоматически передавать один неограниченный mesh. Размеры mesh payload нужно проверять до построения/выгрузки; безопасная единица работы остаётся ограниченной geometry cell / mesh range.
 
