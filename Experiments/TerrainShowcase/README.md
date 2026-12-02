@@ -28,6 +28,8 @@ WorldMap, SparseVoxelField, edit-brick export, atlas packing and shader path.
 ## Controls
 
 - **F10** — switch raymarch / voxel-mesh backend;
+- **F1** — toggle the raymarch horizontal cut plane;
+- **Ctrl + mouse wheel** — raise/lower the cut plane;
 - **WASD** — move the camera focus;
 - **Shift + RMB drag** — orbit;
 - **MMB drag** — pan;

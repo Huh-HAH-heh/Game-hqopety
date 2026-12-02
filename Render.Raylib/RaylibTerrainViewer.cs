@@ -163,6 +163,8 @@ public static class RaylibTerrainViewer
         ProceduralBaseRaymarchRenderer? baseRaymarchRenderer = null;
         bool baseRaymarchActive = false;
         bool cutawayMode = false;
+        bool showcaseCutawayEnabled = false;
+        float showcaseCutHeightMeters = 22f;
         float maximumCutHeight = Math.Max(
             0f,
             terrain.VerticalWorldExtentMeters -
@@ -325,6 +327,16 @@ public static class RaylibTerrainViewer
                     ? 0f
                     : GetMouseWheelMove();
 
+                if (showcaseMode && baseRaymarchActive &&
+                    controlDown && mouseWheel != 0f)
+                {
+                    showcaseCutHeightMeters = Math.Clamp(
+                        showcaseCutHeightMeters + mouseWheel * 0.5f,
+                        0.5f,
+                        terrain.VerticalWorldExtentMeters);
+                    mouseWheel = 0f;
+                }
+
                 switch (menuAction)
                 {
                     case RaylibMenuAction.Exit:
@@ -388,6 +400,12 @@ public static class RaylibTerrainViewer
 
                 camera.ApplySettings(menu.Settings);
 
+                if (showcaseMode && baseRaymarchActive &&
+                    !menu.IsOpen && IsKeyPressed(KeyboardKey.F1))
+                {
+                    showcaseCutawayEnabled = !showcaseCutawayEnabled;
+                }
+
                 if (menu.PaletteRevision != appliedPaletteRevision)
                 {
                     renderer?.SetPalette(menu.Settings.Palette);
@@ -410,6 +428,7 @@ public static class RaylibTerrainViewer
                         mouseInputEnabled: !layerPanel.IsPointerOverPanel(GetMousePosition()));
 
                     if (!baseRaymarchActive &&
+                        !showcaseMode &&
                         menu.Settings.TerrainMode == TerrainRenderMode.Voxel)
                     {
                         if (IsKeyPressed(KeyboardKey.F3))
@@ -676,10 +695,16 @@ public static class RaylibTerrainViewer
                         camera.Camera,
                         GetScreenWidth(),
                         GetScreenHeight(),
-                        cutEnabled: false,
-                        cutHeightMeters: menu.Settings.CutawayHeightMeters);
+                        cutEnabled: showcaseMode && showcaseCutawayEnabled,
+                        cutHeightMeters: showcaseMode
+                            ? showcaseCutHeightMeters
+                            : menu.Settings.CutawayHeightMeters);
                     if (showcaseMode)
-                        DrawShowcaseHud(worldMap, raymarchActive: true);
+                        DrawShowcaseHud(
+                            worldMap,
+                            raymarchActive: true,
+                            showcaseCutawayEnabled,
+                            showcaseCutHeightMeters);
                     else
                         DrawText(
                             "EXPERIMENTAL BASE + EDIT ATLAS | VOXEL EDITING OFF | F10: RETURN",
@@ -735,7 +760,11 @@ public static class RaylibTerrainViewer
                 }
 
                 if (showcaseMode && !baseRaymarchActive)
-                    DrawShowcaseHud(worldMap, raymarchActive: false);
+                    DrawShowcaseHud(
+                        worldMap,
+                        raymarchActive: false,
+                        showcaseCutawayEnabled,
+                        showcaseCutHeightMeters);
 
                 long menuStarted = Stopwatch.GetTimestamp();
                 menu.Draw();
@@ -786,10 +815,14 @@ public static class RaylibTerrainViewer
         }
     }
 
-    private static void DrawShowcaseHud(WorldMap worldMap, bool raymarchActive)
+    private static void DrawShowcaseHud(
+        WorldMap worldMap,
+        bool raymarchActive,
+        bool cutawayEnabled,
+        float cutHeightMeters)
     {
-        DrawRectangle(14, 14, 760, 132, new Color(8, 12, 18, 222));
-        DrawRectangle(14, 14, 4, 132, new Color(86, 154, 190, 255));
+        DrawRectangle(14, 14, 790, 154, new Color(8, 12, 18, 222));
+        DrawRectangle(14, 14, 4, 154, new Color(86, 154, 190, 255));
 
         DrawText(
             "RIMCLONE / 3D VOXEL TERRAIN LAB",
@@ -806,8 +839,13 @@ public static class RaylibTerrainViewer
             $"WORLD {worldMap.TileWidth}x{worldMap.TileHeight} m | CPU EDIT DATA {worldMap.Voxels.EstimatedStorageBytes / (1024f * 1024f):0.0} MiB",
             30, 99, 14, Color.LightGray);
         DrawText(
+            $"CUT {(cutawayEnabled ? "ON" : "OFF")} @ {cutHeightMeters:0.0} m | F1 TOGGLE | CTRL+WHEEL HEIGHT",
+            30, 121, 13, cutawayEnabled
+                ? new Color(118, 205, 160, 255)
+                : Color.LightGray);
+        DrawText(
             "F10 SWITCH BACKEND | WASD MOVE | SHIFT+RMB ORBIT | MMB PAN | WHEEL ZOOM | ESC MENU",
-            30, 122, 12, Color.LightGray);
+            30, 143, 12, Color.LightGray);
     }
 
     private static RenderLogMode NextRenderLogMode(RenderLogMode mode) =>
