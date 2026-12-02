@@ -2,19 +2,28 @@
 
 This directory contains the authoritative design and execution context for the next RimClone terrain-renderer implementation.
 
-## Read in this order
+## Space Engineers source model — start here
 
-0. [Space Engineers terrain function map](space-engineers-function-map.md) — source-grounded catalogue of VRage storage, editing, meshing, geometry queries, physics and navigation.
-1. [Space Engineers render pipeline](space-engineers-render-pipeline.md) — how clipmap requests become CPU triangles, render-cell batches, GPU buffers and draw calls.
-2. [VRage storage port](vrage-storage-port.md) — the independent RimClone implementation plan and acceptance gates.
-3. [Stride renderer integration](stride-renderer-integration.md) — migration status, runtime ownership, GPU page contract and acceptance gates.
+1. [Integrated terrain model](space-engineers-terrain-model.md) — the whole system: asteroid CSG and planetary cubemap sources, provider/overlay storage, meshing, physics, navigation and clipmap rendering.
+2. [Storage and octree files](space-engineers-storage-files.md) — per-file technology of storage API, macro tree, editable leaves, write cache and coordinates.
+3. [Generation and editing files](space-engineers-generation-files.md) — per-file technology of asteroid/planet generation, materials, brushes and world entities.
+4. [Geometry, physics and navigation files](space-engineers-geometry-files.md) — per-file technology of Dual Contouring, geometry caches, Havok and navmesh.
+5. [Render and GPU files](space-engineers-render-files.md) — per-file technology of active clipmap, request protocol, batches, GPU buffers and draw proxies.
+6. [Supporting, environment and legacy files](space-engineers-supporting-files.md) — remaining terrain-adjacent files, their role and which similarly named code is inactive.
 
-4. [Current implementation baseline](current-baseline.md) — what the branch actually does today, including limits and known defects.
-5. [Target architecture](target-architecture.md) — the chosen data model and rendering pipeline.
-6. [Performance and buffer contract](performance-contract.md) — memory ceilings, packet limits, backpressure and overflow behaviour.
-7. [Execution roadmap](execution-roadmap.md) — ordered implementation phases, tests and acceptance gates.
-8. [Phase-1 CI baseline](performance-results/phase-1-ci-baseline.md) — verified CPU geometry/packet results and their limits.
-9. [Procedural base raymarch parity](performance-results/procedural-base-raymarch-parity.md) — F10 prototype, exact field sampling, normal parity and known limits.
+## Supporting indexes and implementation plan
+
+7. [Function index](space-engineers-function-map.md) — quick member/method lookup only; it is not the architecture description.
+8. [Render flow summary](space-engineers-render-pipeline.md) — compact sequence diagram of the active render path.
+9. [VRage storage port](vrage-storage-port.md) — independent RimClone implementation stages and acceptance gates.
+10. [Stride renderer integration](stride-renderer-integration.md) — migration status, runtime ownership, GPU page contract and acceptance gates.
+
+11. [Current implementation baseline](current-baseline.md) — what the branch actually does today, including limits and known defects.
+12. [Target architecture](target-architecture.md) — the chosen data model and rendering pipeline.
+13. [Performance and buffer contract](performance-contract.md) — memory ceilings, packet limits, backpressure and overflow behaviour.
+14. [Execution roadmap](execution-roadmap.md) — ordered implementation phases, tests and acceptance gates.
+15. [Phase-1 CI baseline](performance-results/phase-1-ci-baseline.md) — verified CPU geometry/packet results and their limits.
+16. [Procedural base raymarch parity](performance-results/procedural-base-raymarch-parity.md) — F10 prototype, exact field sampling, normal parity and known limits.
 
 ## Current decision
 
@@ -38,4 +47,4 @@ The existing `feature/stride-terrain-renderer` branch remains the baseline and m
 
 The documents are a plan and a source-grounded audit, not a claim that the target renderer has already been implemented. The CPU geometry/packet, base-density/normal and sparse-edit atlas parity suites pass. The F10 experiment now samples sparse density/material overrides through a bounded edit atlas, but GLSL execution and GPU performance are not verified on the target GPU. The normal runtime path remains the fixed-step exposed-face renderer.
 
-When an older terrain document conflicts with these files, this directory's README, baseline, architecture and performance contract take precedence. Historical notes remain useful for understanding earlier experiments.
+When a compact summary conflicts with the source-grounded per-file documents and integrated terrain model, prefer the per-file documents and trace back to the linked source path. The function map is only an index.
