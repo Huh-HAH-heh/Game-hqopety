@@ -348,4 +348,6 @@ Planet / Asteroid entity
 - [Clipmap, render messages и GPU renderer](space-engineers-render-files.md)
 - [Planet/environment и supporting files](space-engineers-supporting-files.md)
 
+GPU material/shader technology описана отдельно в [per-file HLSL анализе](space-engineers-voxel-shaders.md): там разобраны TriplanarSingle/Multi, texture arrays, normal-based projection weights, dithering и Depth/GBuffer/Forward shader stages.
+
 Список имён методов находится в [функциональном индексе](space-engineers-function-map.md). Это только вспомогательный индекс, а не описание архитектуры.
