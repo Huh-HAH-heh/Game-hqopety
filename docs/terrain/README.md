@@ -10,26 +10,27 @@ This directory contains the authoritative design and execution context for the n
 4. [Geometry, physics and navigation files](space-engineers-geometry-files.md) — per-file technology of Dual Contouring, geometry caches, Havok and navmesh.
 5. [Render and GPU files](space-engineers-render-files.md) — per-file technology of active clipmap, request protocol, batches, GPU buffers and draw proxies.
 6. [Supporting, environment and legacy files](space-engineers-supporting-files.md) — remaining terrain-adjacent files, their role and which similarly named code is inactive.
+7. [Voxel HLSL material shaders](space-engineers-voxel-shaders.md) — triplanar projection, material texture arrays, voxel LOD/dithering and depth/GBuffer/forward shader paths.
 
 ## Supporting indexes and implementation plan
 
-7. [Function index](space-engineers-function-map.md) — quick member/method lookup only; it is not the architecture description.
-8. [Render flow summary](space-engineers-render-pipeline.md) — compact sequence diagram of the active render path.
-9. [VRage storage port](vrage-storage-port.md) — independent RimClone implementation stages and acceptance gates.
-10. [Stride renderer integration](stride-renderer-integration.md) — migration status, runtime ownership, GPU page contract and acceptance gates.
+8. [Function index](space-engineers-function-map.md) — quick member/method lookup only; it is not the architecture description.
+9. [Render flow summary](space-engineers-render-pipeline.md) — compact sequence diagram of the active render path.
+10. [VRage storage port](vrage-storage-port.md) — independent RimClone implementation stages and acceptance gates.
+11. [Stride renderer integration](stride-renderer-integration.md) — migration status, runtime ownership, GPU page contract and acceptance gates.
 
-11. [Current implementation baseline](current-baseline.md) — what the branch actually does today, including limits and known defects.
-12. [Target architecture](target-architecture.md) — the chosen data model and rendering pipeline.
-13. [Performance and buffer contract](performance-contract.md) — memory ceilings, packet limits, backpressure and overflow behaviour.
-14. [Execution roadmap](execution-roadmap.md) — ordered implementation phases, tests and acceptance gates.
-15. [Phase-1 CI baseline](performance-results/phase-1-ci-baseline.md) — verified CPU geometry/packet results and their limits.
-16. [Procedural base raymarch parity](performance-results/procedural-base-raymarch-parity.md) — F10 prototype, exact field sampling, normal parity and known limits.
+12. [Current implementation baseline](current-baseline.md) — what the branch actually does today, including limits and known defects.
+13. [Target architecture](target-architecture.md) — the chosen data model and rendering pipeline.
+14. [Performance and buffer contract](performance-contract.md) — memory ceilings, packet limits, backpressure and overflow behaviour.
+15. [Execution roadmap](execution-roadmap.md) — ordered implementation phases, tests and acceptance gates.
+16. [Phase-1 CI baseline](performance-results/phase-1-ci-baseline.md) — verified CPU geometry/packet results and their limits.
+17. [Procedural base raymarch parity](performance-results/procedural-base-raymarch-parity.md) — F10 prototype, exact field sampling, normal parity and known limits.
 
 ## Current decision
 
 The storage direction has changed: implement the Space Engineers 1 / VRage-style volumetric storage pipeline on the dedicated branch `feature/stride-vrage-voxel-storage`.
 
-Use the integrated model and all five per-file analysis documents as the Space Engineers source reference, then read [VRage storage port](vrage-storage-port.md) for RimClone's independent implementation stages. It supersedes the earlier sparse-brick target in [target architecture](target-architecture.md) for the new branch.
+Use the integrated model and all six per-file analysis documents as the Space Engineers source reference, then read [VRage storage port](vrage-storage-port.md) for RimClone's independent implementation stages. It supersedes the earlier sparse-brick target in [target architecture](target-architecture.md) for the new branch.
 
 The intended pipeline is:
 
