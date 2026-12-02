@@ -314,3 +314,21 @@ Planet detail modulation helper, связывает surface details планет
 - Эти файлы описывают генерацию/редактирование данных, но не GPU rendering; он разобран в space-engineers-render-files.md.
 - Полная реализация noise modules и native IsoMesher требует отдельного анализа.
 - Planet heightfield и asteroid arbitrary CSG — разные исходные модели. Их объединяет Storage API, но не формула генерации.
+
+
+## G. Планетарные ore deposits
+
+### 58. Sources/Sandbox.Game/Game/World/Generator/MyCompositeOrePlanetDeposit.cs
+
+Специализированная генерация рудных тел внутри планетарного слоя. Класс наследует MyCompositeShapeOreDeposit, получает base shape, seed, допустимый диапазон глубин и cumulative ore probabilities.
+
+Технология:
+- оценивает shell volume между minDepth/maxDepth;
+- из оценки выбирает число deposit volumes;
+- deterministic seed выбирает направление и глубину каждого deposit;
+- deposits адресуются в пространстве крупными 1000m sectors, чтобы быстро находить потенциальную рудную область по cell key;
+- внутри выбранной области создаётся CSG simple sphere случайного размера;
+- ore probability mapping выбирает тип руды, после чего подбирается конкретный material definition для этого ore type;
+- GetMaterialForPosition обращается только к cell, соответствующей координате точки, и возвращает материал, если точка внутри deposit shape.
+
+Это отдельный алгоритм распределения рудных тел. Он не заменяет MyPlanetMaterialProvider surface layer rules и не является material octree.
