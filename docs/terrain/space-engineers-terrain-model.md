@@ -341,12 +341,13 @@ Planet / Asteroid entity
 
 ## 11. Навигация по per-file анализу
 
-Сводная модель собрана по отдельным анализам:
+Сводная модель собрана по отдельным per-file анализам:
 - [Storage и координатные файлы](space-engineers-storage-files.md)
 - [Генерация, CSG, planet providers и editing](space-engineers-generation-files.md)
 - [Meshing, geometry cache, physics и navigation](space-engineers-geometry-files.md)
 - [Clipmap, render messages и GPU renderer](space-engineers-render-files.md)
-- [Planet/environment и supporting files](space-engineers-supporting-files.md)
+- [Planet/environment, network, debug и legacy файлы](space-engineers-supporting-files.md)
+- [Voxel HLSL materials и terrain draw shaders](space-engineers-voxel-shaders.md)
 
 GPU material/shader technology описана отдельно в [per-file HLSL анализе](space-engineers-voxel-shaders.md): там разобраны TriplanarSingle/Multi, texture arrays, normal-based projection weights, dithering и Depth/GBuffer/Forward shader stages.
 
