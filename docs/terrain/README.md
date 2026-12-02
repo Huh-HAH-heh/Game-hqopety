@@ -29,7 +29,7 @@ This directory contains the authoritative design and execution context for the n
 
 The storage direction has changed: implement the Space Engineers 1 / VRage-style volumetric storage pipeline on the dedicated branch `feature/stride-vrage-voxel-storage`.
 
-Use the two Space Engineers analysis documents as the source reference, then read [VRage storage port](vrage-storage-port.md) for RimClone's independent implementation stages. It supersedes the earlier sparse-brick target in [target architecture](target-architecture.md) for the new branch.
+Use the integrated model and all five per-file analysis documents as the Space Engineers source reference, then read [VRage storage port](vrage-storage-port.md) for RimClone's independent implementation stages. It supersedes the earlier sparse-brick target in [target architecture](target-architecture.md) for the new branch.
 
 The intended pipeline is:
 
