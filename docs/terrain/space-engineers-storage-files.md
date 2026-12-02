@@ -260,3 +260,11 @@ Shape обязана поддерживать:
 7. отдельные derived caches для render, collision и navigation.
 
 RimClone может добавить дополнительные игровые spatial channels, но каждому потребуется формальная семантика редукции. Flags OR, biome majority, ore dominant material или temperature range — это разные правила, и ни одно нельзя оставлять неявным.
+
+
+## G. Дополнительный CSG primitive
+
+### 24. Sources/Sandbox.Game/Engine/Voxels/Storage/MyCsgSimpleSphere.cs
+
+Упрощённая sphere SDF: distance = distance from center − radius, нормализованный по LOD voxel size. Реализация содержит лёгкую containment classification и используется как простой CSG shape без полного набора macro/detail параметров обычного MyCsgSphere. Это всё равно математическая форма, а не сохранённая сетка треугольников.
+
