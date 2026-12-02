@@ -2,7 +2,7 @@
 
 Status: **architecture selected; Stage A is committed as an isolated storage primitive with regression cases. Stage B (macro tree + providers + 16³ editable leaves) and runtime migration are not implemented yet.**
 
-Reference: the public, archived Space Engineers 1 source tree from Keen Software House. That archive is from 2022 and is not a claim about every detail of the current commercial game. See [the source-grounded function map](space-engineers-function-map.md) and [the complete render-pipeline walkthrough](space-engineers-render-pipeline.md) before implementing this port.
+Reference: the public, archived Space Engineers 1 source tree from Keen Software House. That archive is from 2022 and is not a claim about every detail of the current commercial game. Read the [integrated Space Engineers terrain model](space-engineers-terrain-model.md) and the [per-file source analyses](space-engineers-storage-files.md), [generation/editing](space-engineers-generation-files.md), [geometry/physics/navigation](space-engineers-geometry-files.md), [render/GPU](space-engineers-render-files.md) and [supporting/environment/legacy](space-engineers-supporting-files.md) before implementing this port.
 
 ## 1. Non-negotiable direction
 
@@ -22,7 +22,7 @@ The implementation must preserve:
 
 ## 2. What VRage actually does
 
-The reference implementation is not one dense 3D array and not a terrain mesh database.
+The reference implementation is not one dense 3D array and not a terrain mesh database. It also has two distinct procedural base paths: asteroid provider uses seeded CSG filled/removed shapes plus macro/detail noise and ore deposits; planet provider uses a spherical base plus six-face height cubemap and separate material/biome/ore rules. Both feed the same storage API. The planet provider should not be described as a general 3D cave SDF; local arbitrary caves/edits live in the editable storage overlay.
 
 Relevant Space Engineers 1 source files:
 
@@ -31,6 +31,8 @@ Relevant Space Engineers 1 source files:
 - Sources/Sandbox.Game/Engine/Voxels/Storage/MyOctreeNode.cs
 - Sources/Sandbox.Game/Engine/Voxels/Storage/MyMicroOctreeLeaf.cs
 - Sources/Sandbox.Game/Engine/Voxels/Storage/MyProviderLeaf.cs
+- Sources/Sandbox.Game/Game/World/Generator/MyCompositeShapeProvider.cs
+- Sources/Sandbox.Game/Engine/Voxels/Planet/MyPlanetStorageProvider.cs
 - Sources/Sandbox.Game/Engine/Voxels/MyDualContouringMesher.cs
 - Sources/Sandbox.Game/Engine/Voxels/MyVoxelGeometry.cs
 
