@@ -112,7 +112,7 @@ MyClipmap.Update получает camera position, camera forward и far plane. 
 - направление камеры заметно изменилось;
 - storage/clipmap был инвалидирован.
 
-При обычном обновлении проходят LOD-уровни от дальних к ближним, вычисляют видимую область, удаляют больше не нужные cells и обновляют состояние тех, которые должны находиться в сцене.
+При обычном обновлении проходят LOD-уровни от дальних к ближним, вычисляют camera-centered range для каждого LOD, удаляют больше не нужные cells и обновляют состояние тех, которые должны находиться в сцене. В этом открытом snapshot детальная per-cell проверка AABB через camera frustum внутри DoClipping закомментирована; фактически важны LOD range, clipmap bounds, pruning callback (storage intersection) и последующая scene culling. Поэтому нельзя описывать этот конкретный код как безусловную CPU frustum-проверку каждого render cell.
 
 При изменениях (например, бурении) LOD0 получает повышенный приоритет на первом проходе: обновляется ближняя/детальная геометрия, а затем остальные уровни.
 
@@ -339,7 +339,7 @@ MyVoxelRenderableComponent переводит cell mesh в render proxies:
 - отдельный proxy используется для depth;
 - AddToRenderables / MoveRenderableAABB добавляет объект в пространственное culling tree.
 
-Далее cell участвует в обычных render passes движка. Видеокарта получает индексированную треугольную геометрию, выполняет vertex transform, материал/текстурные выборки и rasterization. Clipmap/scene culling не требует пересматривать каждый triangle на CPU каждый кадр.
+Далее cell участвует в обычных render passes движка. Видеокарта получает индексированную треугольную геометрию, выполняет vertex transform, материал/текстурные выборки и rasterization. Clipmap range selection, optional pruning и scene culling позволяют не пересматривать каждый triangle на CPU каждый кадр. Не следует приписывать этой версии активную per-cell frustum AABB test: соответствующий фрагмент в DoClipping закомментирован.
 
 ## 11. Что происходит после редактирования мира
 
