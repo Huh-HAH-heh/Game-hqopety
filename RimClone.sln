@@ -18,6 +18,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "World", "World\World.csproj
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Render.Raylib.Tests", "Render.Raylib.Tests\Render.Raylib.Tests.csproj", "{A9F8BC0A-1EE8-4E91-9166-6B4C1E2B7E19}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "TerrainShowcase", "Experiments\TerrainShowcase\TerrainShowcase.csproj", "{E140A6DF-7BCF-4A84-8B6B-2037ADFA1F89}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -56,6 +58,10 @@ Global
 		{A9F8BC0A-1EE8-4E91-9166-6B4C1E2B7E19}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A9F8BC0A-1EE8-4E91-9166-6B4C1E2B7E19}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A9F8BC0A-1EE8-4E91-9166-6B4C1E2B7E19}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E140A6DF-7BCF-4A84-8B6B-2037ADFA1F89}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E140A6DF-7BCF-4A84-8B6B-2037ADFA1F89}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E140A6DF-7BCF-4A84-8B6B-2037ADFA1F89}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E140A6DF-7BCF-4A84-8B6B-2037ADFA1F89}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
