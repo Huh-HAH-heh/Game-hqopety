@@ -277,3 +277,31 @@ Legacy handler interface с дополнительными merge hooks. Active R
 - оставшиеся entity/environment/debug/network/legacy файлы — этот документ.
 
 Файлы с похожими названиями не обязательно относятся к одной системе. В частности, model triangle octree, volume sparse octree, geometry triangle octree, 2D planet environment clipmap и 3D terrain clipmap — пять различных технологий.
+
+
+## J. Дополнительные direct-source файлы, пропущенные в первом разборе
+
+### 57. Sources/Sandbox.Game/Engine/Voxels/IMyVoxelDrawable.cs
+
+Game/render bridge contract. Описывает минимальные свойства сущности, которые нужны terrain renderer: IMyStorage, size, world/local origin, orientation, storage min, render component и clipmap scale group. MyRenderComponentVoxelMap работает с этим контрактом, чтобы не зависеть от конкретного типа entity MyVoxelMap или MyPlanet.
+
+### 58. Sources/Sandbox.Game/Engine/Voxels/MyCubemapHelpers.cs
+
+Основной engine-side cubemap coordinate mapping для planet volume provider. По 3D local position определяет face, строит UV/sample coordinates, переводит координаты на заданную face, вычисляет forward/up и пересечения face borders. Этот файл используется геометрическими planet provider calculations. Он отдельный от Game/Entities/Planet/MyPlanetCubemapHelper.cs, который обслуживает game/sector/environment coordinate operations.
+
+### 59. Sources/Sandbox.Game/Engine/Voxels/Storage/MyCsgSimpleSphere.cs
+
+Упрощённый CSG sphere primitive. Вычисляет distance от центра минус radius и содержит облегчённую bounds classification. Не является основным complex sphere provider; это лёгкий вариант фигуры для случаев без полного macro/detail modulation.
+
+### 60. Sources/Sandbox.Game/Game/EntityComponents/Renders/MyRenderComponentDebrisVoxel.cs
+
+Render component отдельного voxel debris object. Передаёт debris material index и texture coordinate scale/offset в render object. Это visual representation обломка, не clipmap terrain renderer.
+
+### 61. Sources/Sandbox.Game/Game/WorldEnvironment/Definitions/MyVoxelMapCollectionDefinition.cs
+
+Runtime definition набора voxel-map environment prefabs. Хранит выбор storage files и material modifiers, из которых MyVoxelMapEnvironmentProxy создаёт отдельные мелкие voxel entities на planet surface.
+
+### 62. Sources/Sandbox.Game/Game/WorldEnvironment/ObjectBuilders/MyObjectBuilder_VoxelMapCollectionDefinition.cs
+
+Сериализуемый data format этой коллекции environment voxel map definitions. Это content configuration, а не storage payload.
+
