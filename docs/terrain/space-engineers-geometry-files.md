@@ -40,6 +40,10 @@ Thread-static контекст material/occlusion sampling при contouring. Ф
 
 Это не хранилище материалов и не генератор: это scoped per-thread metadata, связывающая mesher и provider material calculations.
 
+### Дополнительный конфигурационный файл mesher
+
+`Sources/Sandbox.Game/Game/MyPerGameSettings.cs` выбирает конкретную реализацию `IMyIsoMesher` для игры. В открытом snapshot default — `MyDualContouringMesher`; `MyMarchingCubesMesher` оставлен рядом как альтернативная реализация, но его назначение закомментировано. Это точка конфигурации, из которой `MyPrecalcComponent.IsoMesher` получает thread-local экземпляр выбранного mesher.
+
 ## B. Surface reconstruction алгоритмы
 
 ### 5. Sources/Sandbox.Game/Engine/Voxels/MyDualContouringMesher.cs
