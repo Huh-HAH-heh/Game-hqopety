@@ -30,11 +30,44 @@ public static class RaylibTerrainViewer
         FlattenPlane
     }
 
-    public static void Run(WorldMap worldMap)
+    public static void Run(WorldMap worldMap) =>
+        RunInternal(
+            worldMap,
+            startWithBaseRaymarch: false,
+            persistVoxelEdits: true,
+            showcaseMode: false);
+
+    public static void RunShowcase(WorldMap worldMap) =>
+        RunInternal(
+            worldMap,
+            startWithBaseRaymarch: true,
+            persistVoxelEdits: false,
+            showcaseMode: true);
+
+    private static void RunInternal(
+        WorldMap worldMap,
+        bool startWithBaseRaymarch,
+        bool persistVoxelEdits,
+        bool showcaseMode)
     {
         ArgumentNullException.ThrowIfNull(worldMap);
 
         RaylibViewerSettings settings = RaylibViewerSettings.Load();
+        if (showcaseMode)
+        {
+            settings.WindowWidth = 1440;
+            settings.WindowHeight = 900;
+            settings.Fullscreen = false;
+            settings.TargetFps = 144;
+            settings.TerrainMode = TerrainRenderMode.Voxel;
+            settings.CameraMode = RaylibCameraMode.Rts;
+            settings.RenderLoggingEnabled = true;
+            settings.LogMode = RenderLogMode.FrameSummary;
+            settings.ShowPerformanceStats = true;
+            settings.ShowControls = true;
+            settings.ShowCaveCoordinates = false;
+        }
+
         settings.CutawayEnabled = false;
         settings.Save();
         using TerrainPipelineLogger renderLogger = new(
@@ -44,16 +77,19 @@ public static class RaylibTerrainViewer
             $"terrainMode={settings.TerrainMode} enabled={settings.RenderLoggingEnabled} mode={settings.LogMode} path=\"{renderLogger.LogPath}\"");
 
         string voxelSavePath = GetVoxelSavePath();
-        try
+        if (persistVoxelEdits)
         {
-            if (worldMap.LoadVoxelEdits(voxelSavePath))
-                Console.WriteLine($"[Voxel] Restored edited chunks: {voxelSavePath}");
-        }
-        catch (Exception exception)
-        {
-            Console.Error.WriteLine(
-                $"[Voxel] Could not load terrain edits from '{voxelSavePath}': {exception.Message}");
-            renderLogger.Error("VOXEL_SAVE_LOAD_FAILED", exception.ToString());
+            try
+            {
+                if (worldMap.LoadVoxelEdits(voxelSavePath))
+                    Console.WriteLine($"[Voxel] Restored edited chunks: {voxelSavePath}");
+            }
+            catch (Exception exception)
+            {
+                Console.Error.WriteLine(
+                    $"[Voxel] Could not load terrain edits from '{voxelSavePath}': {exception.Message}");
+                renderLogger.Error("VOXEL_SAVE_LOAD_FAILED", exception.ToString());
+            }
         }
 
         long savedVoxelVersion = worldMap.Voxels.Version;
@@ -74,7 +110,9 @@ public static class RaylibTerrainViewer
         InitWindow(
             settings.WindowWidth,
             settings.WindowHeight,
-            "RimClone | Raylib Terrain Viewer");
+            showcaseMode
+                ? "RimClone | 3D Voxel Terrain Showcase"
+                : "RimClone | Raylib Terrain Viewer");
         renderLogger.Write(RenderLogMode.ErrorsOnly, "WINDOW_READY", $"width={GetScreenWidth()} height={GetScreenHeight()} monitor={GetCurrentMonitor()}");
 
         // Monitor queries require an initialized window/graphics context.
@@ -108,6 +146,17 @@ public static class RaylibTerrainViewer
 
         OrbitCameraController camera = new(terrain);
         camera.ApplySettings(settings);
+        if (showcaseMode)
+        {
+            camera.FocusOn(
+                new Vector3(
+                    terrain.WorldWidth * 0.5f,
+                    23f,
+                    terrain.WorldDepth * 0.5f),
+                distance: 190f,
+                pitchRadians: 1.05f);
+        }
+
         RaylibPauseMenu menu = new(settings);
         RaylibLayerSlicePanel layerPanel = new();
         RaylibTerrainRenderer? renderer = null;
@@ -134,11 +183,23 @@ public static class RaylibTerrainViewer
 
         try
         {
-            renderer = new RaylibTerrainRenderer(
-                terrain,
-                settings.Palette,
-                settings.TerrainMode,
-                renderLogger);
+            if (startWithBaseRaymarch)
+            {
+                baseRaymarchRenderer = new ProceduralBaseRaymarchRenderer(
+                    worldMap,
+                    settings.Palette,
+                    renderLogger);
+                baseRaymarchActive = true;
+            }
+            else
+            {
+                renderer = new RaylibTerrainRenderer(
+                    terrain,
+                    settings.Palette,
+                    settings.TerrainMode,
+                    renderLogger);
+            }
+
             int appliedPaletteRevision = menu.PaletteRevision;
 
             Console.WriteLine(
@@ -583,7 +644,8 @@ public static class RaylibTerrainViewer
                         $"voxelVersion={worldMap.Voxels.Version} elapsedMs={Stopwatch.GetElapsedTime(syncStarted).TotalMilliseconds:0.000}");
 
                 long currentVoxelVersion = worldMap.Voxels.Version;
-                if (currentVoxelVersion != savedVoxelVersion &&
+                if (persistVoxelEdits &&
+                    currentVoxelVersion != savedVoxelVersion &&
                     GetTime() - lastVoxelSaveTime >= 1.25d)
                 {
                     try
@@ -616,9 +678,12 @@ public static class RaylibTerrainViewer
                         GetScreenHeight(),
                         cutEnabled: false,
                         cutHeightMeters: menu.Settings.CutawayHeightMeters);
-                    DrawText(
-                        "EXPERIMENTAL BASE + EDIT ATLAS | VOXEL EDITING OFF | F10: RETURN",
-                        18, 18, 16, new Color(255, 190, 64, 255));
+                    if (showcaseMode)
+                        DrawShowcaseHud(worldMap, raymarchActive: true);
+                    else
+                        DrawText(
+                            "EXPERIMENTAL BASE + EDIT ATLAS | VOXEL EDITING OFF | F10: RETURN",
+                            18, 18, 16, new Color(255, 190, 64, 255));
                 }
                 else
                 {
@@ -639,7 +704,7 @@ public static class RaylibTerrainViewer
                         $"rebuilt={(baseRaymarchActive ? 0 : renderer!.RebuiltRegions)}");
 
                 double hudMs = 0d;
-                if (menu.ShowHud && !baseRaymarchActive)
+                if (menu.ShowHud && !baseRaymarchActive && !showcaseMode)
                 {
                     long hudStarted = Stopwatch.GetTimestamp();
                     DrawHud(
@@ -660,7 +725,7 @@ public static class RaylibTerrainViewer
                 }
 
                 double layerPanelMs = 0d;
-                if (!menu.IsOpen && !baseRaymarchActive)
+                if (!menu.IsOpen && !baseRaymarchActive && !showcaseMode)
                 {
                     long layerStarted = Stopwatch.GetTimestamp();
                     layerPanel.Draw(menu.Settings, maximumCutHeight, menu.HudFont);
@@ -668,6 +733,9 @@ public static class RaylibTerrainViewer
                     if (renderLogger.IsEnabled(RenderLogMode.Detailed))
                         renderLogger.Write(RenderLogMode.Detailed, "RENDER_PASS", $"name=layer-panel elapsedMs={layerPanelMs:0.000}");
                 }
+
+                if (showcaseMode && !baseRaymarchActive)
+                    DrawShowcaseHud(worldMap, raymarchActive: false);
 
                 long menuStarted = Stopwatch.GetTimestamp();
                 menu.Draw();
@@ -694,7 +762,8 @@ public static class RaylibTerrainViewer
         finally
         {
             renderLogger.Write(RenderLogMode.ErrorsOnly, "VIEWER_STOP", $"voxelVersion={worldMap.Voxels.Version}");
-            if (worldMap.Voxels.Version != savedVoxelVersion)
+            if (persistVoxelEdits &&
+                worldMap.Voxels.Version != savedVoxelVersion)
             {
                 try
                 {
@@ -715,6 +784,30 @@ public static class RaylibTerrainViewer
             renderer?.Dispose();
             CloseWindow();
         }
+    }
+
+    private static void DrawShowcaseHud(WorldMap worldMap, bool raymarchActive)
+    {
+        DrawRectangle(14, 14, 760, 132, new Color(8, 12, 18, 222));
+        DrawRectangle(14, 14, 4, 132, new Color(86, 154, 190, 255));
+
+        DrawText(
+            "RIMCLONE / 3D VOXEL TERRAIN LAB",
+            30, 24, 20, Color.RayWhite);
+        DrawText(
+            raymarchActive
+                ? "BACKEND: FULLSCREEN RAYMARCH / ONE DRAW"
+                : "BACKEND: VOXEL MESH / CACHED GEOMETRY",
+            30, 52, 16, new Color(255, 194, 96, 255));
+        DrawText(
+            $"FPS {GetFPS()} | FRAME {GetFrameTime() * 1000f:0.00} ms | EDIT BRICKS {worldMap.Voxels.EditedChunkStorageCount}",
+            30, 77, 15, Color.RayWhite);
+        DrawText(
+            $"WORLD {worldMap.TileWidth}x{worldMap.TileHeight} m | CPU EDIT DATA {worldMap.Voxels.EstimatedStorageBytes / (1024f * 1024f):0.0} MiB",
+            30, 99, 14, Color.LightGray);
+        DrawText(
+            "F10 SWITCH BACKEND | WASD MOVE | SHIFT+RMB ORBIT | MMB PAN | WHEEL ZOOM | ESC MENU",
+            30, 122, 12, Color.LightGray);
     }
 
     private static RenderLogMode NextRenderLogMode(RenderLogMode mode) =>

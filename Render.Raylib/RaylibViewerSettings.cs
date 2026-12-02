@@ -300,6 +300,11 @@ internal sealed class RaylibViewerSettings
 
     public static string GetSettingsPath()
     {
+        string? configuredPath =
+            Environment.GetEnvironmentVariable("RIMCLONE_VIEWER_SETTINGS_PATH");
+        if (!string.IsNullOrWhiteSpace(configuredPath))
+            return Path.GetFullPath(configuredPath);
+
         string root = Environment.GetFolderPath(
             Environment.SpecialFolder.LocalApplicationData);
 
