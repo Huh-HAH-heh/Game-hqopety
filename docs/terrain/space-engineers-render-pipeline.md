@@ -146,7 +146,7 @@ LodLevel поддерживает Dithering:
 
 ### 4.5 Кэш render cells
 
-MyClipmap хранит CellsCache (Active clipmap CellsCache — LRU capacity 32768 (см. Sources/VRage.Render/Voxels/MyClipmap.Update.cs). Отдельный IsoMeshCache capacity 4096 объявлен в MyPrecalcJobRender, но UseIsoCache по умолчанию false.nder дополнительно объявлен IsoMeshCache с capacity 4096, но UseIsoCache по умолчанию false в рассмотренном файле. Его нельзя считать всегда включённой частью runtime.
+Active MyClipmap хранит CellsCache — LRU capacity 32768 (см. Sources/VRage.Render/Voxels/MyClipmap.Update.cs). Отдельно в MyPrecalcJobRender объявлен IsoMeshCache capacity 4096, но UseIsoCache по умолчанию false в этом snapshot. Это два разных кэша: первый хранит clipmap cell state/objects, второй мог бы хранить CPU iso meshes.
 
 ### 4.6 RequestCollector
 
