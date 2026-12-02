@@ -2,7 +2,7 @@
 
 Status: **architecture selected; Stage A is committed as an isolated storage primitive with regression cases. Stage B (macro tree + providers + 16³ editable leaves) and runtime migration are not implemented yet.**
 
-Reference: the public, archived Space Engineers 1 source tree from Keen Software House. That source archive is from 2022 and is not a claim about every detail of the current commercial game.
+Reference: the public, archived Space Engineers 1 source tree from Keen Software House. That archive is from 2022 and is not a claim about every detail of the current commercial game. See [the source-grounded function map](space-engineers-function-map.md) and [the complete render-pipeline walkthrough](space-engineers-render-pipeline.md) before implementing this port.
 
 ## 1. Non-negotiable direction
 
@@ -38,7 +38,7 @@ Relevant Space Engineers 1 source files:
 
 MyOctreeStorage maintains separate node and leaf collections for Content and Material. A content write does not mutate the material tree, and a material paint does not rewrite density.
 
-The RimClone port keeps this separation. Additional channels are also separate trees or leaf attributes; they are not packed into the density byte.
+The RimClone port keeps this Content/Material separation. Important correction: the inspected VRage source has no third game-flags octree next to Content and Material. Occlusion exists as requested data, but in the planet provider it is calculated/read through the material provider. Any RimClone Flags/Ore/Biome channels are a deliberate extension with their own aggregation rules, not a native VRage subsystem.
 
 ### 2.2 Compact octree nodes
 
@@ -71,7 +71,7 @@ MyOctreeNode does not use one generic average for every channel:
 
 - Content uses a signed-distance-aware reduction. At higher levels it averages; near the isosurface it preserves a signed-distance estimate and scales it for the larger cell size.
 - Material uses a histogram and selects the most frequent non-null material.
-- Other channels need explicit reduction rules. Flags use bitwise OR in the initial RimClone extension; channels such as biome or ore data may need their own provider or aggregation policy.
+- There is no third Flags octree in the inspected SE1 storage. Other RimClone channels need explicit reduction rules. A bitwise-OR Flags channel is a project-specific extension, not a feature copied from VRage.
 
 This is why Content and Material must not be merged into a single packed value.
 
@@ -131,7 +131,7 @@ Implement the complete storage shape:
 - bounded range reads at native and coarser LODs;
 - local change bounds and revision counters.
 
-Keep an additional Flags channel separate. Its default aggregation is OR, but do not assume that rule is correct for every future spatial data type.
+If RimClone needs a Flags/Ore/Biome channel, add it as an explicitly documented extension. Its aggregation might be OR, dominant value, weighted blend or provider-derived; do not attribute that third octree to Space Engineers.
 
 ### Stage C — migration of the current world
 
