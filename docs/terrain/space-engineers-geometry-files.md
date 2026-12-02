@@ -241,3 +241,19 @@ Navmesh не рендерится как terrain surface и не заменяе�
 5. Navigation должен сшивать топологию через cell boundaries, а не использовать render batches.
 6. При изменении Content может быть нужно перестроить все три derived systems, но каждая инвалидирует собственный минимальный диапазон.
 7. Для RimClone у каждой из них нужен отдельный revision/version key и собственный memory budget.
+
+## H. Native mesher — boundary to the closed binary
+
+В source snapshot MyDualContouringMesher является orchestration layer: он читает bounded Content/Material, подготавливает halo и вызывает native IsoMesher. C# source не содержит тело native surface solver.
+
+Дополнительная публичная реконструкция [ABI и повторного использования](space-engineers-native-iso-mesher.md) показывает SE1 exports:
+- IsoMesher_Calculate(mesh, numSamples, content, material);
+- IsoMesher_CalculateMaterials(mesh, numSamples, content, material, materialOverride);
+- VrVoxelMesh_Create / Clear / Release;
+- VrVoxelMesh_GetVertexCount / GetTriangleCount;
+- VrVoxelMesh_GetMeshData для bulk copy positions, normals, materials, cells, color и triangles.
+
+Это принципиально меняет оценку интеграции: существует узкая граница между CPU native mesher и внешним render backend. RimClone потенциально может использовать оригинальный mesher, получить геометрию в обычные CPU массивы и оставить Storage, cache, GPU lifetime и Stride/Raylib под собственным контролем.
+
+Однако найденный архивный DLL — x86, а нужен Bin64 native build. Современная Bin64 пара существует в установленной игре; ABI нужно подтвердить именно на ней. Публичная проверка standalone VrPlanetShape не доказывает, что IsoMesher не зависит от engine-specific setup. До успешного отдельного probe нативный reuse остаётся перспективным, но непроверенным вариантом.
+
