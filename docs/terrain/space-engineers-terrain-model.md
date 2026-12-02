@@ -213,6 +213,14 @@ MyDualContouringMesher:
 
 Native VRage.Native.IsoMesher не раскрыт в C# archive. Из wrapper достоверны входы, стадийность и выходной формат, но не все внутренние детали QEF/solver.
 
+### 5.1.1. Native ABI и возможность повторного использования
+
+C#-обвязка — не сам алгоритм: она вызывает exports нативной VRage.Native.dll. Публичный SE1 C++ forwarder показывает IsoMesher_Calculate / IsoMesher_CalculateMaterials, native mesh lifecycle VrVoxelMesh_Create/Clear/Release и bulk extraction VrVoxelMesh_GetMeshData. Это позволяет рассматривать native mesher отдельно от VRage renderer: его результат можно скопировать в свои CPU arrays и передать Raylib/Stride.
+
+Старый официальный source snapshot содержит только x86 DLL, но современная SE1 установка поставляет Bin64/VRage.Native.dll и Bin64/VRage.NativeWrapper.dll. Внешний проект DeepEngineers уже вызывает часть native planet API из 64-bit процесса без запуска игры; для IsoMesher ещё нужен собственный probe.
+
+Подробный разбор ABI, layout выходных буферов, версионных оговорок и плана изолированного теста: [Native IsoMesher — ABI и повторное использование](space-engineers-native-iso-mesher.md). Не смешивать старый SE1 wrapper и более поздние decompiled VRage API: их object lifecycle и сигнатуры могут различаться.
+
 ### 5.2. Marching Cubes — альтернативный путь
 
 MyMarchingCubesMesher виден в C#:
@@ -335,7 +343,7 @@ Planet / Asteroid entity
 
 ## 10. Границы достоверности
 
-- Внутренний native implementation VRage.Native.IsoMesher.Calculate/CalculateMaterials не раскрыт в этих C# файлах. Известны contract, inputs и output buffers, но не полный internal surface solver.
+- Внутренний native implementation VRage.Native.IsoMesher.Calculate/CalculateMaterials не раскрыт в C# source. ABI и output layout частично восстановлены по публичному SE1 forwarder, но internal surface solver/QEF и runtime поведение актуальной x64 DLL ещё не проверены.
 - Часть asteroid/planet generator data загружается из definitions и noise modules; для точного повторения генерации нужно дополнительно разбирать загрузку generator definitions/assets.
 - Это архивный публичный source snapshot; он не подтверждает все детали более новых закрытых сборок.
 
@@ -348,6 +356,7 @@ Planet / Asteroid entity
 - [Clipmap, render messages и GPU renderer](space-engineers-render-files.md)
 - [Planet/environment, network, debug и legacy файлы](space-engineers-supporting-files.md)
 - [Voxel HLSL materials и terrain draw shaders](space-engineers-voxel-shaders.md)
+- [Native IsoMesher ABI и возможность повторного использования](space-engineers-native-iso-mesher.md)
 
 GPU material/shader technology описана отдельно в [per-file HLSL анализе](space-engineers-voxel-shaders.md): там разобраны TriplanarSingle/Multi, texture arrays, normal-based projection weights, dithering и Depth/GBuffer/Forward shader stages.
 
