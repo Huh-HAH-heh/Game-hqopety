@@ -50,7 +50,7 @@ SteamDB показывает изменения обеих DLL в SE1 Hotfix 1.2
 
 ## 3. Публично восстановленный native ABI SE1
 
-В [CometWorks/linux-native-wrappers/src/VRageNative.cpp](https://github.com/CometWorks/linux-native-wrappers/blob/main/src/VRageNative.cpp) описаны функции, которые forwarder находит в оригинальной VRage.Native.dll.
+В [CometWorks/linux-native-wrappers/src/VRageNative.cpp](https://github.com/CometWorks/linux-native-wrappers/blob/main/src/VRageNative.cpp) приведена независимая community-реконструкция функций, которые forwarder динамически разрешает в оригинальной VRage.Native.dll. Это не официальный ABI contract Keen и не доказательство, что каждая сигнатура совпадает со всеми версиями игры. Используем её как сильную карту для проверки через GetProcAddress и runtime probe.
 
 Ключевые сигнатуры:
 
@@ -154,6 +154,8 @@ void VrVoxelMesh_GetMeshData(
 
 Это подтверждает автономность **planet shape API** и жизнеспособность модели «локальная Bin64 DLL → прямой native call → собственная проверка». Но это ещё не тест IsoMesher. У него другой объектный контракт, и его надо проверить отдельно.
 
+Этот проект проверяет planet shape API, а не IsoMesher_Calculate; в его опубликованных тестах также нет подтверждённого end-to-end теста native IsoMesher. Поэтому standalone planet вызов доказывает только, что native DLL в принципе можно использовать вне игрового renderer, но не заменяет наш mesher probe.
+
 ## 5. Более поздний wrapper API: полезен как подтверждение архитектуры, не как бинарная спецификация SE1
 
 В публичном decompiled project [stpc-org/env__se_dev](https://github.com/stpc-org/env__se_dev) найден более поздний вариант Dual Contouring pipeline:
@@ -247,3 +249,5 @@ VrVoxelMesh_Release(mesh)
 Если probe проходит — использовать оригинальный mesher как CPU backend, сохранив собственные storage, revision/hash mesh cache, материализацию GPU buffers, rendering, clipping и editing. Если native библиотека требует слишком много игровых зависимостей или экспорт несовместим, только тогда восстанавливать собственный solver по дополнительному дизассемблированию.
 
 На текущем этапе подтверждён внешний контракт и существование автономных native вызовов, но **успешный вызов IsoMesher ещё не заявляется**.
+
+Текущий x64 game binary не включён в открытый source tree. Для реального дизассемблирования и runtime проверки нужны exports/бинарник из локального Bin64; старый x86 файл из архива нельзя считать заменой.
