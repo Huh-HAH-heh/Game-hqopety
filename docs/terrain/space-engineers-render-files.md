@@ -305,3 +305,16 @@ Active Render11 path реализует IMyClipmapCellHandler в MyClipmapHandle
 11. Обычная Render11 geometry pipeline рисует triangles.
 
 Главный вывод: render cell — это уже готовый GPU-friendly пакет треугольников. Storage остаётся отделённым от render thread и не передаёт видеокарте сырые воксели.
+
+
+## I. Active clipmap interfaces — exact compiled file paths
+
+### 33. Sources/VRage.Render/Voxels/IMyClipmapCell.cs
+
+Active interface used by the compiled VRageRender.Voxels clipmap. It defines mesh update, world matrix update, dithering and validity. This is the contract implemented by Render11 MyClipmapCellProxy.
+
+### 34. Sources/VRage.Render/Voxels/IMyClipmapCellHandler.cs
+
+Active render-side factory/lifecycle contract: create/delete cell, add/remove from scene, GetTime and UpdateMesh. Active implementation is MyClipmapHandler in VRage.Render11.
+
+These are separate files from the legacy interfaces under Sources/VRage/Voxels, which are not part of the active compiled clipmap implementation.
