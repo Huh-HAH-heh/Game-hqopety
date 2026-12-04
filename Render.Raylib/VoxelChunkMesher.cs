@@ -879,6 +879,7 @@ internal static class VoxelChunkMesher
         for (int i = 0; i < ranges.Length; i++) ranges[i] = new();
 
         Vector3[]? v = null, n = null;
+        Vector2[]? uv2 = null;
         byte[]? c = null;
         ushort[]? ix = null;
         ushort[]? tm = null, tf = null;
@@ -892,6 +893,7 @@ internal static class VoxelChunkMesher
             if (v != null) return;
             v = ArrayPool<Vector3>.Shared.Rent(MaximumVerticesPerMesh);
             n = ArrayPool<Vector3>.Shared.Rent(MaximumVerticesPerMesh);
+            uv2 = ArrayPool<Vector2>.Shared.Rent(MaximumVerticesPerMesh);
             c = ArrayPool<byte>.Shared.Rent(MaximumVerticesPerMesh * 4);
             ix = ArrayPool<ushort>.Shared.Rent(MaximumIndicesPerMesh);
             tm = ArrayPool<ushort>.Shared.Rent(MaximumIndicesPerMesh / 3);
@@ -905,8 +907,8 @@ internal static class VoxelChunkMesher
                 pageMetadataInitialized && !pageMetadataMixed
                     ? pageMetadata
                     : default;
-            output.Add(new VoxelMeshData(v!, n!, c!, ix!, tm!, tf!, vc, ic, metadata));
-            v = null; n = null; c = null; ix = null; tm = null; tf = null;
+            output.Add(new VoxelMeshData(v!, n!, uv2!, c!, ix!, tm!, tf!, vc, ic, metadata));
+            v = null; n = null; uv2 = null; c = null; ix = null; tm = null; tf = null;
             vc = 0; ic = 0; tc = 0; pageIndex++;
             pageMetadata = default;
             pageMetadataInitialized = false;
@@ -947,6 +949,7 @@ internal static class VoxelChunkMesher
                     pageIndex, vc, source.VertexCount, ic, source.IndexCount));
                 source.Vertices.CopyTo(v!.AsSpan(vc));
                 source.Normals.CopyTo(n!.AsSpan(vc));
+                source.TexCoords2.CopyTo(uv2!.AsSpan(vc));
                 source.Colors.CopyTo(c!.AsSpan(vc * 4));
                 source.TriangleMaterials.CopyTo(tm!.AsSpan(tc));
                 source.TriangleFlags.CopyTo(tf!.AsSpan(tc));
@@ -971,6 +974,7 @@ internal static class VoxelChunkMesher
             foreach (VoxelMeshData mesh in output) mesh.ReturnCpuArrays();
             if (v != null) ArrayPool<Vector3>.Shared.Return(v);
             if (n != null) ArrayPool<Vector3>.Shared.Return(n);
+            if (uv2 != null) ArrayPool<Vector2>.Shared.Return(uv2);
             if (c != null) ArrayPool<byte>.Shared.Return(c);
             if (ix != null) ArrayPool<ushort>.Shared.Return(ix);
             if (tm != null) ArrayPool<ushort>.Shared.Return(tm);
