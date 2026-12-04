@@ -434,6 +434,8 @@ Tasks:
 
 **Raylib CPU page contract:** `VoxelMeshData` now also stores one `ushort MaterialId` and one `ushort Flags` for each triangle. The adapter copies flags while sorting triangles by material; `CombineSurfaceData` preserves both attributes when it joins source pages. The geometry hash includes both arrays, so a material/flag-only change cannot hit an obsolete geometry cache entry. Pooled-memory payload/capacity accounting includes these arrays.
 
+**Build identity:** each ordinary `SurfacePacket` carries chunk coordinates, source-space origin, sampling step and cell span, per-chunk `RequestRevision`, source `BaseVersion`, and `MesherVersion`. Cut packets are tagged separately with their cut layer and source/base revisions. Raylib compatibility pages preserve this metadata while they represent one source packet. A page combining multiple source chunks intentionally receives default/aggregate metadata; `VoxelRegionMeshRange` remains the map back to its owners.
+
 **Compatibility limitation:** Raylib's current `Mesh` path still draws material groups through uniform vertex colors. `MaterialId` is kept per triangle in the CPU page and resolved to the legacy palette color; it is not yet a native GPU attribute. `Flags` currently pass through CPU packets, adapter and page-combine operations and participate in the hash, but the current shader does not interpret them or upload them as a GPU buffer. A native material/flag GPU representation remains a subsequent step.
 
 Proposed final CPU packet contents:
@@ -446,6 +448,8 @@ Proposed final CPU packet contents:
 - source revision and mesher/configuration version;
 - used counts and actual backing capacity/byte accounting.
 
+**Implemented:** source revision, base version, chunk/step metadata and mesher version are carried by ordinary packets. The cut builder labels its output separately. Page/world bounds can be derived from the source origin, step and cell span; explicit AABB fields remain optional and are not duplicated in the packet.
+
 The packet is the actual triangle boundary geometry consumed by the renderer, not a visual proxy. It must contain only the air-adjacent surface, not internal solid cells.
 
 Tasks:
@@ -457,7 +461,7 @@ Tasks:
 6. Keep CPU data independent of Raylib `Mesh` and GPU handles.
 7. Define ownership and disposal/pool-return rules explicitly to avoid leaks and double returns. `SurfacePacket.ReturnCpuArrays()` currently returns each rented array exactly once; packet-view offset handling includes triangle-aligned attribute offsets.
 
-**Gate:** packet validation proves index safety, material-to-triangle correspondence, flag correspondence, bounds correctness and measured physical memory. Neutral tests cover shared chunk halos, duplicate triangles, index/normal validation, tunnel-preserving cut geometry, two-material boundaries and 16-bit IDs. Raylib local tests cover cancellation, material batching, per-triangle flags, and preservation through page combination. These tests are committed for local execution; they have not been run after the latest adapter/page metadata changes. Final target-PC memory/latency acceptance remains open.
+**Gate:** packet validation proves index safety, material-to-triangle correspondence, flag correspondence, bounds correctness and measured physical memory. Neutral tests cover shared chunk halos, duplicate triangles, index/normal validation, tunnel-preserving cut geometry, two-material boundaries, 16-bit IDs and source/cut metadata. Raylib local tests cover cancellation, material batching, per-triangle flags, metadata propagation and preservation through page combination. These tests are committed for local execution; they have not been run after the latest adapter/page metadata changes. Final target-PC memory/latency acceptance remains open.
 
 ### Phase 4 — Partition pages and make seams deterministic
 
@@ -591,4 +595,5 @@ After every phase:
 | 2026-12-04 | Wired Raylib worker builds to `Render.Terrain.VoxelChunkMesher` and added a material-group adapter for the existing Raylib GPU page path. Added a local-only Raylib test for two material groups, index validity and triangle-count preservation. GitHub test workflows are disabled for this branch; run the test projects locally. |
 | 2026-12-04 | Added a renderer-neutral regression for a material ID above 255 (`513`) to prove the new packet does not truncate the 16-bit ID. No remote test execution performed. |
 | 2026-12-04 | Made Raylib packet adaptation cancellation-aware and avoided scanning all source vertices for every material group. Extended Raylib CPU pages to retain per-triangle MaterialId and Flags; page combination, CPU memory accounting and the surface hash now include both arrays. Added local tests for distinct flags through adapter and page combination; no GitHub Actions tests run. |
+| 2026-12-04 | Added `SurfacePacketMetadata` with chunk coordinates/origin, step/cell span, source request revision, base-field version and mesher version. Cut packets carry a cut-layer tag; Raylib compatibility pages preserve the source metadata. Added local tests for chunk/cut metadata and metadata propagation through the adapter; no remote test execution. |
 | 2026-12-04 | Added neutral adjacent-chunk tests for two shared halo planes and duplicate triangles across neighbouring packets. Migrated the 10 cm/20 cm sampling comparison and tunnel phase matrix to the active `Render.Terrain` Surface Nets builder. The old Raylib comparator CI results are now historical only; current tests are for local execution. |
