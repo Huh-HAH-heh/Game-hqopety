@@ -783,7 +783,8 @@ internal static class VoxelChunkMesher
         Vector3[]? v = null, n = null;
         byte[]? c = null;
         ushort[]? ix = null;
-        int vc = 0, ic = 0, pageIndex = 0;
+        ushort[]? tm = null, tf = null;
+        int vc = 0, ic = 0, tc = 0, pageIndex = 0;
 
         void Rent()
         {
@@ -792,14 +793,16 @@ internal static class VoxelChunkMesher
             n = ArrayPool<Vector3>.Shared.Rent(MaximumVerticesPerMesh);
             c = ArrayPool<byte>.Shared.Rent(MaximumVerticesPerMesh * 4);
             ix = ArrayPool<ushort>.Shared.Rent(MaximumIndicesPerMesh);
+            tm = ArrayPool<ushort>.Shared.Rent(MaximumIndicesPerMesh / 3);
+            tf = ArrayPool<ushort>.Shared.Rent(MaximumIndicesPerMesh / 3);
         }
 
         void Flush()
         {
             if (vc == 0) return;
-            output.Add(new VoxelMeshData(v!, n!, c!, ix!, vc, ic));
-            v = null; n = null; c = null; ix = null;
-            vc = 0; ic = 0; pageIndex++;
+            output.Add(new VoxelMeshData(v!, n!, c!, ix!, tm!, tf!, vc, ic));
+            v = null; n = null; c = null; ix = null; tm = null; tf = null;
+            vc = 0; ic = 0; tc = 0; pageIndex++;
         }
 
         try
@@ -827,6 +830,8 @@ internal static class VoxelChunkMesher
                 source.Vertices.CopyTo(v!.AsSpan(vc));
                 source.Normals.CopyTo(n!.AsSpan(vc));
                 source.Colors.CopyTo(c!.AsSpan(vc * 4));
+                source.TriangleMaterials.CopyTo(tm!.AsSpan(tc));
+                source.TriangleFlags.CopyTo(tf!.AsSpan(tc));
 
                 ReadOnlySpan<ushort> sourceIndices = source.Indices;
                 for (int i = 0; i < sourceIndices.Length; i++)
@@ -835,6 +840,7 @@ internal static class VoxelChunkMesher
 
                 vc += source.VertexCount;
                 ic += source.IndexCount;
+                tc += source.TriangleCount;
             }
 
             Flush();
@@ -849,6 +855,8 @@ internal static class VoxelChunkMesher
             if (n != null) ArrayPool<Vector3>.Shared.Return(n);
             if (c != null) ArrayPool<byte>.Shared.Return(c);
             if (ix != null) ArrayPool<ushort>.Shared.Return(ix);
+            if (tm != null) ArrayPool<ushort>.Shared.Return(tm);
+            if (tf != null) ArrayPool<ushort>.Shared.Return(tf);
             throw;
         }
     }
