@@ -18,7 +18,11 @@ internal static class Program
             ValidateWideMaterialId();
 
             SurfacePacket[] cut = VoxelChunkMesher.BuildCutSurfaceData(
-                field, layer: 20, step: 1);
+                field,
+                layer: 20,
+                step: 1,
+                sourceRevision: 29,
+                baseVersion: 31);
 
             try
             {
@@ -29,6 +33,9 @@ internal static class Program
                 Require(leftSummary.Vertices > 0, "Left tile produced no surface.");
                 Require(rightSummary.Vertices > 0, "Right tile produced no surface.");
                 Require(cutSummary.Triangles > 0, "Cut surface produced no triangles.");
+                ValidateSurfaceMetadata(left, chunkX: 0);
+                ValidateSurfaceMetadata(right, chunkX: 1);
+                ValidateCutMetadata(cut, layer: 20, sourceRevision: 29, baseVersion: 31);
                 ValidateCutSectionPreservesTunnel(cut);
                 ValidateNoDuplicateTriangles(left, right);
 
@@ -89,12 +96,63 @@ internal static class Program
             chunkY: 0,
             chunkZ: 0,
             step: 4,
-            cellsPerAxis: 8);
+            cellsPerAxis: 8,
+            sourceRevision: 17,
+            baseVersion: 23);
 
         Require(input.TotalSamples == 1331, "Coarse render capture did not use the expected 11^3 density samples.");
 
         input.CaptureAll();
         return VoxelChunkMesher.BuildSurfaceData(input);
+    }
+
+    private static void ValidateSurfaceMetadata(
+        SurfacePacket[] packets,
+        int chunkX)
+    {
+        Require(packets.Length > 0, "Metadata validation received no surface packets.");
+        foreach (SurfacePacket packet in packets)
+        {
+            SurfacePacketMetadata metadata = packet.Metadata;
+            Require(metadata.ChunkX == chunkX,
+                $"Surface metadata chunk X mismatch: {metadata.ChunkX}.");
+            Require(metadata.ChunkY == 0 && metadata.ChunkZ == 0,
+                "Surface metadata chunk coordinates are incorrect.");
+            Require(metadata.OriginX == chunkX * 32 &&
+                    metadata.OriginY == 0 &&
+                    metadata.OriginZ == 0,
+                "Surface metadata origin is incorrect.");
+            Require(metadata.Step == 4 && metadata.CellsPerAxis == 8,
+                "Surface metadata sampling scale is incorrect.");
+            Require(metadata.SourceRevision == 17 && metadata.BaseVersion == 23,
+                "Surface metadata revision does not match the captured source.");
+            Require(metadata.MesherVersion == VoxelChunkMesher.MesherVersion,
+                "Surface metadata mesher version is incorrect.");
+            Require(!metadata.IsCutSurface && metadata.CutLayer == -1,
+                "Regular surface packet was tagged as a cut surface.");
+        }
+    }
+
+    private static void ValidateCutMetadata(
+        SurfacePacket[] packets,
+        int layer,
+        long sourceRevision,
+        long baseVersion)
+    {
+        Require(packets.Length > 0, "Cut metadata validation received no packets.");
+        foreach (SurfacePacket packet in packets)
+        {
+            SurfacePacketMetadata metadata = packet.Metadata;
+            Require(metadata.IsCutSurface && metadata.CutLayer == layer,
+                "Cut packet metadata does not identify the requested section.");
+            Require(metadata.Step == 1 && metadata.OriginY == layer,
+                "Cut packet metadata contains an incorrect slice coordinate.");
+            Require(metadata.SourceRevision == sourceRevision &&
+                    metadata.BaseVersion == baseVersion,
+                "Cut packet metadata revision does not match the captured source.");
+            Require(metadata.MesherVersion == VoxelChunkMesher.MesherVersion,
+                "Cut packet metadata mesher version is incorrect.");
+        }
     }
 
     private static void ValidateCutSectionPreservesTunnel(SurfacePacket[] packets)
