@@ -412,7 +412,11 @@ Tasks:
 
 ### Phase 3 — Freeze the intermediate surface packet
 
-**CPU packet implementation:** `Render.Terrain.SurfacePacket` replaces the old neutral `VoxelMeshData` in the CPU mesher output. It carries positions, normals, indices and per-triangle `ushort MaterialId`/`ushort Flags` arrays, including page-combine and cut-cap paths. Legacy vertex RGBA and palette lookup have been removed from this renderer-neutral layer. The active Raylib renderer has not yet been switched to consume `SurfacePacket`; GPU adapter/integration is a subsequent phase.
+**CPU packet implementation:** `Render.Terrain.SurfacePacket` is the renderer-neutral CPU output. It carries positions, normals, indices and per-triangle `ushort MaterialId`/`ushort Flags` arrays, including packet-combine and cut-cap paths. Legacy vertex RGBA and palette lookup have been removed from this layer.
+
+**Raylib vertical path now connected:** `Render.Raylib/VoxelTerrainRenderer.ProcessBuildRequest` captures a `Render.Terrain.VoxelChunkBuildInput`, runs `Render.Terrain.VoxelChunkMesher.BuildSurfaceData`, then passes the packets through `Render.Raylib.VoxelChunkMesher.AdaptSurfacePackets`. The adapter sorts triangle indices into material groups and creates the current Raylib vertex-color pages. Vertices are shared within each material group; only vertices referenced by more than one material group are duplicated. The existing GPU page allocator, upload budget, hash cache, stale-result rejection and render-thread upload remain in place.
+
+**Compatibility limitation:** Raylib's current `Mesh` path still represents the material group as a uniform vertex color. `MaterialId` is not yet a native GPU attribute and `Flags` are preserved in the CPU packet but not interpreted by the current shader. This adapter is an integration bridge, not the final GPU material representation.
 
 Proposed final CPU packet contents:
 - page/world origin and bounds;
@@ -428,13 +432,14 @@ The packet is the actual triangle boundary geometry consumed by the renderer, no
 
 Tasks:
 1. **Done:** per-triangle material and flags contract implemented in the neutral CPU packet.
-2. **Done:** removed legacy per-vertex RGBA and palette coloring from neutral packets; renderer must map triangle MaterialIds to GPU material ranges/lookup.
-3. Keep vertices shared across triangles where position/normal data are identical, including across material boundaries.
+2. **Done:** removed legacy per-vertex RGBA and palette coloring from neutral packets.
+3. **Done for the first Raylib bridge:** triangle index groups are sorted by `MaterialId`; vertex data is reused within each material group.
+4. Replace the compatibility vertex-color bridge with a native GPU material-ID path when the shader/material buffer is ready; keep flags available for that path.
 3. Split packets before index format or byte limits are exceeded. Every index must address a vertex in its own packet.
 4. Keep CPU data independent of Raylib `Mesh` and GPU handles.
 5. Define ownership and disposal/pool-return rules explicitly to avoid leaks and double returns. `SurfacePacket.ReturnCpuArrays()` currently returns each rented array exactly once; packet-view offset handling includes triangle-aligned attribute offsets.
 
-**Gate:** packet validation proves index safety, material-to-triangle correspondence, flag correspondence, bounds correctness and measured physical memory. The first pre-cleanup neutral test passed, including 4,700 left/material-2 and 8,352 right/material-3 triangles; the color-free packet cleanup is committed and its CI rerun is pending. Page metadata/source revisions and final memory accounting remain to be added.
+**Gate:** packet validation proves index safety, material-to-triangle correspondence, flag correspondence, bounds correctness and measured physical memory. Existing neutral tests cover shared chunk halos, packet/index/normal checks and the 2-material boundary; a new Raylib regression verifies that adaptation preserves triangle counts, creates two uniform material groups and emits valid indices. These tests are committed for local execution and have not been run after the adapter change. Page metadata/source revisions and final memory accounting remain to be added.
 
 ### Phase 4 — Partition pages and make seams deterministic
 
@@ -565,3 +570,4 @@ After every phase:
 | 2026-12-04 | Expanded the resolution harness with 14 tunnel cases: square cross-sections 0.1–1.0 m at even-aligned and half-step-offset Y/Z positions. CI run `47427032292` passed all 14; the 0.1 m offset tunnel is missed at 20 cm while all tested widths from 0.2 m are detected. This checks feature presence only; contour error and gameplay clearance remain open. |
 | 2026-12-04 | Implemented renderer-neutral `SurfacePacket` with shared positions/normals/indices and per-triangle `ushort MaterialId`/`ushort Flags`; widened material sampling to 16 bits and preserved attributes through packet combine and cut-cap paths. Renderer-neutral tests verified the 2-material boundary (4,700 and 8,352 triangles); Raylib CPU regressions and App build also passed in run `47427993475`. |
 | 2026-12-04 | Removed legacy vertex RGBA and CPU palette coloring from `Render.Terrain.SurfacePacket`, making material IDs/flags the sole discrete per-triangle surface attributes. Updated packet CPU byte accounting and test calls. CI rerun pending; Raylib renderer adapter is not yet wired to this packet. |
+| 2026-12-04 | Wired Raylib worker builds to `Render.Terrain.VoxelChunkMesher` and added a material-group adapter for the existing Raylib GPU page path. Added a local-only Raylib test for two material groups, index validity and triangle-count preservation. GitHub test workflows are disabled for this branch; run the test projects locally. |
