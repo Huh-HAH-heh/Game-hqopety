@@ -92,7 +92,7 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 | Meshing algorithm | Open |
 | Sampling resolution | Candidate 20 cm passed an expanded 14-case synthetic tunnel-width/phase matrix. 0.1 m features are phase-dependent; 0.2–1.0 m square channels are detected at both tested phases. Geometric error, wall orientation, gameplay clearance and target-PC measurements remain pending before changing authoritative storage |
 | Position/normal/index formats | Open |
-| Material representation | Confirmed and implemented in the CPU packet: one `ushort MaterialId` per triangle |
+| Material representation | Confirmed and implemented in the CPU packet: one `ushort MaterialId` per triangle; no baked vertex RGBA in the neutral packet |
 | Material-only updates | Update affected packet attributes; reuse unchanged geometry |
 | Surface flags | Confirmed and implemented in the CPU packet: one `ushort` bit field per triangle; current generated flags default to zero until flag semantics are defined |
 | CPU surface cache lifetime and memory budget | Open |
@@ -412,7 +412,7 @@ Tasks:
 
 ### Phase 3 — Freeze the intermediate surface packet
 
-**CPU packet implementation started and compiled:** `Render.Terrain.SurfacePacket` replaces the old neutral `VoxelMeshData` in the CPU mesher output. It has per-triangle `ushort MaterialId` and `ushort Flags` arrays, including page-combine and cut-cap paths. The packet still temporarily retains legacy vertex RGBA arrays; next remove this duplicate encoding so material interpretation belongs to the renderer.
+**CPU packet implementation:** `Render.Terrain.SurfacePacket` replaces the old neutral `VoxelMeshData` in the CPU mesher output. It carries positions, normals, indices and per-triangle `ushort MaterialId`/`ushort Flags` arrays, including page-combine and cut-cap paths. Legacy vertex RGBA and palette lookup have been removed from this renderer-neutral layer. The active Raylib renderer has not yet been switched to consume `SurfacePacket`; GPU adapter/integration is a subsequent phase.
 
 Proposed final CPU packet contents:
 - page/world origin and bounds;
@@ -427,14 +427,14 @@ Proposed final CPU packet contents:
 The packet is the actual triangle boundary geometry consumed by the renderer, not a visual proxy. It must contain only the air-adjacent surface, not internal solid cells.
 
 Tasks:
-1. **Done:** per-triangle material and flags contract implemented and tested in the CPU packet.
-2. Remove legacy per-vertex RGBA material colouring from the neutral packet; renderer will map MaterialId to a palette/material batch.
+1. **Done:** per-triangle material and flags contract implemented in the neutral CPU packet.
+2. **Done:** removed legacy per-vertex RGBA and palette coloring from neutral packets; renderer must map triangle MaterialIds to GPU material ranges/lookup.
 3. Keep vertices shared across triangles where position/normal data are identical, including across material boundaries.
 3. Split packets before index format or byte limits are exceeded. Every index must address a vertex in its own packet.
 4. Keep CPU data independent of Raylib `Mesh` and GPU handles.
 5. Define ownership and disposal/pool-return rules explicitly to avoid leaks and double returns. `SurfacePacket.ReturnCpuArrays()` currently returns each rented array exactly once; packet-view offset handling includes triangle-aligned attribute offsets.
 
-**Gate:** packet validation proves index safety, material-to-triangle correspondence, flag correspondence, bounds correctness and measured physical memory. Initial neutral tests now pass, including 4,700 left/material-2 and 8,352 right/material-3 triangles. Page metadata/source revisions and final memory accounting remain to be added.
+**Gate:** packet validation proves index safety, material-to-triangle correspondence, flag correspondence, bounds correctness and measured physical memory. The first pre-cleanup neutral test passed, including 4,700 left/material-2 and 8,352 right/material-3 triangles; the color-free packet cleanup is committed and its CI rerun is pending. Page metadata/source revisions and final memory accounting remain to be added.
 
 ### Phase 4 — Partition pages and make seams deterministic
 
@@ -563,4 +563,5 @@ After every phase:
 | 2026-12-04 | Added a standalone resolution-comparison report with test methodology, exact commands, limitations and a results table. |
 | 2026-12-04 | First CI comparison passed: sample count -85.7%, CPU capture 4.665→0.400 ms, surface build 78.194→5.603 ms, triangles 442→114 for one synthetic 6.4 m³ feature test. A second CI run reproduced all geometry counts and feature checks (capture 2.784→0.405 ms; meshing 58.713→9.371 ms). The 20 cm candidate also lost the deliberate 10 cm air slot. No source storage change has been made. |
 | 2026-12-04 | Expanded the resolution harness with 14 tunnel cases: square cross-sections 0.1–1.0 m at even-aligned and half-step-offset Y/Z positions. CI run `47427032292` passed all 14; the 0.1 m offset tunnel is missed at 20 cm while all tested widths from 0.2 m are detected. This checks feature presence only; contour error and gameplay clearance remain open. |
-| 2026-12-04 | Implemented renderer-neutral `SurfacePacket` with shared positions/normals/indices and per-triangle `ushort MaterialId`/`ushort Flags`; widened material sampling to 16 bits and preserved attributes through packet combine and cut-cap paths. Renderer-neutral tests verified the 2-material boundary (4,700 and 8,352 triangles); Raylib CPU regressions and App build also passed in run `47427993475`. Legacy per-vertex RGBA remains temporarily and is scheduled for removal from the neutral packet. |
+| 2026-12-04 | Implemented renderer-neutral `SurfacePacket` with shared positions/normals/indices and per-triangle `ushort MaterialId`/`ushort Flags`; widened material sampling to 16 bits and preserved attributes through packet combine and cut-cap paths. Renderer-neutral tests verified the 2-material boundary (4,700 and 8,352 triangles); Raylib CPU regressions and App build also passed in run `47427993475`. |
+| 2026-12-04 | Removed legacy vertex RGBA and CPU palette coloring from `Render.Terrain.SurfacePacket`, making material IDs/flags the sole discrete per-triangle surface attributes. Updated packet CPU byte accounting and test calls. CI rerun pending; Raylib renderer adapter is not yet wired to this packet. |
