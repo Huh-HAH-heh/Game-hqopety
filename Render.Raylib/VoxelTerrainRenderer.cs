@@ -1679,7 +1679,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
             RenderLogMode.FrameSummary,
             "CUT_SURFACE_BUILD_REQUEST",
             $"layer={layer} step={MinimumDetailStep} generation={generation} " +
-            $"revision={revision} palette={paletteVersion}");
+            $"revision={revision} source={sourceVersion} base={baseVersion} palette={paletteVersion}");
 
         Task task = Task.Run(() =>
         {
@@ -2716,7 +2716,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
             _totalBuildRequests++;
             if (_logger.IsEnabled(RenderLogMode.Detailed))
                 _logger.Write(RenderLogMode.Detailed, "MESH_BUILD_REQUEST",
-                    $"chunk=({key.X},{key.Y},{key.Z}) snapshot=world step={key.Step} generation={request.Generation} revision={request.RequestRevision} base={request.BaseVersion} palette={request.PaletteVersion} cut={cutLayer} queued={_buildQueue.Count}");
+                    $"chunk=({key.X},{key.Y},{key.Z}) snapshot=world step={key.Step} generation={request.Generation} revision={request.RequestRevision} source={request.SourceVersion} base={request.BaseVersion} palette={request.PaletteVersion} cut={cutLayer} queued={_buildQueue.Count}");
         }
         catch (Exception exception)
         {
@@ -2964,7 +2964,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                     ReturnBuildCpuData(staleBuild);
 
                 _totalStaleResults++;
-                _logger.Write(RenderLogMode.Detailed, "MESH_RESULT_STALE", $"chunk=({request.Key.X},{request.Key.Y},{request.Key.Z}) generation={request.Generation} current={wasCurrentRequest} revision={request.RequestRevision}/{entry.RequestRevision} palette={request.PaletteVersion}/{_paletteVersion}");
+                _logger.Write(RenderLogMode.Detailed, "MESH_RESULT_STALE", $"chunk=({request.Key.X},{request.Key.Y},{request.Key.Z}) generation={request.Generation} current={wasCurrentRequest} revision={request.RequestRevision}/{entry.RequestRevision} source={request.SourceVersion}/{field.Version} base={request.BaseVersion}/{field.BaseVersion} palette={request.PaletteVersion}/{_paletteVersion}");
                 continue;
             }
 
