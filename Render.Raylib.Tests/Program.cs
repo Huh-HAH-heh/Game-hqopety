@@ -20,6 +20,7 @@ internal static class Program
         Run("Chunk input captures a flat 67^3 density window", TestDensityCapture, ref failures);
         Run("Base surface snapshot copies exact height and material anchors", TestBaseSurfaceCopy, ref failures);
         Run("Neutral material packets adapt into shared-vertex Raylib material groups", TestSurfacePacketMaterialAdapter, ref failures);
+        Run("Raylib adapter preserves distinct per-triangle flags", TestAdapterPreservesTriangleFlags, ref failures);
         Run("Sparse edit bricks export exact values and presence masks", TestSparseEditBrickExport, ref failures);
         Run("Packed sparse edit atlas round-trips overrides and hash slots", TestPackedSparseEditAtlas, ref failures);
         Run("GPU base-field formula matches the authoritative 10 cm density samples", TestBaseDensityParity, ref failures);
@@ -405,6 +406,88 @@ internal static class Program
             foreach (SurfacePacket packet in neutral)
                 packet.ReturnCpuArrays();
             foreach (VoxelMeshData mesh in raylib)
+                mesh.ReturnCpuArrays();
+        }
+    }
+
+    private static (bool Passed, string Detail) TestAdapterPreservesTriangleFlags()
+    {
+        Vector3[] vertices = ArrayPool<Vector3>.Shared.Rent(4);
+        Vector3[] normals = ArrayPool<Vector3>.Shared.Rent(4);
+        ushort[] indices = ArrayPool<ushort>.Shared.Rent(6);
+        ushort[] materials = ArrayPool<ushort>.Shared.Rent(2);
+        ushort[] flags = ArrayPool<ushort>.Shared.Rent(2);
+
+        vertices[0] = new Vector3(0f, 0f, 0f);
+        vertices[1] = new Vector3(1f, 0f, 0f);
+        vertices[2] = new Vector3(1f, 0f, 1f);
+        vertices[3] = new Vector3(0f, 0f, 1f);
+        normals.AsSpan(0, 4).Fill(Vector3.UnitY);
+        indices[0] = 0;
+        indices[1] = 1;
+        indices[2] = 2;
+        indices[3] = 0;
+        indices[4] = 2;
+        indices[5] = 3;
+        materials[0] = 2;
+        materials[1] = 513;
+        flags[0] = 0x0001;
+        flags[1] = 0x0024;
+
+        SurfacePacket packet = new(
+            vertices, normals, indices, materials, flags,
+            vertexCount: 4, indexCount: 6);
+        SurfacePacket[] source = [packet];
+        VoxelMeshData[] adapted = Array.Empty<VoxelMeshData>();
+
+        try
+        {
+            adapted = VoxelChunkMesher.AdaptSurfacePackets(
+                source, new TerrainPalette());
+
+            bool hasMaterial2 = false;
+            bool hasMaterial513 = false;
+            bool flagsCorrect = true;
+            int triangles = 0;
+
+            foreach (VoxelMeshData mesh in adapted)
+            {
+                ReadOnlySpan<ushort> meshMaterials = mesh.TriangleMaterials;
+                ReadOnlySpan<ushort> meshFlags = mesh.TriangleFlags;
+                if (meshMaterials.Length != mesh.TriangleCount ||
+                    meshFlags.Length != mesh.TriangleCount)
+                    return (false, "Raylib page metadata length differs from triangle count.");
+
+                for (int i = 0; i < mesh.TriangleCount; i++)
+                {
+                    triangles++;
+                    ushort id = meshMaterials[i];
+                    ushort flag = meshFlags[i];
+
+                    hasMaterial2 |= id == 2;
+                    hasMaterial513 |= id == 513;
+                    flagsCorrect &=
+                        (id == 2 && flag == 0x0001) ||
+                        (id == 513 && flag == 0x0024);
+                }
+            }
+
+            bool passed =
+                adapted.Length == 2 &&
+                triangles == 2 &&
+                hasMaterial2 &&
+                hasMaterial513 &&
+                flagsCorrect;
+
+            return (
+                passed,
+                $"groups={adapted.Length} triangles={triangles} " +
+                $"material2={hasMaterial2} material513={hasMaterial513} flags={flagsCorrect}");
+        }
+        finally
+        {
+            packet.ReturnCpuArrays();
+            foreach (VoxelMeshData mesh in adapted)
                 mesh.ReturnCpuArrays();
         }
     }
