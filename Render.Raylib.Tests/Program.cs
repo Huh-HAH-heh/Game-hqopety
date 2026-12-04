@@ -29,7 +29,7 @@ internal static class Program
         Run("Flat procedural density produces a continuous horizontal surface", TestFlatSurface, ref failures);
         Run("Legacy naive-face baseline emits only exposed cubes", TestNaiveFlatSurface, ref failures);
         Run("Arbitrary arch field preserves its opening and 3D geometry", TestArbitraryArchSurface, ref failures);
-        Run("Legacy naive-face baseline emits a shared boundary only once", TestChunkBoundarySurface, ref failures);
+        Run("Active Surface Nets assigns a shared chunk boundary once", TestChunkBoundarySurface, ref failures);
         Run("Worst-case checkerboard stays inside packet limits and reports memory", TestWorstCasePacketSplitting, ref failures);
         Run("Cut plane does not modify or regenerate the terrain surface", TestCutSurface, ref failures);
         Run("Density-derived cut geometry fills solids and preserves tunnel openings", TestCutSurfaceGeometry, ref failures);
