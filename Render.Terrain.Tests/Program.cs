@@ -256,9 +256,9 @@ internal static class Program
             Vector3 b = vertices[indices[i + 1] - packet.IndexBase];
             Vector3 c = vertices[indices[i + 2] - packet.IndexBase];
             TriangleKey key = MakeTriangleKey(a, b, c);
-            if (rejectDuplicates && !destination.Add(key))
+            bool added = destination.Add(key);
+            if (rejectDuplicates && !added)
                 throw new InvalidOperationException("A packet contains a duplicate triangle.");
-            destination.Add(key);
         }
     }
 
