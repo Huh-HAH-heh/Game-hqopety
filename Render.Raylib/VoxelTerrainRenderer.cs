@@ -1690,7 +1690,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                     token);
                 try
                 {
-                    meshes = VoxelChunkMesher.AdaptSurfacePackets(packets, palette);
+                    meshes = VoxelChunkMesher.AdaptSurfacePackets(packets, palette, token);
                 }
                 finally
                 {
@@ -2841,7 +2841,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                 SurfacePacket[] packets = TerrainSurfaceMesher.BuildSurfaceData(input, token);
                 try
                 {
-                    surface = VoxelChunkMesher.AdaptSurfacePackets(packets, request.Palette);
+                    surface = VoxelChunkMesher.AdaptSurfacePackets(packets, request.Palette, token);
                 }
                 finally
                 {
