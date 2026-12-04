@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using Core.Map;
-using RimClone.Render.Terrain;
+using SurfacePacket = RimClone.Render.Terrain.SurfacePacket;
 using Raylib_cs;
 using static Raylib_cs.Raylib;
 
