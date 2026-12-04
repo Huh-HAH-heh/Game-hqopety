@@ -14,6 +14,7 @@ internal static class Program
             SurfacePacket[] right = BuildTile(field, chunkX: 1);
             ValidateEmptyInteriorDoesNotGenerateMeshes();
             ValidateTriangleMaterialBoundary();
+            ValidateWideMaterialId();
 
             SurfacePacket[] cut = VoxelChunkMesher.BuildCutSurfaceData(
                 field, layer: 20, step: 1);
@@ -160,6 +161,52 @@ internal static class Program
             Console.WriteLine(
                 $"PASS Per-triangle MaterialId boundary: left={leftMaterialTriangles} material=2 " +
                 $"right={rightMaterialTriangles} material=3");
+        }
+        finally
+        {
+            Return(packets);
+        }
+    }
+
+    private static void ValidateWideMaterialId()
+    {
+        SparseVoxelField field = new(
+            width: 64,
+            height: 48,
+            depth: 64,
+            baseDensity: static (_, y, _) =>
+                (30.5f - (y + 0.5f)) * SparseVoxelField.VoxelSizeMeters,
+            baseMaterial: static (_, _, _) => (ushort)513);
+
+        using VoxelChunkBuildInput input = new(
+            field,
+            chunkX: 0,
+            chunkY: 0,
+            chunkZ: 0,
+            step: 1,
+            cellsPerAxis: 64);
+
+        input.CaptureAll();
+        SurfacePacket[] packets = VoxelChunkMesher.BuildSurfaceData(input);
+        try
+        {
+            int triangles = 0;
+            foreach (SurfacePacket packet in packets)
+            {
+                ReadOnlySpan<ushort> materials = packet.TriangleMaterials;
+                Require(materials.Length == packet.TriangleCount,
+                    "Wide MaterialId count does not match triangle count.");
+
+                foreach (ushort materialId in materials)
+                {
+                    Require(materialId == 513,
+                        $"16-bit MaterialId was truncated: actual={materialId}, expected=513.");
+                    triangles++;
+                }
+            }
+
+            Require(triangles > 0, "Wide MaterialId test produced no surface triangles.");
+            Console.WriteLine($"PASS 16-bit MaterialId preserved: id=513 triangles={triangles}");
         }
         finally
         {
