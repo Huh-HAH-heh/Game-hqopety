@@ -175,13 +175,76 @@ internal static class Program
                     !thinCoarseInput.HasPotentialSurface &&
                     thinCoarseMeshes.Length == 0;
 
-                bool passed =
+                // Sweep tunnel diameters and lattice phase. The tunnel runs along X;
+            // its Y/Z cross-section is a square of the selected source-cell width.
+            // Coarse 20 cm samples land on even 10 cm source coordinates.
+            string featureMatrix = string.Empty;
+            bool featureMatrixPassed = true;
+            int[] tunnelWidths = [1, 2, 3, 4, 6, 8, 10];
+
+            foreach (int widthCells in tunnelWidths)
+            foreach (int phase in new[] { 0, 1 })
+            {
+                int start = 90 + phase;
+                DelegateDensityField tunnelField = new(
+                    256, 256, 256,
+                    (x, y, z) =>
+                        x >= 70 && x < 122 &&
+                        y >= start && y < start + widthCells &&
+                        z >= start && z < start + widthCells
+                            ? -1f
+                            : 1f);
+
+                using VoxelChunkBuildInput tunnelFineInput = new(
+                    tunnelField, chunkX: 1, chunkY: 1, chunkZ: 1,
+                    step: 1, cellsPerAxis: 64);
+                using VoxelChunkBuildInput tunnelCoarseInput = new(
+                    tunnelField, chunkX: 1, chunkY: 1, chunkZ: 1,
+                    step: 2, cellsPerAxis: 32);
+
+                tunnelFineInput.CaptureAll(tunnelField);
+                tunnelCoarseInput.CaptureAll(tunnelField);
+
+                VoxelMeshData[] tunnelFineMeshes = VoxelChunkMesher.BuildSurfaceData(
+                    tunnelFineInput, new TerrainPalette());
+                VoxelMeshData[] tunnelCoarseMeshes = VoxelChunkMesher.BuildSurfaceData(
+                    tunnelCoarseInput, new TerrainPalette());
+
+                try
+                {
+                    bool detectedAt10cm =
+                        tunnelFineInput.HasPotentialSurface &&
+                        CountTriangles(tunnelFineMeshes) > 0;
+                    bool detectedAt20cm =
+                        tunnelCoarseInput.HasPotentialSurface &&
+                        CountTriangles(tunnelCoarseMeshes) > 0;
+
+                    bool expectedFine = true;
+                    bool expectedCoarse = widthCells >= 2 || phase == 0;
+                    bool casePassed =
+                        detectedAt10cm == expectedFine &&
+                        detectedAt20cm == expectedCoarse;
+
+                    featureMatrixPassed &= casePassed;
+                    featureMatrix +=
+                        $" w={widthCells * 0.1f:0.0}m/phase{phase}:" +
+                        $"10cm={detectedAt10cm},20cm={detectedAt20cm}";
+                }
+                finally
+                {
+                    ReturnMeshData(tunnelFineMeshes);
+                    ReturnMeshData(tunnelCoarseMeshes);
+                }
+            }
+
+            bool passed =
                     fineInput.TotalSamples == 300_763 &&
                     coarseInput.TotalSamples == 42_875 &&
                     fineTunnelPresent &&
                     coarseTunnelPresent &&
                     thinFeatureDetectedAt10cm &&
                     thinFeatureLostAt20cm &&
+                    featureMatrixPassed &&
                     ValidateMeshPackets(fineMeshes, out int fineInvalidIndices, out int fineInvalidNormals) &&
                     ValidateMeshPackets(coarseMeshes, out int coarseInvalidIndices, out int coarseInvalidNormals) &&
                     fineInvalidIndices == 0 &&
@@ -208,7 +271,8 @@ internal static class Program
                     $"capacity={coarseCapacityBytes / 1048576d:0.000}MiB " +
                     $"sampleReduction={sampleReduction:P1} meshPayloadReduction={payloadReduction:P1} " +
                     $"broadTunnel=10cm:{fineTunnelPresent}/20cm:{coarseTunnelPresent} " +
-                    $"thinFeature=10cm:{thinFeatureDetectedAt10cm}/20cm-lost:{thinFeatureLostAt20cm}");
+                    $"thinFeature=10cm:{thinFeatureDetectedAt10cm}/20cm-lost:{thinFeatureLostAt20cm}" +
+                    $" featureMatrixPass={featureMatrixPassed}{featureMatrix}");
             }
             finally
             {
