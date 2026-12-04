@@ -1683,12 +1683,20 @@ internal sealed class VoxelTerrainRenderer : IDisposable
             try
             {
                 long started = Stopwatch.GetTimestamp();
-                meshes = VoxelChunkMesher.BuildCutSurfaceData(
+                SurfacePacket[] packets = TerrainSurfaceMesher.BuildCutSurfaceData(
                     snapshot,
                     layer,
-                    palette,
                     MinimumDetailStep,
                     token);
+                try
+                {
+                    meshes = VoxelChunkMesher.AdaptSurfacePackets(packets, palette);
+                }
+                finally
+                {
+                    foreach (SurfacePacket packet in packets)
+                        packet.ReturnCpuArrays();
+                }
                 double elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
 
                 if (generation != Volatile.Read(ref _cutSurfaceGeneration))
