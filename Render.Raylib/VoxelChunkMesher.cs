@@ -594,6 +594,7 @@ internal static class VoxelChunkMesher
         ushort[]? materialKeys = null;
         int[]? triangleOrder = null;
         int[]? vertexMap = null;
+        int[]? usedVertexIds = null;
 
         try
         {
@@ -611,9 +612,14 @@ internal static class VoxelChunkMesher
                 ReadOnlySpan<Vector3> sourceVertices = source.Vertices;
                 ReadOnlySpan<Vector3> sourceNormals = source.Normals;
 
+                if (materials.Length != triangleCount || sourceFlags.Length != triangleCount)
+                    throw new InvalidOperationException(
+                        "Surface packet triangle attributes do not match its index count.");
+
                 materialKeys = ArrayPool<ushort>.Shared.Rent(triangleCount);
                 triangleOrder = ArrayPool<int>.Shared.Rent(triangleCount);
                 vertexMap = ArrayPool<int>.Shared.Rent(source.VertexCount);
+                usedVertexIds = ArrayPool<int>.Shared.Rent(source.VertexCount);
 
                 for (int triangle = 0; triangle < triangleCount; triangle++)
                 {
@@ -621,15 +627,15 @@ internal static class VoxelChunkMesher
                     triangleOrder[triangle] = triangle;
                 }
 
-                // Sorting only the temporary key/index pair makes each material's
-                // triangles contiguous without changing the immutable source packet.
+                // Sort temporary triangle references. The source packet stays immutable.
                 Array.Sort(materialKeys, triangleOrder, 0, triangleCount);
                 cancellationToken.ThrowIfCancellationRequested();
-                int groupStart = 0;
 
+                int groupStart = 0;
                 while (groupStart < triangleCount)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+
                     ushort materialId = materialKeys[groupStart];
                     int groupEnd = groupStart + 1;
                     while (groupEnd < triangleCount &&
@@ -641,6 +647,34 @@ internal static class VoxelChunkMesher
                     Array.Fill(vertexMap, -1, 0, source.VertexCount);
                     int vertexCount = 0;
 
+                    // Discover only vertices used by this material group.
+                    for (int sorted = groupStart; sorted < groupEnd; sorted++)
+                    {
+                        if (((sorted - groupStart) & 255) == 0)
+                            cancellationToken.ThrowIfCancellationRequested();
+
+                        int triangle = triangleOrder[sorted];
+                        int indexOffset = triangle * 3;
+                        for (int corner = 0; corner < 3; corner++)
+                        {
+                            int sourceIndex = sourceIndices[indexOffset + corner] - source.IndexBase;
+                            if ((uint)sourceIndex >= (uint)source.VertexCount)
+                                throw new InvalidOperationException(
+                                    "Surface packet index is outside its vertex range.");
+
+                            if (vertexMap[sourceIndex] >= 0)
+                                continue;
+
+                            vertexMap[sourceIndex] = vertexCount;
+                            usedVertexIds[vertexCount++] = sourceIndex;
+                        }
+                    }
+
+                    if (vertexCount > MaximumVerticesPerMesh ||
+                        groupIndexCount > MaximumIndicesPerMesh)
+                        throw new InvalidOperationException(
+                            "Material group exceeds Raylib mesh page limits.");
+
                     Vector3[]? vertices = null;
                     Vector3[]? normals = null;
                     byte[]? colors = null;
@@ -650,47 +684,26 @@ internal static class VoxelChunkMesher
 
                     try
                     {
-                        vertices = ArrayPool<Vector3>.Shared.Rent(source.VertexCount);
-                        normals = ArrayPool<Vector3>.Shared.Rent(source.VertexCount);
-                        colors = ArrayPool<byte>.Shared.Rent(checked(source.VertexCount * 4));
+                        vertices = ArrayPool<Vector3>.Shared.Rent(vertexCount);
+                        normals = ArrayPool<Vector3>.Shared.Rent(vertexCount);
+                        colors = ArrayPool<byte>.Shared.Rent(checked(vertexCount * 4));
                         indices = ArrayPool<ushort>.Shared.Rent(groupIndexCount);
                         triangleMaterials = ArrayPool<ushort>.Shared.Rent(groupTriangleCount);
                         triangleFlags = ArrayPool<ushort>.Shared.Rent(groupTriangleCount);
 
                         Color color = GetMaterialColor(palette, materialId);
-                        for (int sorted = groupStart; sorted < groupEnd; sorted++)
+                        for (int destination = 0; destination < vertexCount; destination++)
                         {
-                            if (((sorted - groupStart) & 255) == 0)
-                                cancellationToken.ThrowIfCancellationRequested();
+                            int sourceIndex = usedVertexIds[destination];
+                            vertices[destination] = sourceVertices[sourceIndex];
+                            normals[destination] = sourceNormals[sourceIndex];
 
-                            int triangle = triangleOrder[sorted];
-                            int indexOffset = triangle * 3;
-                            for (int corner = 0; corner < 3; corner++)
-                            {
-                                int sourceIndex = sourceIndices[indexOffset + corner] - source.IndexBase;
-                                if ((uint)sourceIndex >= (uint)source.VertexCount)
-                                    throw new InvalidOperationException(
-                                        "Surface packet index is outside its vertex range.");
-
-                                if (vertexMap[sourceIndex] >= 0)
-                                    continue;
-
-                                int destination = vertexCount++;
-                                vertexMap[sourceIndex] = destination;
-                                vertices[destination] = sourceVertices[sourceIndex];
-                                normals[destination] = sourceNormals[sourceIndex];
-                                int colorOffset = destination * 4;
-                                colors[colorOffset] = color.R;
-                                colors[colorOffset + 1] = color.G;
-                                colors[colorOffset + 2] = color.B;
-                                colors[colorOffset + 3] = color.A;
-                            }
+                            int colorOffset = destination * 4;
+                            colors[colorOffset] = color.R;
+                            colors[colorOffset + 1] = color.G;
+                            colors[colorOffset + 2] = color.B;
+                            colors[colorOffset + 3] = color.A;
                         }
-
-                    if (vertexCount > MaximumVerticesPerMesh ||
-                        groupIndexCount > MaximumIndicesPerMesh)
-                        throw new InvalidOperationException(
-                            "Material group exceeds Raylib mesh page limits.");
 
                         int writeIndex = 0;
                         int triangleWrite = 0;
@@ -698,6 +711,7 @@ internal static class VoxelChunkMesher
                         {
                             if (((sorted - groupStart) & 255) == 0)
                                 cancellationToken.ThrowIfCancellationRequested();
+
                             int triangle = triangleOrder[sorted];
                             int indexOffset = triangle * 3;
                             for (int corner = 0; corner < 3; corner++)
@@ -715,6 +729,7 @@ internal static class VoxelChunkMesher
                             vertices, normals, colors, indices,
                             triangleMaterials, triangleFlags,
                             vertexCount, groupIndexCount, source.Metadata));
+
                         vertices = null;
                         normals = null;
                         colors = null;
@@ -738,9 +753,11 @@ internal static class VoxelChunkMesher
                 ArrayPool<ushort>.Shared.Return(materialKeys);
                 ArrayPool<int>.Shared.Return(triangleOrder);
                 ArrayPool<int>.Shared.Return(vertexMap);
+                ArrayPool<int>.Shared.Return(usedVertexIds);
                 materialKeys = null;
                 triangleOrder = null;
                 vertexMap = null;
+                usedVertexIds = null;
             }
 
             return output.ToArray();
@@ -756,6 +773,7 @@ internal static class VoxelChunkMesher
             if (materialKeys != null) ArrayPool<ushort>.Shared.Return(materialKeys);
             if (triangleOrder != null) ArrayPool<int>.Shared.Return(triangleOrder);
             if (vertexMap != null) ArrayPool<int>.Shared.Return(vertexMap);
+            if (usedVertexIds != null) ArrayPool<int>.Shared.Return(usedVertexIds);
         }
     }
 
