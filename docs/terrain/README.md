@@ -1,17 +1,21 @@
 # Terrain system — start here
 
-This directory contains the authoritative design and execution context for the next RimClone terrain-renderer implementation.
+This directory contains the authoritative data model, renderer contract and execution context for RimClone terrain.
 
 ## Read in this order
 
-0. [Stride renderer integration](stride-renderer-integration.md) — migration status, runtime ownership, GPU page contract and acceptance gates.
-
-1. [Current implementation baseline](current-baseline.md) — what the branch actually does today, including limits and known defects.
+1. [Current implementation baseline](current-baseline.md) — what the Raylib branch actually does today, including limits and known defects.
 2. [Target architecture](target-architecture.md) — the chosen data model and rendering pipeline.
 3. [Performance and buffer contract](performance-contract.md) — memory ceilings, packet limits, backpressure and overflow behaviour.
 4. [Execution roadmap](execution-roadmap.md) — ordered implementation phases, tests and acceptance gates.
 5. [Phase-1 CI baseline](performance-results/phase-1-ci-baseline.md) — verified CPU geometry/packet results and their limits.
 6. [Procedural base raymarch parity](performance-results/procedural-base-raymarch-parity.md) — F10 prototype, exact field sampling, normal parity and known limits.
+
+## Active runtime
+
+The App entry point uses the Raylib renderer by default. The legacy SFML renderer remains available with \`--legacy-sfml\`.
+
+Stride is not part of the active build or runtime. Its incomplete experiment is preserved in the historical branch \`feature/stride-terrain-renderer\`; do not add Stride dependencies back while working on the authoritative terrain data path.
 
 ## Core decision
 
@@ -31,6 +35,6 @@ Camera visibility may decide which exact geometry is needed now. It must never c
 
 ## Status
 
-The documents are a plan and a source-grounded audit, not a claim that the target renderer has already been implemented. The CPU geometry/packet, base-density/normal and sparse-edit atlas parity suites pass. The F10 experiment now samples sparse density/material overrides through a bounded edit atlas, but GLSL execution and GPU performance are not verified on the target GPU. The normal runtime path remains the fixed-step exposed-face renderer.
+These documents are a plan and source-grounded audit, not a claim that every target renderer feature is already implemented. The authoritative voxel field is \`Core/Map/SparseVoxelField.cs\`; the renderer consumes that data and owns only derived mesh/GPU cache state. The normal runtime path is Raylib.
 
 When an older terrain document conflicts with these files, this directory's README, baseline, architecture and performance contract take precedence. Historical notes remain useful for understanding earlier experiments.
