@@ -1,3 +1,5 @@
+> **Superseded for new work:** this roadmap predates the current design recorded in [surface-intermediate-spec.md](surface-intermediate-spec.md). It assumes a 10 cm source lattice and older renderer phases. Use the phased plan in the new specification as the active execution order. This file is retained as historical implementation context and as a source of test cases/resource-accounting ideas. Do not follow its old branch name or source-resolution requirement without reconciling them first.
+
 # Terrain implementation roadmap
 
 This is the execution order for the target terrain renderer. Work is deliberately split into independently buildable phases. Each phase has a stop/go gate so a broken storage, meshing or GPU-allocation assumption is caught before the next layer depends on it.
