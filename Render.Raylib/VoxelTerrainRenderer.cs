@@ -3408,6 +3408,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         {
             AddHashUInt(ref hash, (uint)mesh.VertexCount);
             AddHashUInt(ref hash, (uint)mesh.IndexCount);
+            AddHashUInt(ref hash, mesh.MaterialId);
 
             foreach (Vector3 vertex in mesh.Vertices)
             {
