@@ -6,7 +6,7 @@
 
 ## 1. Confirmed direction
 
-- The authoritative terrain remains the source of truth. The surface representation is derived data, not a second editable world.
+- The authoritative volumetric field remains the source for occupancy and edits. The extracted triangle surface is not a low-detail proxy: it is the actual renderable boundary geometry at the chosen source resolution and meshing rules. It may also be used as factual surface geometry for surface collision/queries once that contract is validated; it does not describe the hidden interior volume.
 - The renderer receives surface geometry, not the complete density field or voxel-storage internals.
 - A generated surface remains valid and is reused. It is not regenerated every frame or because the camera moved.
 - A surface region is eligible for rebuilding only when source data on which that region depends has changed, for example after deformation or another terrain edit.
@@ -43,11 +43,11 @@ Stores the actual terrain and remains the only source of truth. It answers quest
 
 ### 2.2 Surface Builder
 
-Converts source data into a renderer-facing intermediate representation. It finds the boundary between solid material and air and emits renderable surface packets. It does not run every frame: a packet remains valid until a source dependency changes. Affected packets alone are rebuilt.
+Converts source data into the actual triangle boundary between solid material and air. The emitted mesh is the geometry the renderer draws, not a temporary preview or deliberately simplified proxy. It does not run every frame: a packet remains valid until a source dependency changes. Affected packets alone are rebuilt. Surface mesh is a valid candidate for collision against the visible boundary; volumetric operations still use the source field.
 
 ### 2.3 Renderer
 
-Owns GPU buffers, mesh handles, materials/shaders and draw submission. It consumes the surface packets, not the complete density field. An unchanged packet must keep its GPU resource; the renderer must not upload it again just because the camera moved, zoomed or the cut plane moved.
+Owns GPU buffers, mesh handles, materials/shaders and draw submission. It consumes the surface packets, not the complete density field. An unchanged packet must keep its GPU resource; the renderer must not upload it again just because the camera moved, zoomed or the cut plane moved. The renderer treats the generated triangles as the actual terrain surface.
 
 ### 2.4 View effects: clipping is not destructive mesh editing
 
@@ -92,13 +92,13 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 | Meshing algorithm | Open |
 | Sampling resolution | Open; proposed to reduce authoritative field pitch from 10 cm to 20 cm (isotropic), pending confirmation |
 | Position/normal/index formats | Open |
-| Material representation | Confirmed: material data is embedded in the intermediate surface packet |
+| Material representation | Confirmed: material data is embedded in the intermediate surface packet; per-triangle ID is recommended, awaiting confirmation |
 | Material-only updates | Update affected packet attributes; reuse unchanged geometry |
-| Surface flags | Required in packet; exact semantics and granularity open |
+| Surface flags | Required in packet; per-triangle bit flags are recommended for discrete triangle properties, awaiting confirmation |
 | CPU surface cache lifetime and memory budget | Open |
 | GPU mesh cache, upload and replacement policy | Open |
 | Worker model, queue bounds and cancellation | Open |
-| Neighbour dependencies and seam handling | Open |
+| Neighbour dependencies and seam handling | Recommended: overlapping input halo with disjoint output ownership; exact halo/mesher open |
 | Empty pages and page removal | Open |
 | Camera visibility and prioritization | Confirmed architecture: view-only; camera movement/zoom does not invalidate valid surface geometry |
 | Cutaway clipping and section caps | Proposed: shader clips the ordinary mesh; separate cap geometry is derived/cached independently |
@@ -107,7 +107,7 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 | Cutaway/section caps | Open |
 | Collision/navigation consumers | Open; renderer packet is not automatically the authoritative collision representation |
 | Persistence | Open; derived surface cache is presumed rebuildable unless explicitly decided otherwise |
-| Validation and profiling acceptance criteria | Open |
+| Validation and profiling acceptance criteria | Confirmed: final tests must measure edit-to-visible latency; numeric target thresholds and scenario set to be established |
 
 ## 5. Interview log
 
@@ -120,7 +120,9 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 - If the shape and topology did not change, positions, normals and indices remain reusable; the geometry extraction stage should not need to run again merely because a material changed.
 - The packet schema must define the scope and meaning of flags (per vertex, per triangle, per surface/page, or a combination). This detail remains open.
 
-**Open detail:** define exact flag semantics and granularity later. Dynamic visibility states (fog of war, camera occlusion, temporary fade) should not be stored as immutable surface flags because they change independently of terrain geometry.
+**Recommended refinement:** store one `ushort MaterialId` per triangle in the CPU intermediate packet, plus a compact per-triangle bit field for discrete surface flags. A triangle has one material; vertices can be shared by triangles with different materials. For the first GPU implementation, group triangle indices into material ranges while sharing the vertex buffer; if material counts make draw calls too expensive, evaluate a GPU primitive-lookup buffer later. This avoids duplicating `MaterialId` across every vertex.
+
+Dynamic visibility states (fog of war, camera occlusion, temporary fade) should not be stored as immutable surface flags because they change independently of terrain geometry. Awaiting user confirmation of per-triangle granularity.
 
 ### Q2 — Cutaway, camera scroll and fog of war
 
@@ -146,7 +148,7 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 - Defer texture atlases, complex shaders and high-end material effects until needed.
 - Material visualization is a renderer feature; a material-only change should update the relevant packet attribute/palette lookup without rebuilding unchanged positions, normals or indices where possible.
 
-**Question:** When you say the terrain should be cut “during scrolling”, do you mean while moving/zooming the camera, or do you mean scrolling a dedicated section-height control? The recommended default is that camera zoom/pan does not change the cut; section height has its own explicit control.
+**Clarification:** a horizontal section is not the same as camera zoom. Camera zoom changes the view only. Section-height input moves a mathematical plane through the world. The shader clips the old surface against that plane; an optional cap is new 2D-derived geometry for the cross-section. The main terrain surface does not rebuild when the plane moves.
 
 ## 6. Implementation constraints to preserve
 
@@ -213,50 +215,58 @@ The following are risks to investigate and design around. They are not proof tha
 
 ### R2. Rebuild latency and visible holes after deformation
 
-**Failure mode:** a deformation invalidates a surface page, but the replacement mesh takes time to build. Removing the old mesh immediately causes a hole; keeping it indefinitely shows stale terrain.
+**Requirement:** rebuild latency after deformation must be minimized and must be measured in final acceptance tests. The goal is not simply eventual correctness; the updated surface should appear with the smallest practical delay and without avoidable frame stalls.
 
-**Mitigation proposals:**
+**Proposed behaviour:**
 - Build a replacement off-thread from an immutable source snapshot.
-- Keep the old GPU mesh visible until the new one is ready, then swap atomically.
+- Keep the old GPU mesh visible until the new one is ready, then swap atomically. This avoids a temporary hole but means old geometry can remain visible briefly; this trade-off must be visibly tested.
 - Tag every build with source revision/generation; discard a completion if a newer edit superseded it.
-- Bound pending work and temporary memory. Prioritize edits close to the camera/player.
+- Bound pending work and temporary memory. Coalesce repeat edits to one page and prioritize changes close to the camera/player.
+- Keep GPU upload/swap/destruction on the render thread and spread large uploads over a byte budget if required.
 
-**Open question:** should stale old geometry remain visible until the replacement is ready, or should edited areas be temporarily hidden?
+**Final acceptance tests (mandatory):**
+- Measure edit-to-visible-surface latency from the moment the authoritative edit is committed until the replacement surface is drawn.
+- Report P50/P95/P99 and worst observed latency, not only average FPS.
+- Test one small edit, a large brush, continuous drag/painting, multiple rapidly repeated edits to the same page, edits across page borders and several simultaneous dirty pages.
+- Record CPU build time, queue wait, snapshot/capture time, GPU upload time, frame-time spikes, stale-result count, pending bytes and temporary peak memory.
+- Run on the target PC and a representative worst-case scene. Set numeric latency thresholds before final acceptance.
+
+**Open question:** what maximum edit-to-visible latency is acceptable on the target PC? The threshold is not set yet.
 
 ### R3. Page seams and neighbour invalidation
 
-**Failure mode:** meshing one region without enough neighbour samples can create cracks, duplicate faces, inconsistent normals or T-junctions at its borders. An edit near a border can make adjacent output stale.
+**Recommended design:** overlap only the *input sampling window*, not the output triangles. Each surface page reads a small halo of neighbouring source samples, but emits triangles only for cells/faces owned by its non-overlapping core bounds.
+
+**Why:** the halo gives the mesher enough information to calculate boundary vertices/normals consistently. Disjoint output ownership prevents duplicate triangles, z-fighting and competing copies of the same surface.
 
 **Mitigation proposals:**
-- Define an explicit sampling halo around each surface page.
-- Use a deterministic world-space sampling grid and consistent edge rules.
-- Dirty-mark all pages whose mesh samples depend on edited source cells, not just the page containing the edit.
-- Add automated seam tests for flat planes, diagonal slopes, tunnels crossing page borders and edits exactly on borders.
+- Use a deterministic world-space lattice and identical interpolation/edge rules on every page.
+- Assign every cell/edge/triangle to exactly one page using a fixed ownership rule.
+- Dirty-mark every page whose core or halo depends on the edited source region.
+- Include at least the neighbour samples required by the selected mesher and normal calculation. The exact halo width is algorithm-dependent and must be measured/verified rather than guessed.
+- Add seam tests for flat planes, diagonal surfaces, tunnels crossing page borders, and edits exactly on faces/edges/corners.
 
-**Open question:** what is the smallest safe page dependency/halo for the selected mesher and sampling interval?
+**Decision status:** input halo + disjoint output ownership is the recommended solution; exact mesher and halo width remain open.
 
 ### R4. Material ID granularity
 
-**Failure mode:** a single vertex can be shared by triangles that belong to different materials. A per-vertex MaterialId then cannot represent the correct material on both sides without duplication or interpolation artefacts.
+**Recommended design:** store `MaterialId` and discrete surface flags per triangle in the CPU intermediate packet. A triangle belongs to one surface material; a shared vertex may be used by triangles with different materials, so per-vertex IDs would either be ambiguous or force unnecessary vertex duplication.
 
-**Mitigation proposals:**
-- Decide whether MaterialId is per triangle/face, per vertex/corner, or a separate material-region attribute.
-- Prefer non-interpolated integer material IDs (for example, a flat per-primitive attribute where supported) or split vertices at material boundaries.
-- Keep surface flags separate from continuously interpolated values such as normals.
-- Ensure material-only edits can update attributes without unnecessarily rebuilding positions and indices.
+**GPU implementation proposal:** initially group triangle indices into material batches/ranges while retaining one shared position/normal vertex array. The renderer draws each material range with its material. This avoids duplicating vertex payload. If the material count/draw-call cost becomes too high, evaluate a per-primitive material lookup buffer/texture. Do not bake a material ID into every shared vertex.
 
-**Open question:** what is the required material boundary precision: per voxel face, per generated triangle, or smoothly blended?
+**Material-only edit:** recompute the material assignment for affected surface triangles, retain positions/normals, and update material batches/lookup data. Topology/indices need only change if the surface topology itself changes.
 
-### R5. Surface representation is not a universal world representation
+**Flags:** discrete flags should also be per triangle when they describe the triangle (for example, surface class, section-cap marker, special rendering mode). Dynamic visibility/fog state remains outside the immutable surface packet.
 
-**Failure mode:** the mesh only describes visible boundaries. It cannot replace the source field for digging, filling, collision queries, support checks, underground navigation or determining whether a point is solid.
+**Open question:** confirm per-triangle MaterialId + per-triangle flags as the CPU packet contract. Smoothly blended multi-material boundaries would require a separate design.
 
-**Mitigation proposals:**
-- Treat intermediate packets as renderer-facing derived data only.
-- Keep collision/navigation queries against the authoritative field or a separately validated collision representation.
-- Never edit the world by editing the render mesh.
+### R5. Surface mesh versus volumetric source
 
-**Open question:** which gameplay consumers need their own accelerated derived structures, and which can query the source field directly?
+**Clarification:** the extracted triangles are the actual surface geometry and can be treated as factual geometry for rendering and potentially surface collision/raycasting. They are not merely a cheap visual approximation.
+
+**Boundary:** triangles describe the boundary between solid and air, not the full interior volume. They can answer surface intersection questions, but by themselves cannot reliably answer whether an arbitrary point deep inside the terrain is solid, perform volumetric CSG, or reconstruct the material/density behind the surface.
+
+**Mitigation:** keep the volumetric source for digging/filling/CSG and occupancy queries. Use the generated surface mesh for rendering and, after validation, surface collision/ray queries. Do not mutate the world by editing the render mesh.
 
 ### R6. Sampling resolution can erase small features
 
@@ -270,18 +280,23 @@ The following are risks to investigate and design around. They are not proof tha
 
 **Open question:** is exact 0.1 m surface extraction required everywhere, or is a larger fixed render interval acceptable if a minimum visible feature size is specified?
 
-### R7. Filled cutaway cap is not free
+### R7. What exactly happens when terrain is cut?
 
-**Failure mode:** shader clipping of the ordinary mesh is cheap, but a filled section requires intersection contours and cap geometry. If the cut height moves continuously, rebuilding the cap for every small input step can become expensive. Cap and clipped outer surface can disagree and show gaps or flicker.
+A cutaway has two separate visual operations:
 
-**Mitigation proposals:**
-- Keep clipping of the main mesh as a shader parameter; never rebuild the ordinary mesh just to move the plane.
-- Generate/cache the cap separately.
-- Snap the cut plane to a defined world/voxel interval if that visual precision is acceptable, or throttle cap regeneration while the control is moving and refine after input settles.
-- Rebuild a cap only when its plane or source dependencies change.
-- Test caves, multiple disconnected intersections, thin walls, material transitions and exact page borders.
+1. **Hide the unwanted side of the existing surface.** The terrain shader receives a world-space plane/height. For every rendered fragment it checks the fragment's world position. Fragments on the hidden side are discarded. No triangle is deleted, no main surface mesh is rebuilt, and the GPU cache stays intact. This exposes the interior visually, but the cut opening is initially hollow: you can see into the terrain and may see the far interior/background.
+2. **Optionally close the opening with a cap.** A filled section needs new triangles representing the cross-section of solid terrain exactly at the cut plane. This is not the old outer mesh and not a wall texture; it is a separate flat mesh placed on the plane, with material IDs sampled from the solid side.
 
-**Open question:** must the cut plane move continuously at arbitrary precision, or may it snap to a fixed vertical increment?
+**Recommended cap method:** sample the authoritative field on the 2D cut plane (for a horizontal cut, an XZ density slice), extract solid/air contours with a 2D contouring method such as Marching Squares, then triangulate the solid regions including holes/caves. Keep the cap in a separate cache. This naturally handles multiple disconnected solid regions and tunnels when contour/hole triangulation is correct. It must use the same density interpolation and world grid as the 3D surface, otherwise visible gaps can appear.
+
+An alternative is to intersect the existing 3D surface triangles with the cut plane, join the resulting line segments into closed contours and triangulate those contours. This avoids re-sampling the field but makes contour stitching, page-border joining and holes more complex. It is not the preferred first implementation.
+
+**Performance implication:** moving the cut plane changes only the shader parameter for the main mesh, but the cap is different at each height. Therefore only the cap cache needs a rebuild. To keep interaction responsive, cap builds should be asynchronous, latest-request-wins, revision-checked, and optionally snapped to the source voxel pitch (for example, 20 cm if that spacing is later approved). During fast scrolling, keep the last valid cap or temporarily show an unfilled cut; do not stall the frame waiting for a cap. Cap work can be limited to pages intersecting the active view/section region, but that scope must be chosen consistently to avoid visible cap gaps.
+
+**Open questions:**
+- Is an open cut acceptable while moving the control, with the filled cap appearing when ready?
+- Must the cut height be continuous, or can it snap to the source grid?
+- Is a closed cap mandatory in the first renderer milestone or a later feature?
 
 ### R8. Fog-of-war dimensionality and scale
 
@@ -356,3 +371,8 @@ The following are risks to investigate and design around. They are not proof tha
 | 2026-12-04 | Clarified the architecture as three core terrain systems (storage, surface builder, renderer) plus independent view effects. Cutaway clipping is non-destructive shader state; a filled section cap is separate derived geometry. |
 | 2026-12-04 | Added an architecture risk register covering memory duplication, rebuild latency, page seams, material attribute granularity, feature loss from sampling, cap generation, fog dimensionality, asynchronous work, GPU uploads, over-abstraction and visibility-driven streaming. Mitigations are proposals, not approved decisions. |
 | 2026-12-04 | Recorded the proposal to lower the authoritative terrain grid itself from 10 cm to 20 cm. Documented estimated 8x fewer 3D cells and the current hard-coded 10 cm dependencies and save compatibility risks. 20 cm remains unapproved. |
+| 2026-12-04 | Confirmed the design goal that extracted triangles are the actual renderable surface geometry at the chosen source resolution, not a visual proxy. Clarified that the volumetric source remains necessary for interior occupancy and edits. |
+| 2026-12-04 | Recorded mandatory final latency profiling for deformation-to-visible-surface updates, including P50/P95/P99 and stress scenarios. |
+| 2026-12-04 | Recommended seam handling: neighbouring source samples overlap via a halo, while output triangle ownership remains disjoint to prevent duplicate geometry. |
+| 2026-12-04 | Recommended per-triangle MaterialId and per-triangle discrete flags; proposed GPU material ranges over a shared vertex buffer as the initial implementation. Awaiting confirmation. |
+| 2026-12-04 | Expanded the cutaway explanation: shader clipping exposes the cut but leaves an opening; an optional independent cap mesh closes the cross-section, preferably generated from a 2D density slice. |
