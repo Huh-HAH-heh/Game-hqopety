@@ -521,6 +521,7 @@ internal static class Program
         VoxelMeshData[] combined = Array.Empty<VoxelMeshData>();
         VoxelMeshData[] otherAdapted = Array.Empty<VoxelMeshData>();
         VoxelMeshData[] mixedCombined = Array.Empty<VoxelMeshData>();
+        VoxelMeshData? combinedView = null;
         SurfacePacket? otherPacket = null;
 
         try
@@ -545,6 +546,26 @@ internal static class Program
                 combined[0].TriangleFlags[0] == 0x0001 &&
                 combined[0].TriangleFlags[1] == 0x0024 &&
                 combined[0].Metadata == sourceMetadata;
+
+            bool combinedViewPreserved = false;
+            if (combined.Length == 1)
+            {
+                combinedView = combined[0].CreateView(
+                    vertexOffset: 3,
+                    vertexCount: 3,
+                    indexOffset: 3,
+                    indexCount: 3);
+                combinedViewPreserved =
+                    combinedView.VertexCount == 3 &&
+                    combinedView.TriangleCount == 1 &&
+                    combinedView.IndexBase == 3 &&
+                    combinedView.Indices[0] == 3 &&
+                    combinedView.Indices[1] == 4 &&
+                    combinedView.Indices[2] == 5 &&
+                    combinedView.TriangleMaterials[0] == 513 &&
+                    combinedView.TriangleFlags[0] == 0x0024 &&
+                    combinedView.Metadata == sourceMetadata;
+            }
 
             Vector3[] otherVertices = ArrayPool<Vector3>.Shared.Rent(3);
             Vector3[] otherNormals = ArrayPool<Vector3>.Shared.Rent(3);
@@ -628,18 +649,21 @@ internal static class Program
                 hasMaterial513 &&
                 flagsCorrect &&
                 combinedMetadataPreserved &&
+                combinedViewPreserved &&
                 mixedMetadataAggregated;
 
             return (
                 passed,
                 $"groups={adapted.Length} triangles={triangles} " +
                 $"material2={hasMaterial2} material513={hasMaterial513} flags={flagsCorrect} " +
-                $"combinedMetadata={combinedMetadataPreserved} mixedMetadata={mixedMetadataAggregated}");
+                $"combinedMetadata={combinedMetadataPreserved} view={combinedViewPreserved} " +
+                $"mixedMetadata={mixedMetadataAggregated}");
         }
         finally
         {
             packet.ReturnCpuArrays();
             otherPacket?.ReturnCpuArrays();
+            combinedView?.ReturnCpuArrays();
             foreach (VoxelMeshData mesh in mixedCombined)
                 mesh.ReturnCpuArrays();
             foreach (VoxelMeshData mesh in otherAdapted)
