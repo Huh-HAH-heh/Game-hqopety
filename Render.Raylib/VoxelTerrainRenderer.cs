@@ -1153,10 +1153,12 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         {
             mesh.AllocVertices();
             mesh.AllocNormals();
+            mesh.AllocTexCoords2();
             mesh.AllocColors();
             mesh.AllocIndices();
             mesh.VerticesAs<Vector3>().Clear();
             mesh.NormalsAs<Vector3>().Clear();
+            mesh.TexCoords2As<Vector2>().Clear();
             mesh.ColorsAs<byte>().Clear();
             mesh.IndicesAs<ushort>().Clear();
             UploadMesh(ref mesh, false);
