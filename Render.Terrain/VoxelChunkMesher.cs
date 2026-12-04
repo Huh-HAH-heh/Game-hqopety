@@ -34,11 +34,11 @@ public sealed class SurfacePacket
 
     // Payload counts geometry plus one MaterialId and one flag word per triangle.
     // Capacity counts full ArrayPool rentals, not only used elements.
-    internal long CpuPayloadBytes =>
+    public long CpuPayloadBytes =>
         (long)VertexCount * 24L +
         (long)IndexCount * sizeof(ushort) +
         (long)TriangleCount * sizeof(ushort) * 2L;
-    internal long CpuArrayCapacityBytes =>
+    public long CpuArrayCapacityBytes =>
         (long)_vertices.Length * 12L +
         (long)_normals.Length * 12L +
         (long)_indices.Length * sizeof(ushort) +
