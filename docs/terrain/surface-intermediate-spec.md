@@ -35,7 +35,7 @@ Authoritative terrain data
               renderer
 ```
 
-The intermediate surface packet is expected to contain only the data required to draw the terrain, such as positions, normals, indices and material references. Exact layout, page size, index format, material representation and ownership are open decisions.
+The intermediate surface packet carries geometry together with material IDs and surface flags. It is self-contained for static surface attributes; dynamic camera visibility and fog-of-war state are not baked into it. Exact layout, page size, index format and attribute granularity remain open.
 
 ## 3. Invalidation principle
 
@@ -74,7 +74,10 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 | Worker model, queue bounds and cancellation | Open |
 | Neighbour dependencies and seam handling | Open |
 | Empty pages and page removal | Open |
-| Camera visibility and prioritization | Open; must not mutate source or force rebuild of valid cached geometry |
+| Camera visibility and prioritization | Open; camera movement/zoom must not invalidate valid surface geometry |
+| Cutaway clipping and section caps | Open; proposed as a render-time clip plane plus separately derived cap geometry |
+| Fog of war | Open; proposed as a separate world-anchored visibility mask, not a mesh rebuild trigger |
+| Material visualization | Open; proposed initial material-ID-to-palette rendering, with full texturing deferred |
 | Cutaway/section caps | Open |
 | Collision/navigation consumers | Open; renderer packet is not automatically the authoritative collision representation |
 | Persistence | Open; derived surface cache is presumed rebuildable unless explicitly decided otherwise |
@@ -91,7 +94,33 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 - If the shape and topology did not change, positions, normals and indices remain reusable; the geometry extraction stage should not need to run again merely because a material changed.
 - The packet schema must define the scope and meaning of flags (per vertex, per triangle, per surface/page, or a combination). This detail remains open.
 
-**Question:** Which flags do you expect to store? For example: per-face material/surface type, transparency, draw/collision behaviour, or something else?
+**Open detail:** define exact flag semantics and granularity later. Dynamic visibility states (fog of war, camera occlusion, temporary fade) should not be stored as immutable surface flags because they change independently of terrain geometry.
+
+### Q2 — Cutaway, camera scroll and fog of war
+
+**Current source audit:** the Raylib renderer contains a fragment-shader clip plane (`uCutEnabled`, `uCutHeight`) and a separate cut-surface builder (`BuildCutSurfaceData`). The active Draw path currently forces cutaway off. Therefore, there is a prior implementation direction to reuse as reference, but it is not currently active or accepted as final.
+
+**Proposed cutaway design (not yet approved):**
+- Keep the ordinary surface mesh unchanged and cached.
+- For a horizontal section, pass a cut-height uniform to the terrain shader; fragments on the removed side are discarded.
+- Draw a separately generated cap mesh at the cut plane so the interior is closed rather than an open slice.
+- Rebuild the cap only when the cut layer changes or density/shape data affecting that plane changes. Moving/zooming the camera alone does not rebuild the terrain surface or cap.
+- Keep manual section height controls separate from the ordinary mouse-wheel zoom. An automatic camera/focus cutaway can be a later, separate mode.
+
+**Proposed fog-of-war design (not yet approved):**
+- Fog is a world/faction visibility state, not a property of terrain geometry.
+- Maintain visibility states such as unexplored, explored-but-not-currently-visible, and currently visible.
+- Anchor the fog map to world coordinates. Camera pan/zoom only changes the view; it does not reset or regenerate fog.
+- Render fog as a separate low-resolution mask/texture sampled by world position, so visibility updates do not require remeshing terrain.
+- Start with a 2D XZ mask for surface strategy gameplay if that meets the game rules. True multi-level underground visibility may require per-floor/3D visibility data and remains a separate design decision.
+
+**Proposed material display policy (not yet approved):**
+- Always preserve `MaterialId` in the intermediate surface packet, even if full material rendering is deferred.
+- Implement a lightweight material palette early (different IDs map to readable base colors). This validates painting and material propagation without committing to a full texture/PBR system.
+- Defer texture atlases, complex shaders and high-end material effects until needed.
+- Material visualization is a renderer feature; a material-only change should update the relevant packet attribute/palette lookup without rebuilding unchanged positions, normals or indices where possible.
+
+**Question:** When you say the terrain should be cut “during scrolling”, do you mean while moving/zooming the camera, or do you mean scrolling a dedicated section-height control? The recommended default is that camera zoom/pan does not change the cut; section height has its own explicit control.
 
 ## 6. Implementation constraints to preserve
 
@@ -111,3 +140,4 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 |---|---|
 | 2026-12-04 | Created the specification and recorded the initial source-of-truth, renderer-boundary and source-change-only reuse decisions. |
 | 2026-12-04 | Confirmed that material data and flags belong in the intermediate surface representation; geometry can be reused for material-only edits. |
+| 2026-12-04 | Added proposals for shader-based cutaway, separately generated section caps, world-anchored fog-of-war and palette-based material visualization. These proposals are awaiting user decisions. |
