@@ -310,8 +310,9 @@ internal static class Program
             chunkZ: 0,
             step: 1,
             cellsPerAxis: 64,
-            sourceRevision: 42,
-            baseVersion: 99);
+            sourceVersion: 43,
+            baseVersion: 99,
+            requestRevision: 42);
 
         input.CaptureAll();
         SurfacePacket[] neutral = TerrainSurfaceMesher.BuildSurfaceData(input);
@@ -361,8 +362,9 @@ internal static class Program
                     metadata.OriginZ == 0 &&
                     metadata.Step == 1 &&
                     metadata.CellsPerAxis == 64 &&
-                    metadata.SourceRevision == 42 &&
+                    metadata.SourceVersion == 43 &&
                     metadata.BaseVersion == 99 &&
+                    metadata.RequestRevision == 42 &&
                     metadata.MesherVersion == TerrainSurfaceMesher.MesherVersion &&
                     !metadata.IsCutSurface;
 
