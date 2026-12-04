@@ -1375,8 +1375,9 @@ internal static class Program
     private static (bool Passed, string Detail) TestFlatSurface()
     {
         SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 80);
-        using VoxelChunkBuildInput input = Capture(field, 1, 1, 1);
-        VoxelMeshData[] meshes = VoxelChunkMesher.BuildSurfaceData(input, new TerrainPalette());
+        using TerrainBuildInput input = new(field, 1, 1, 1);
+        input.CaptureAll();
+        SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
 
         try
         {
@@ -1387,11 +1388,11 @@ internal static class Program
 
             return (
                 vertices > 0 && triangles > 0 && flat && upward,
-                $"meshes={meshes.Length} vertices={vertices} triangles={triangles} y=8m flat={flat} upward={upward}");
+                $"SurfaceNets packets={meshes.Length} vertices={vertices} triangles={triangles} y=8m flat={flat} upward={upward}");
         }
         finally
         {
-            ReturnMeshData(meshes);
+            ReturnSurfacePackets(meshes);
         }
     }
 
@@ -1454,20 +1455,20 @@ internal static class Program
                     centerX: 16f, centerY: 28.5f, centerZ: 16.5f,
                     halfX: 11f, halfY: 3f, halfZ: 3f);
 
-                // Positive-inside union of three independent boxes.
                 return MathF.Max(leftPillar, MathF.Max(rightPillar, lintel));
             });
 
-        using VoxelChunkBuildInput input = Capture(field, 0, 0, 0, cellsPerAxis: 32);
-        VoxelMeshData[] meshes = VoxelChunkMesher.BuildSurfaceData(
-            input, new TerrainPalette());
+        using TerrainBuildInput input = new(
+            field, 0, 0, 0, step: 1, cellsPerAxis: 32);
+        input.CaptureAll();
+        SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
 
         try
         {
             bool openingIsAir = field.GetDensity(16, 16, 16) < 0f;
             bool pillarIsSolid = field.GetDensity(7, 16, 16) > 0f;
             bool lintelIsSolid = field.GetDensity(16, 28, 16) > 0f;
-            bool validGeometry = ValidateMeshPackets(
+            bool validGeometry = ValidateSurfacePackets(
                 meshes, out int invalidIndices, out int invalidNormals);
             bool hasThreeDimensionalExtent = TryGetGeometryBounds(
                 meshes, out Vector3 minimum, out Vector3 maximum) &&
@@ -1490,7 +1491,7 @@ internal static class Program
         }
         finally
         {
-            ReturnMeshData(meshes);
+            ReturnSurfacePackets(meshes);
         }
     }
 
@@ -1657,6 +1658,26 @@ internal static class Program
 
     private static string FormatBytes(long bytes) =>
         $"{bytes / (1024d * 1024d):0.00} MiB";
+
+    private static bool TryGetGeometryBounds(
+        SurfacePacket[] meshes,
+        out Vector3 minimum,
+        out Vector3 maximum)
+    {
+        minimum = new Vector3(float.PositiveInfinity);
+        maximum = new Vector3(float.NegativeInfinity);
+        int count = 0;
+
+        foreach (SurfacePacket mesh in meshes)
+        foreach (Vector3 vertex in mesh.Vertices)
+        {
+            minimum = Vector3.Min(minimum, vertex);
+            maximum = Vector3.Max(maximum, vertex);
+            count++;
+        }
+
+        return count > 0;
+    }
 
     private static bool TryGetGeometryBounds(
         VoxelMeshData[] meshes,
