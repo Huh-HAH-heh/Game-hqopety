@@ -352,8 +352,10 @@ internal static class Program
                 if (!uniformColor)
                     invalidColorGroups++;
 
-                material2 |= r == 112 && g == 91 && b == 68 && a == 255;
-                material3 |= r == 82 && g == 112 && b == 136 && a == 255;
+                material2 |= mesh.MaterialId == 2 &&
+                    r == 112 && g == 91 && b == 68 && a == 255;
+                material3 |= mesh.MaterialId == 3 &&
+                    r == 82 && g == 112 && b == 136 && a == 255;
             }
 
             int sourceTriangles = 0;
