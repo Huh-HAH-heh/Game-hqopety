@@ -27,9 +27,9 @@ internal static class Program
         Run("Adjacent chunks sample the same shared halo plane", TestSharedHalo, ref failures);
         Run("10 cm and 20 cm source grids compare geometry cost and feature loss", TestSourceResolutionComparison, ref failures);
         Run("Flat procedural density produces a continuous horizontal surface", TestFlatSurface, ref failures);
-        Run("Naive face mesher emits only exposed cubes for a flat surface", TestNaiveFlatSurface, ref failures);
+        Run("Legacy naive-face baseline emits only exposed cubes", TestNaiveFlatSurface, ref failures);
         Run("Arbitrary arch field preserves its opening and 3D geometry", TestArbitraryArchSurface, ref failures);
-        Run("Shared chunk boundary emits its surface exactly once", TestChunkBoundarySurface, ref failures);
+        Run("Legacy naive-face baseline emits a shared boundary only once", TestChunkBoundarySurface, ref failures);
         Run("Worst-case checkerboard stays inside packet limits and reports memory", TestWorstCasePacketSplitting, ref failures);
         Run("Cut plane does not modify or regenerate the terrain surface", TestCutSurface, ref failures);
         Run("Density-derived cut geometry fills solids and preserves tunnel openings", TestCutSurfaceGeometry, ref failures);
@@ -40,7 +40,7 @@ internal static class Program
         Run("Density capture observes cancellation", TestCaptureCancellation, ref failures);
         Run("Mesher cancellation stops a stale build", TestMesherCancellation, ref failures);
         Run("Surface normals are finite and normalized", TestNormalQuality, ref failures);
-        Run("QEM reduces planar geometry while preserving outer and hole boundaries", TestQemPreservesBoundariesAndHole, ref failures);
+        Run("Legacy QEM diagnostic preserves boundaries and hole", TestQemPreservesBoundariesAndHole, ref failures);
 
         Console.WriteLine();
         Console.WriteLine($"RESULT: {(failures == 0 ? "PASS" : "FAIL")} | failed={failures}");
@@ -1580,16 +1580,11 @@ internal static class Program
     private static (bool Passed, string Detail) TestWorstCasePacketSplitting()
     {
         const int cells = 32;
-        const int expectedSolidCells = cells * cells * cells / 2;
-        const int expectedQuads = expectedSolidCells * 6;
-        const int expectedVertices = expectedQuads * 4;
-        const int expectedIndices = expectedQuads * 6;
-
         DelegateDensityField field = new(
             40, 40, 40,
             static (x, y, z) => ((x + y + z) & 1) == 0 ? 1f : -1f);
 
-        using VoxelChunkBuildInput input = new(
+        using TerrainBuildInput input = new(
             field, 0, 0, 0, step: 1, cellsPerAxis: cells);
 
         Stopwatch captureTimer = Stopwatch.StartNew();
@@ -1598,8 +1593,7 @@ internal static class Program
 
         long managedBytesBefore = GC.GetTotalAllocatedBytes(precise: false);
         Stopwatch meshTimer = Stopwatch.StartNew();
-        VoxelMeshData[] meshes = VoxelChunkMesher.BuildNaiveSurfaceData(
-            input, new TerrainPalette(), out _);
+        SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
         meshTimer.Stop();
         long managedBytesAllocated = Math.Max(
             0L,
@@ -1609,42 +1603,47 @@ internal static class Program
         {
             int vertices = CountVertices(meshes);
             int triangles = CountTriangles(meshes);
-            int indices = CountIndices(meshes);
+            int indices = 0;
             long payloadBytes = 0;
             long rentedArrayBytes = 0;
-            foreach (VoxelMeshData mesh in meshes)
+
+            foreach (SurfacePacket mesh in meshes)
             {
+                indices += mesh.IndexCount;
                 payloadBytes += mesh.CpuPayloadBytes;
                 rentedArrayBytes += mesh.CpuArrayCapacityBytes;
             }
 
-            bool validPackets = ValidateMeshPackets(
+            bool validPackets = ValidateSurfacePackets(
                 meshes, out int invalidIndices, out int invalidNormals);
-            bool countsMatch = vertices == expectedVertices &&
-                indices == expectedIndices &&
-                triangles == expectedQuads * 2;
             bool splitOccurred = meshes.Length > 1;
-            bool memoryAccountingValid = rentedArrayBytes >= payloadBytes;
+            bool withinLimits = true;
+            foreach (SurfacePacket mesh in meshes)
+                withinLimits &=
+                    mesh.VertexCount <= TerrainSurfaceMesher.MaximumVerticesPerMesh &&
+                    mesh.IndexCount <= TerrainSurfaceMesher.MaximumIndicesPerMesh &&
+                    mesh.TriangleMaterials.Length == mesh.TriangleCount &&
+                    mesh.TriangleFlags.Length == mesh.TriangleCount;
 
-            bool passed = validPackets && countsMatch && splitOccurred &&
+            bool memoryAccountingValid = rentedArrayBytes >= payloadBytes;
+            bool passed = validPackets && withinLimits && splitOccurred &&
+                vertices > 0 && triangles > 0 && indices == triangles * 3 &&
                 memoryAccountingValid && input.IsCaptured;
 
             return (
                 passed,
-                $"cells={cells}^3 solids={expectedSolidCells} quads={expectedQuads} " +
-                $"packets={meshes.Length} vertices={vertices}/{expectedVertices} " +
-                $"indices={indices}/{expectedIndices} triangles={triangles} " +
+                $"cells={cells}^3 packets={meshes.Length} vertices={vertices} " +
+                $"indices={indices} triangles={triangles} split={splitOccurred} " +
                 $"captureMs={captureTimer.Elapsed.TotalMilliseconds:0.000} " +
                 $"meshMs={meshTimer.Elapsed.TotalMilliseconds:0.000} " +
-                $"densityPayload={FormatBytes(input.DensityPayloadBytes)} " +
-                $"densityRental={FormatBytes(input.DensityArrayCapacityBytes)} " +
+                $"managedAllocated={FormatBytes(managedBytesAllocated)} " +
                 $"meshPayload={FormatBytes(payloadBytes)} meshRentals={FormatBytes(rentedArrayBytes)} " +
-                $"managedAllocated~={FormatBytes(managedBytesAllocated)} " +
-                $"invalidIndices={invalidIndices} invalidNormals={invalidNormals}");
+                $"invalidIndices={invalidIndices} invalidNormals={invalidNormals} " +
+                $"withinLimits={withinLimits} memoryAccounting={memoryAccountingValid}");
         }
         finally
         {
-            ReturnMeshData(meshes);
+            ReturnSurfacePackets(meshes);
         }
     }
 
