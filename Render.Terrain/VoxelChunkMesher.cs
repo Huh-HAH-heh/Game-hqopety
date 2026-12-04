@@ -335,10 +335,10 @@ public static class VoxelChunkMesher
                 Flush();
 
             ushort start = checked((ushort)_vertexCount);
-            AddVertex(p0, n0, color);
-            AddVertex(p1, n1, color);
-            AddVertex(p2, n2, color);
-            AddVertex(p3, n3, color);
+            AddVertex(p0, n0);
+            AddVertex(p1, n1);
+            AddVertex(p2, n2);
+            AddVertex(p3, n3);
 
             if (frontFace)
             {
