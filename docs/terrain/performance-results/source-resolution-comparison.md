@@ -61,9 +61,35 @@ This is an initial controlled benchmark, not final acceptance:
 
 ## Results
 
+### First CI run — 2026-12-04
+
+GitHub Actions run: [47426439184](https://github.com/Huh-HAH-heh/Game-hqopety/actions/runs/47426439184)
+
+The new resolution comparison passed with these measurements:
+
+| Metric | 10 cm | 20 cm candidate | Change |
+|---|---:|---:|---:|
+| Captured density samples | 300,763 | 42,875 | -85.7% |
+| Density capture time | 4.665 ms | 0.400 ms | 11.7× faster |
+| Surface build time | 78.194 ms | 5.603 ms | 14.0× faster |
+| Vertices | 223 | 59 | -73.5% |
+| Triangles | 442 | 114 | -74.2% |
+| CPU mesh payload | 0.008 MiB | 0.002 MiB | -73.7% |
+| Pooled backing capacity | 0.011 MiB | 0.003 MiB | -72.7% |
+
+Feature checks:
+- broad internal tunnel (0.8 m × 0.4 m × 0.8 m): preserved by both;
+- deliberately 0.1 m thin air slot between coarse sample planes: detected at 10 cm and lost at 20 cm, as expected;
+- packet indices/normals validation: passed for both outputs;
+- all existing Raylib CPU geometry/packet tests: passed.
+
+**Interpretation:** on this one synthetic enclosed-volume test, the 20 cm sampling path reduced density samples by 85.7%, CPU mesh build time by about 14× and triangle count by about 74%. It also demonstrably loses a 10 cm feature. These values are not a world-wide forecast: the test has a small synthetic mesh and one specific shape/alignment, and CI timings are not target-PC timings.
+
+The result supports continuing the 20 cm prototype; it does **not** authorize changing the authoritative storage yet. Expand the test matrix and run on the target PC before deciding that 20 cm is the final source pitch.
+
 | Run | Status | Notes |
 |---|---|---|
-| First CI run | Pending | Workflow configured; no workflow result has been returned for the current branch commits yet |
+| First CI run | **PASS** | `47426439184`, commit `9020c5a82a5bd2132c6981e2778f7fdcb3a2b591`; Raylib CPU tests, renderer-neutral tests and App build all succeeded |
 | Target PC | Not run | Required before final resolution decision |
 
 Do not declare 20 cm accepted solely from the current single test. Choose the coarsest spacing that preserves the agreed minimum terrain feature and gameplay correctness.
