@@ -243,9 +243,58 @@ internal static class Program
             Require(rightMaterialTriangles > 0,
                 "No triangles were attributed to the right terrain material.");
 
+            int triangleCount = 0;
+            foreach (SurfacePacket packet in packets)
+                triangleCount += packet.TriangleCount;
+
+            Vector3[] soupVertices = new Vector3[triangleCount * 3];
+            Vector3[] soupNormals = new Vector3[triangleCount * 3];
+            ushort[] soupMaterials = new ushort[triangleCount];
+            ushort[] soupFlags = new ushort[triangleCount];
+            int copiedVertices = VoxelChunkMesher.CopyTriangleSoup(
+                packets,
+                soupVertices,
+                soupNormals,
+                soupMaterials,
+                soupFlags);
+
+            Require(copiedVertices == triangleCount * 3,
+                "Triangle-soup export copied an unexpected vertex count.");
+
+            int soupLeftTriangles = 0;
+            int soupRightTriangles = 0;
+            for (int triangle = 0; triangle < triangleCount; triangle++)
+            {
+                int offset = triangle * 3;
+                Vector3 center =
+                    (soupVertices[offset] +
+                     soupVertices[offset + 1] +
+                     soupVertices[offset + 2]) / 3f;
+
+                if (center.X < 2.5f)
+                {
+                    Require(soupMaterials[triangle] == 2,
+                        "Triangle-soup export lost the left MaterialId.");
+                    soupLeftTriangles++;
+                }
+                else if (center.X > 4.0f)
+                {
+                    Require(soupMaterials[triangle] == 3,
+                        "Triangle-soup export lost the right MaterialId.");
+                    soupRightTriangles++;
+                }
+
+                Require(soupFlags[triangle] == 0,
+                    "Triangle-soup export changed the per-triangle flags.");
+            }
+
+            Require(soupLeftTriangles == leftMaterialTriangles &&
+                    soupRightTriangles == rightMaterialTriangles,
+                "Triangle-soup export changed the per-material triangle counts.");
+
             Console.WriteLine(
                 $"PASS Per-triangle MaterialId boundary: left={leftMaterialTriangles} material=2 " +
-                $"right={rightMaterialTriangles} material=3");
+                $"right={rightMaterialTriangles} material=3 soup={copiedVertices / 3} triangles");
         }
         finally
         {
