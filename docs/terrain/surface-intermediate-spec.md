@@ -188,14 +188,18 @@ The current code is not resolution-agnostic:
 - `WorldMap` compatibility APIs describe vertical layers in 0.1 m increments and translate them into the 0.1 m voxel lattice.
 - Storage uses 16³ bricks; changing the spacing also changes each brick's physical dimensions.
 - The current save header stores format version, dimensions and world signature, but does not explicitly serialize the physical voxel spacing. The current loader accepts formats 2 and 3. Simply changing 0.1 to 0.2 would risk interpreting old saves with the wrong physical scale.
+- The active Raylib renderer currently fixes `MinimumDetailStep=4` and `FixedRenderStep=4`. With 0.1 m source cells this is a 0.4 m render sampling pitch. If source cells become 0.2 m and the renderer step remains 4, the physical render pitch becomes 0.8 m. To preserve the current 0.4 m render pitch, the corresponding renderer step must become 2.
+- The 10 cm versus 20 cm comparison deliberately uses step 1 versus step 2 on the 10 cm reference field. It measures native feature preservation and full-resolution extraction cost; it is not a benchmark of the active fixed-step-4 renderer. Historical CI timings cannot be extrapolated to the active renderer.
 
 Therefore, do not change the constant in isolation. A resolution change requires:
 1. an explicit authoritative voxel-spacing definition used consistently by storage, generation, edits, queries, physics/support and meshing;
 2. a decision whether legacy gameplay vertical layers remain 0.1 m or are also moved to the new terrain spacing;
 3. a new save-format version that records the voxel spacing (or an explicit migration rule for old saves);
-4. tests for CSG dimensions, ray hits, character support, navigation surfaces, cave/tunnel minimum size and save/load coordinate parity.
+4. a render-step remapping rule that preserves the chosen physical render pitch (4 at 10 cm → 2 at 20 cm for a 0.4 m render pitch);
+5. tests for CSG dimensions, ray hits, character support, navigation surfaces, cave/tunnel minimum size and save/load coordinate parity;
+6. a second renderer benchmark using the actual render pitch and page size after a real 20 cm storage prototype exists.
 
-**Status:** 20 cm remains a candidate pending comparative geometry results. The active storage is still 10 cm. Do not modify the source-grid constant or save format until the comparison is reviewed and the migration path is ready.
+**Status:** 20 cm remains a candidate, not approved. The active storage is still 10 cm. The neutral 10/20 cm test is migrated to the active Surface Nets builder and is pending local execution. Do not modify the source-grid constant or save format until the feature matrix and migration path are reviewed.
 
 ## 8. Architecture risks and failure modes
 
