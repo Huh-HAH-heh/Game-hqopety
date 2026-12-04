@@ -22,6 +22,7 @@ internal static class Program
         Run("Base surface snapshot copies exact height and material anchors", TestBaseSurfaceCopy, ref failures);
         Run("Neutral material packets adapt into shared-vertex Raylib material groups", TestSurfacePacketMaterialAdapter, ref failures);
         Run("Raylib adapter preserves distinct per-triangle flags", TestAdapterPreservesTriangleFlags, ref failures);
+        Run("Raylib adapter isolates many independent material groups", TestManyMaterialGroups, ref failures);
         Run("GPU surface hash changes when only MaterialId or flags change", TestSurfaceHashIncludesTriangleMetadata, ref failures);
         Run("Sparse edit bricks export exact values and presence masks", TestSparseEditBrickExport, ref failures);
         Run("Packed sparse edit atlas round-trips overrides and hash slots", TestPackedSparseEditAtlas, ref failures);
@@ -645,6 +646,76 @@ internal static class Program
                 mesh.ReturnCpuArrays();
             foreach (VoxelMeshData mesh in combined)
                 mesh.ReturnCpuArrays();
+            foreach (VoxelMeshData mesh in adapted)
+                mesh.ReturnCpuArrays();
+        }
+    }
+
+    private static (bool Passed, string Detail) TestManyMaterialGroups()
+    {
+        const int groupCount = 48;
+        Vector3[] vertices = ArrayPool<Vector3>.Shared.Rent(groupCount * 3);
+        Vector3[] normals = ArrayPool<Vector3>.Shared.Rent(groupCount * 3);
+        ushort[] indices = ArrayPool<ushort>.Shared.Rent(groupCount * 3);
+        ushort[] materials = ArrayPool<ushort>.Shared.Rent(groupCount);
+        ushort[] flags = ArrayPool<ushort>.Shared.Rent(groupCount);
+
+        for (int triangle = 0; triangle < groupCount; triangle++)
+        {
+            int vertex = triangle * 3;
+            float x = triangle * 2f;
+            vertices[vertex] = new Vector3(x, 0f, 0f);
+            vertices[vertex + 1] = new Vector3(x + 1f, 0f, 0f);
+            vertices[vertex + 2] = new Vector3(x, 0f, 1f);
+            indices[vertex] = (ushort)vertex;
+            indices[vertex + 1] = (ushort)(vertex + 1);
+            indices[vertex + 2] = (ushort)(vertex + 2);
+            materials[triangle] = (ushort)(triangle + 1);
+            flags[triangle] = (ushort)(1 << (triangle % 15));
+        }
+
+        normals.AsSpan(0, groupCount * 3).Fill(Vector3.UnitY);
+        SurfacePacket packet = new(
+            vertices, normals, indices, materials, flags,
+            vertexCount: groupCount * 3,
+            indexCount: groupCount * 3);
+        VoxelMeshData[] adapted = Array.Empty<VoxelMeshData>();
+
+        try
+        {
+            adapted = VoxelChunkMesher.AdaptSurfacePackets(
+                [packet], new TerrainPalette());
+
+            int triangleCount = 0;
+            bool groupsValid = adapted.Length == groupCount;
+            foreach (VoxelMeshData mesh in adapted)
+            {
+                groupsValid &= mesh.TriangleCount == 1 &&
+                    mesh.VertexCount == 3 &&
+                    mesh.TriangleMaterials.Length == 1 &&
+                    mesh.TriangleFlags.Length == 1;
+
+                if (mesh.TriangleCount != 1)
+                    continue;
+
+                ushort material = mesh.TriangleMaterials[0];
+                groupsValid &= material is >= 1 and <= groupCount;
+                groupsValid &= mesh.Indices.Length == 3 &&
+                    mesh.Indices[0] == 0 &&
+                    mesh.Indices[1] == 1 &&
+                    mesh.Indices[2] == 2;
+                triangleCount += mesh.TriangleCount;
+            }
+
+            bool passed = groupsValid && triangleCount == groupCount;
+            return (
+                passed,
+                $"sourceTriangles={groupCount} groups={adapted.Length} " +
+                $"outputTriangles={triangleCount} isolated={groupsValid}");
+        }
+        finally
+        {
+            packet.ReturnCpuArrays();
             foreach (VoxelMeshData mesh in adapted)
                 mesh.ReturnCpuArrays();
         }
