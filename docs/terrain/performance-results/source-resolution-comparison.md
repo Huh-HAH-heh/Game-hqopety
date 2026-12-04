@@ -83,13 +83,16 @@ Feature checks:
 - packet indices/normals validation: passed for both outputs;
 - all existing Raylib CPU geometry/packet tests: passed.
 
+**Second independent CI run:** the standard `.NET build` workflow repeated the same test and returned the same geometry counts (223/442 at 10 cm; 59/114 at 20 cm). Timings were 2.784 → 0.405 ms for capture and 58.713 → 9.371 ms for meshing. The two runs differ in wall-clock timings, as expected on CI, but the output counts and feature checks matched.
+
 **Interpretation:** on this one synthetic enclosed-volume test, the 20 cm sampling path reduced density samples by 85.7%, CPU mesh build time by about 14× and triangle count by about 74%. It also demonstrably loses a 10 cm feature. These values are not a world-wide forecast: the test has a small synthetic mesh and one specific shape/alignment, and CI timings are not target-PC timings.
 
 The result supports continuing the 20 cm prototype; it does **not** authorize changing the authoritative storage yet. Expand the test matrix and run on the target PC before deciding that 20 cm is the final source pitch.
 
 | Run | Status | Notes |
 |---|---|---|
-| First CI run | **PASS** | `47426439184`, commit `9020c5a82a5bd2132c6981e2778f7fdcb3a2b591`; Raylib CPU tests, renderer-neutral tests and App build all succeeded |
+| Terrain-specific CI | **PASS** | `47426439184`; Raylib CPU tests including resolution comparison, renderer-neutral terrain tests and App build all succeeded |
+| Standard .NET workflow | **PARTIAL / FAILED OUT-OF-SCOPE TESTS** | `47426438949`; solution build, publish, GLSL, and Raylib terrain tests passed; simulation self-tests (20 failures) and Behaviac decision tests failed. No terrain test failed. |
 | Target PC | Not run | Required before final resolution decision |
 
 Do not declare 20 cm accepted solely from the current single test. Choose the coarsest spacing that preserves the agreed minimum terrain feature and gameplay correctness.
