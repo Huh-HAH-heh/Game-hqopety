@@ -308,7 +308,9 @@ internal static class Program
             chunkY: 0,
             chunkZ: 0,
             step: 1,
-            cellsPerAxis: 64);
+            cellsPerAxis: 64,
+            sourceRevision: 42,
+            baseVersion: 99);
 
         input.CaptureAll();
         SurfacePacket[] neutral = TerrainSurfaceMesher.BuildSurfaceData(input);
@@ -342,11 +344,26 @@ internal static class Program
             bool material513 = false;
             int invalidIndices = 0;
             int invalidColorGroups = 0;
+            bool metadataCorrect = true;
 
             foreach (VoxelMeshData mesh in raylib)
             {
                 vertices += mesh.VertexCount;
                 triangles += mesh.TriangleCount;
+                SurfacePacketMetadata metadata = mesh.Metadata;
+                metadataCorrect &=
+                    metadata.ChunkX == 0 &&
+                    metadata.ChunkY == 0 &&
+                    metadata.ChunkZ == 0 &&
+                    metadata.OriginX == 0 &&
+                    metadata.OriginY == 0 &&
+                    metadata.OriginZ == 0 &&
+                    metadata.Step == 1 &&
+                    metadata.CellsPerAxis == 64 &&
+                    metadata.SourceRevision == 42 &&
+                    metadata.BaseVersion == 99 &&
+                    metadata.MesherVersion == TerrainSurfaceMesher.MesherVersion &&
+                    !metadata.IsCutSurface;
 
                 ReadOnlySpan<byte> colors = mesh.Colors;
                 ReadOnlySpan<ushort> indices = mesh.Indices;
@@ -403,14 +420,16 @@ internal static class Program
                 triangles == sourceTriangles &&
                 vertices > 0 &&
                 invalidIndices == 0 &&
-                invalidColorGroups == 0;
+                invalidColorGroups == 0 &&
+                metadataCorrect;
 
             return (
                 passed,
                 $"neutralPackets={neutral.Length} materialGroups={raylib.Length} " +
                 $"triangles={triangles}/{sourceTriangles} vertices={vertices} " +
                 $"material2={material2} material3={material3} material513={material513} " +
-                $"invalidIndices={invalidIndices} nonUniformGroups={invalidColorGroups}");
+                $"invalidIndices={invalidIndices} nonUniformGroups={invalidColorGroups} " +
+                $"metadata={metadataCorrect}");
         }
         finally
         {
