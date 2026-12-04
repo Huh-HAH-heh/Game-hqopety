@@ -623,33 +623,50 @@ public static class VoxelChunkMesher
     public static int CopyTriangleSoup(
         IReadOnlyList<SurfacePacket> sources,
         Span<Vector3> vertices,
-        Span<Vector3> normals)
+        Span<Vector3> normals,
+        Span<ushort> triangleMaterials,
+        Span<ushort> triangleFlags)
     {
-        int required = CountTriangleVertices(sources);
-        if (vertices.Length < required || normals.Length < required)
+        int requiredIndices = CountTriangleVertices(sources);
+        int requiredTriangles = requiredIndices / 3;
+        if (vertices.Length < requiredIndices ||
+            normals.Length < requiredIndices ||
+            triangleMaterials.Length < requiredTriangles ||
+            triangleFlags.Length < requiredTriangles)
             throw new ArgumentException("Triangle-soup destination is too small.");
 
-        int destination = 0;
+        int destinationVertex = 0;
+        int destinationTriangle = 0;
         for (int sourceIndex = 0; sourceIndex < sources.Count; sourceIndex++)
         {
             SurfacePacket source = sources[sourceIndex];
             ReadOnlySpan<Vector3> sourceVertices = source.Vertices;
             ReadOnlySpan<Vector3> sourceNormals = source.Normals;
-            ReadOnlySpan<ushort> indices = source.Indices;
+            ReadOnlySpan<ushort> sourceIndices = source.Indices;
+            ReadOnlySpan<ushort> sourceMaterials = source.TriangleMaterials;
+            ReadOnlySpan<ushort> sourceFlags = source.TriangleFlags;
 
-            for (int i = 0; i < indices.Length; i++)
+            for (int triangle = 0; triangle < source.TriangleCount; triangle++)
             {
-                int index = indices[i] - source.IndexBase;
-                if ((uint)index >= (uint)sourceVertices.Length)
-                    throw new InvalidOperationException("Surface index is outside its source mesh.");
+                int indexOffset = triangle * 3;
+                for (int corner = 0; corner < 3; corner++)
+                {
+                    int sourceVertex = sourceIndices[indexOffset + corner] - source.IndexBase;
+                    if ((uint)sourceVertex >= (uint)sourceVertices.Length)
+                        throw new InvalidOperationException("Surface index is outside its source packet.");
 
-                vertices[destination] = sourceVertices[index];
-                normals[destination] = sourceNormals[index];
-                destination++;
+                    vertices[destinationVertex] = sourceVertices[sourceVertex];
+                    normals[destinationVertex] = sourceNormals[sourceVertex];
+                    destinationVertex++;
+                }
+
+                triangleMaterials[destinationTriangle] = sourceMaterials[triangle];
+                triangleFlags[destinationTriangle] = sourceFlags[triangle];
+                destinationTriangle++;
             }
         }
 
-        return destination;
+        return destinationVertex;
     }
 
     /// <summary>
