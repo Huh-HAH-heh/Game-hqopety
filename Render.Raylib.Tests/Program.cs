@@ -22,6 +22,7 @@ internal static class Program
         Run("Base surface snapshot copies exact height and material anchors", TestBaseSurfaceCopy, ref failures);
         Run("Neutral material packets adapt into shared-vertex Raylib material groups", TestSurfacePacketMaterialAdapter, ref failures);
         Run("Raylib adapter preserves distinct per-triangle flags", TestAdapterPreservesTriangleFlags, ref failures);
+        Run("GPU surface hash changes when only MaterialId or flags change", TestSurfaceHashIncludesTriangleMetadata, ref failures);
         Run("Sparse edit bricks export exact values and presence masks", TestSparseEditBrickExport, ref failures);
         Run("Packed sparse edit atlas round-trips overrides and hash slots", TestPackedSparseEditAtlas, ref failures);
         Run("GPU base-field formula matches the authoritative 10 cm density samples", TestBaseDensityParity, ref failures);
@@ -646,6 +647,61 @@ internal static class Program
             foreach (VoxelMeshData mesh in adapted)
                 mesh.ReturnCpuArrays();
         }
+    }
+
+    private static (bool Passed, string Detail) TestSurfaceHashIncludesTriangleMetadata()
+    {
+        VoxelMeshData geometry = CreateHashTestMesh(materialId: 2, flags: 0x0001);
+        VoxelMeshData materialChanged = CreateHashTestMesh(materialId: 513, flags: 0x0001);
+        VoxelMeshData flagsChanged = CreateHashTestMesh(materialId: 2, flags: 0x0024);
+
+        try
+        {
+            ulong baseHash = VoxelTerrainRenderer.ComputeMeshHash([geometry]);
+            ulong materialHash = VoxelTerrainRenderer.ComputeMeshHash([materialChanged]);
+            ulong flagsHash = VoxelTerrainRenderer.ComputeMeshHash([flagsChanged]);
+
+            bool materialIncluded = baseHash != materialHash;
+            bool flagsIncluded = baseHash != flagsHash;
+            bool passed = materialIncluded && flagsIncluded;
+
+            return (
+                passed,
+                $"base={baseHash:X16} material={materialHash:X16} flags={flagsHash:X16} " +
+                $"materialIncluded={materialIncluded} flagsIncluded={flagsIncluded}");
+        }
+        finally
+        {
+            geometry.ReturnCpuArrays();
+            materialChanged.ReturnCpuArrays();
+            flagsChanged.ReturnCpuArrays();
+        }
+    }
+
+    private static VoxelMeshData CreateHashTestMesh(ushort materialId, ushort flags)
+    {
+        Vector3[] vertices = ArrayPool<Vector3>.Shared.Rent(3);
+        Vector3[] normals = ArrayPool<Vector3>.Shared.Rent(3);
+        byte[] colors = ArrayPool<byte>.Shared.Rent(12);
+        ushort[] indices = ArrayPool<ushort>.Shared.Rent(3);
+        ushort[] materials = ArrayPool<ushort>.Shared.Rent(1);
+        ushort[] triangleFlags = ArrayPool<ushort>.Shared.Rent(1);
+
+        vertices[0] = new Vector3(0f, 0f, 0f);
+        vertices[1] = new Vector3(1f, 0f, 0f);
+        vertices[2] = new Vector3(0f, 0f, 1f);
+        normals.AsSpan(0, 3).Fill(Vector3.UnitY);
+        colors.AsSpan(0, 12).Fill(255);
+        indices[0] = 0;
+        indices[1] = 1;
+        indices[2] = 2;
+        materials[0] = materialId;
+        triangleFlags[0] = flags;
+
+        return new VoxelMeshData(
+            vertices, normals, colors, indices,
+            materials, triangleFlags,
+            vertexCount: 3, indexCount: 3);
     }
 
     private static (bool Passed, string Detail) TestBaseSurfaceCopy()
