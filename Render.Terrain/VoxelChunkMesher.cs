@@ -7,15 +7,18 @@ using Core.Map;
 
 namespace RimClone.Render.Terrain;
 
-public sealed class VoxelMeshData
+public sealed class SurfacePacket
 {
     private int _returned;
     private readonly Vector3[] _vertices;
     private readonly Vector3[] _normals;
     private readonly byte[] _colors;
     private readonly ushort[] _indices;
+    private readonly ushort[] _triangleMaterials;
+    private readonly ushort[] _triangleFlags;
     private readonly int _vertexOffset;
     private readonly int _indexOffset;
+    private readonly int _triangleOffset;
     private readonly int _indexBase;
     private readonly bool _ownsArrays;
 
@@ -23,59 +26,81 @@ public sealed class VoxelMeshData
     public ReadOnlySpan<Vector3> Normals => _normals.AsSpan(_vertexOffset, VertexCount);
     public ReadOnlySpan<byte> Colors => _colors.AsSpan(_vertexOffset * 4, VertexCount * 4);
     public ReadOnlySpan<ushort> Indices => _indices.AsSpan(_indexOffset, IndexCount);
+    public ReadOnlySpan<ushort> TriangleMaterials => _triangleMaterials.AsSpan(_triangleOffset, TriangleCount);
+    public ReadOnlySpan<ushort> TriangleFlags => _triangleFlags.AsSpan(_triangleOffset, TriangleCount);
     public int IndexBase => _indexBase;
 
     public int VertexCount { get; }
     public int IndexCount { get; }
     public int TriangleCount => IndexCount / 3;
 
-    // Payload counts live geometry; capacity counts the actual ArrayPool rentals.
-    internal long CpuPayloadBytes => (long)VertexCount * 28L + (long)IndexCount * sizeof(ushort);
+    // Payload counts geometry plus one MaterialId and one flag word per triangle.
+    // Capacity counts full ArrayPool rentals, not only used elements.
+    internal long CpuPayloadBytes =>
+        (long)VertexCount * 28L +
+        (long)IndexCount * sizeof(ushort) +
+        (long)TriangleCount * sizeof(ushort) * 2L;
     internal long CpuArrayCapacityBytes =>
         (long)_vertices.Length * 12L +
         (long)_normals.Length * 12L +
         _colors.Length +
-        (long)_indices.Length * sizeof(ushort);
+        (long)_indices.Length * sizeof(ushort) +
+        (long)_triangleMaterials.Length * sizeof(ushort) +
+        (long)_triangleFlags.Length * sizeof(ushort);
 
-    public VoxelMeshData(
+    public SurfacePacket(
         Vector3[] vertices, Vector3[] normals, byte[] colors, ushort[] indices,
+        ushort[] triangleMaterials, ushort[] triangleFlags,
         int vertexCount, int indexCount)
-        : this(vertices, normals, colors, indices, 0, vertexCount, 0, indexCount, 0, true)
+        : this(vertices, normals, colors, indices, triangleMaterials, triangleFlags,
+            0, vertexCount, 0, indexCount, 0, 0, true)
     {
     }
 
-    private VoxelMeshData(
+    private SurfacePacket(
         Vector3[] vertices, Vector3[] normals, byte[] colors, ushort[] indices,
+        ushort[] triangleMaterials, ushort[] triangleFlags,
         int vertexOffset, int vertexCount, int indexOffset, int indexCount,
-        int indexBase, bool ownsArrays)
+        int triangleOffset, int indexBase, bool ownsArrays)
     {
-        if (vertexCount <= 0 || indexCount <= 0 ||
-            vertexOffset < 0 || indexOffset < 0 ||
+        if (vertexCount <= 0 || indexCount <= 0 || indexCount % 3 != 0 ||
+            vertexOffset < 0 || indexOffset < 0 || triangleOffset < 0 ||
             vertexOffset + vertexCount > vertices.Length ||
             vertexOffset + vertexCount > normals.Length ||
             (vertexOffset + vertexCount) * 4 > colors.Length ||
-            indexOffset + indexCount > indices.Length)
+            indexOffset + indexCount > indices.Length ||
+            triangleOffset + indexCount / 3 > triangleMaterials.Length ||
+            triangleOffset + indexCount / 3 > triangleFlags.Length)
             throw new ArgumentOutOfRangeException(nameof(vertexCount));
 
         _vertices = vertices;
         _normals = normals;
         _colors = colors;
         _indices = indices;
+        _triangleMaterials = triangleMaterials;
+        _triangleFlags = triangleFlags;
         _vertexOffset = vertexOffset;
         _indexOffset = indexOffset;
+        _triangleOffset = triangleOffset;
         _indexBase = indexBase;
         _ownsArrays = ownsArrays;
         VertexCount = vertexCount;
         IndexCount = indexCount;
     }
 
-    internal VoxelMeshData CreateView(
-        int vertexOffset, int vertexCount, int indexOffset, int indexCount) =>
-        new(
-            _vertices, _normals, _colors, _indices,
+    internal SurfacePacket CreateView(
+        int vertexOffset, int vertexCount, int indexOffset, int indexCount)
+    {
+        if (indexOffset % 3 != 0 || indexCount % 3 != 0)
+            throw new ArgumentOutOfRangeException(nameof(indexOffset));
+
+        return new SurfacePacket(
+            _vertices, _normals, _colors, _indices, _triangleMaterials, _triangleFlags,
             _vertexOffset + vertexOffset, vertexCount,
             _indexOffset + indexOffset, indexCount,
+            _triangleOffset + indexOffset / 3,
             _indexBase + vertexOffset, false);
+    }
 
     public void ReturnCpuArrays()
     {
@@ -86,6 +111,8 @@ public sealed class VoxelMeshData
         ArrayPool<Vector3>.Shared.Return(_normals);
         ArrayPool<byte>.Shared.Return(_colors);
         ArrayPool<ushort>.Shared.Return(_indices);
+        ArrayPool<ushort>.Shared.Return(_triangleMaterials);
+        ArrayPool<ushort>.Shared.Return(_triangleFlags);
     }
 }
 
@@ -226,13 +253,12 @@ public sealed class VoxelChunkBuildInput : IDisposable
         return Densities[y + x * SampleSide + z * SamplePlane];
     }
 
-    public byte GetMaterialId(int x, int y, int z)
+    public ushort GetMaterialId(int x, int y, int z)
     {
         int worldX = OriginX + x * Step;
         int worldY = OriginY + y * Step;
         int worldZ = OriginZ + z * Step;
-        ushort material = _source.GetMaterialId(worldX, worldY, worldZ);
-        return checked((byte)material);
+        return _source.GetMaterialId(worldX, worldY, worldZ);
     }
 
     public void Dispose()
@@ -244,8 +270,8 @@ public sealed class VoxelChunkBuildInput : IDisposable
 }
 
 internal readonly record struct VoxelMeshBuildResult(
-    VoxelMeshData[] Surface,
-    VoxelMeshData[] CutCap);
+    SurfacePacket[] Surface,
+    SurfacePacket[] CutCap);
 
 internal readonly record struct VoxelRegionMeshRange(
     int PageIndex, int VertexOffset, int VertexCount, int IndexOffset, int IndexCount);
@@ -258,7 +284,7 @@ public static class VoxelChunkMesher
 
     private sealed class MeshBatch : IDisposable
     {
-        private readonly List<VoxelMeshData> _output;
+        private readonly List<SurfacePacket> _output;
         private readonly int[] _globalToLocal;
         private readonly int[] _usedGlobalIds;
 
@@ -266,12 +292,15 @@ public static class VoxelChunkMesher
         private Vector3[] _normals;
         private byte[] _colors;
         private ushort[] _indices;
+        private ushort[] _triangleMaterials;
+        private ushort[] _triangleFlags;
 
         private int _vertexCount;
         private int _indexCount;
+        private int _triangleCount;
         private int _usedGlobalCount;
 
-        public MeshBatch(List<VoxelMeshData> output, int[] globalToLocal, int[] usedGlobalIds)
+        public MeshBatch(List<SurfacePacket> output, int[] globalToLocal, int[] usedGlobalIds)
         {
             _output = output;
             _globalToLocal = globalToLocal;
@@ -280,6 +309,8 @@ public static class VoxelChunkMesher
             _normals = ArrayPool<Vector3>.Shared.Rent(MaximumVerticesPerMesh);
             _colors = ArrayPool<byte>.Shared.Rent(MaximumVerticesPerMesh * 4);
             _indices = ArrayPool<ushort>.Shared.Rent(MaximumIndicesPerMesh);
+            _triangleMaterials = ArrayPool<ushort>.Shared.Rent(MaximumIndicesPerMesh / 3);
+            _triangleFlags = ArrayPool<ushort>.Shared.Rent(MaximumIndicesPerMesh / 3);
         }
 
         public void AddQuad(
@@ -289,8 +320,11 @@ public static class VoxelChunkMesher
             Vector3 p3,
             Vector3 normal,
             TerrainColor color,
+            ushort materialId,
+            ushort flags,
             bool frontFace) =>
-            AddQuad(p0, p1, p2, p3, normal, normal, normal, normal, color, frontFace);
+            AddQuad(p0, p1, p2, p3, normal, normal, normal, normal,
+                color, materialId, flags, frontFace);
 
         public void AddQuad(
             Vector3 p0,
@@ -302,6 +336,8 @@ public static class VoxelChunkMesher
             Vector3 n2,
             Vector3 n3,
             TerrainColor color,
+            ushort materialId,
+            ushort flags,
             bool frontFace)
         {
             if (_vertexCount + 4 > MaximumVerticesPerMesh ||
@@ -332,6 +368,11 @@ public static class VoxelChunkMesher
                 _indices[_indexCount++] = (ushort)(start + 3);
                 _indices[_indexCount++] = (ushort)(start + 2);
             }
+
+            _triangleMaterials[_triangleCount] = materialId;
+            _triangleFlags[_triangleCount++] = flags;
+            _triangleMaterials[_triangleCount] = materialId;
+            _triangleFlags[_triangleCount++] = flags;
         }
 
         public void Flush()
@@ -339,11 +380,13 @@ public static class VoxelChunkMesher
             if (_vertexCount == 0)
                 return;
 
-            _output.Add(new VoxelMeshData(
+            _output.Add(new SurfacePacket(
                 _vertices,
                 _normals,
                 _colors,
                 _indices,
+                _triangleMaterials,
+                _triangleFlags,
                 _vertexCount,
                 _indexCount));
 
@@ -355,8 +398,11 @@ public static class VoxelChunkMesher
             _normals = ArrayPool<Vector3>.Shared.Rent(MaximumVerticesPerMesh);
             _colors = ArrayPool<byte>.Shared.Rent(MaximumVerticesPerMesh * 4);
             _indices = ArrayPool<ushort>.Shared.Rent(MaximumIndicesPerMesh);
+            _triangleMaterials = ArrayPool<ushort>.Shared.Rent(MaximumIndicesPerMesh / 3);
+            _triangleFlags = ArrayPool<ushort>.Shared.Rent(MaximumIndicesPerMesh / 3);
             _vertexCount = 0;
             _indexCount = 0;
+            _triangleCount = 0;
         }
 
         public void AddTriangle(
@@ -365,6 +411,8 @@ public static class VoxelChunkMesher
             Vector3 p2,
             Vector3 normal,
             TerrainColor color,
+            ushort materialId,
+            ushort flags,
             bool frontFace)
         {
             if (_vertexCount + 3 > MaximumVerticesPerMesh ||
@@ -383,6 +431,8 @@ public static class VoxelChunkMesher
             _indices[_indexCount++] = frontFace
                 ? (ushort)(start + 2)
                 : (ushort)(start + 1);
+            _triangleMaterials[_triangleCount] = materialId;
+            _triangleFlags[_triangleCount++] = flags;
         }
 
         public void AddIndexedQuad(
@@ -392,8 +442,10 @@ public static class VoxelChunkMesher
             int i3,
             Vector3[] positions,
             Vector3[] normals,
-            byte[] materials,
+            ushort[] materials,
             TerrainMeshPalette palette,
+            ushort triangleMaterialId,
+            ushort triangleFlags,
             bool frontFace)
         {
             if (i0 < 0 || i1 < 0 || i2 < 0 || i3 < 0 ||
@@ -434,13 +486,18 @@ public static class VoxelChunkMesher
                 _indices[_indexCount++] = d;
                 _indices[_indexCount++] = c;
             }
+
+            _triangleMaterials[_triangleCount] = triangleMaterialId;
+            _triangleFlags[_triangleCount++] = triangleFlags;
+            _triangleMaterials[_triangleCount] = triangleMaterialId;
+            _triangleFlags[_triangleCount++] = triangleFlags;
         }
 
         private ushort GetOrAddVertex(
             int globalId,
             Vector3[] positions,
             Vector3[] normals,
-            byte[] materials,
+            ushort[] materials,
             TerrainMeshPalette palette)
         {
             int localId = _globalToLocal[globalId];
@@ -476,11 +533,13 @@ public static class VoxelChunkMesher
             ArrayPool<Vector3>.Shared.Return(_normals);
             ArrayPool<byte>.Shared.Return(_colors);
             ArrayPool<ushort>.Shared.Return(_indices);
+            ArrayPool<ushort>.Shared.Return(_triangleMaterials);
+            ArrayPool<ushort>.Shared.Return(_triangleFlags);
         }
     }
 
-    internal static VoxelMeshData[] CombineSurfaceData(
-        IReadOnlyList<VoxelMeshData> sources,
+    internal static SurfacePacket[] CombineSurfaceData(
+        IReadOnlyList<SurfacePacket> sources,
         IReadOnlyList<int> owners,
         int regionCount,
         out VoxelRegionMeshRange[][] rangesByRegion)
@@ -488,14 +547,15 @@ public static class VoxelChunkMesher
         if (sources.Count != owners.Count)
             throw new ArgumentException("Source and owner counts differ.");
 
-        List<VoxelMeshData> output = new(Math.Max(1, sources.Count));
+        List<SurfacePacket> output = new(Math.Max(1, sources.Count));
         List<VoxelRegionMeshRange>[] ranges = new List<VoxelRegionMeshRange>[regionCount];
         for (int i = 0; i < ranges.Length; i++) ranges[i] = new();
 
         Vector3[]? v = null, n = null;
         byte[]? c = null;
         ushort[]? ix = null;
-        int vc = 0, ic = 0, pageIndex = 0;
+        ushort[]? tm = null, tf = null;
+        int vc = 0, ic = 0, tc = 0, pageIndex = 0;
 
         void Rent()
         {
@@ -504,21 +564,23 @@ public static class VoxelChunkMesher
             n = ArrayPool<Vector3>.Shared.Rent(MaximumVerticesPerMesh);
             c = ArrayPool<byte>.Shared.Rent(MaximumVerticesPerMesh * 4);
             ix = ArrayPool<ushort>.Shared.Rent(MaximumIndicesPerMesh);
+            tm = ArrayPool<ushort>.Shared.Rent(MaximumIndicesPerMesh / 3);
+            tf = ArrayPool<ushort>.Shared.Rent(MaximumIndicesPerMesh / 3);
         }
 
         void Flush()
         {
             if (vc == 0) return;
-            output.Add(new VoxelMeshData(v!, n!, c!, ix!, vc, ic));
-            v = null; n = null; c = null; ix = null;
-            vc = 0; ic = 0; pageIndex++;
+            output.Add(new SurfacePacket(v!, n!, c!, ix!, tm!, tf!, vc, ic));
+            v = null; n = null; c = null; ix = null; tm = null; tf = null;
+            vc = 0; ic = 0; tc = 0; pageIndex++;
         }
 
         try
         {
             for (int s = 0; s < sources.Count; s++)
             {
-                VoxelMeshData source = sources[s];
+                SurfacePacket source = sources[s];
                 if (source.VertexCount == 0 || source.IndexCount == 0) continue;
                 if (source.VertexCount > MaximumVerticesPerMesh ||
                     source.IndexCount > MaximumIndicesPerMesh)
@@ -539,6 +601,8 @@ public static class VoxelChunkMesher
                 source.Vertices.CopyTo(v!.AsSpan(vc));
                 source.Normals.CopyTo(n!.AsSpan(vc));
                 source.Colors.CopyTo(c!.AsSpan(vc * 4));
+                source.TriangleMaterials.CopyTo(tm!.AsSpan(tc));
+                source.TriangleFlags.CopyTo(tf!.AsSpan(tc));
 
                 ReadOnlySpan<ushort> sourceIndices = source.Indices;
                 for (int i = 0; i < sourceIndices.Length; i++)
@@ -547,6 +611,7 @@ public static class VoxelChunkMesher
 
                 vc += source.VertexCount;
                 ic += source.IndexCount;
+                tc += source.TriangleCount;
             }
 
             Flush();
@@ -556,16 +621,18 @@ public static class VoxelChunkMesher
         }
         catch
         {
-            foreach (VoxelMeshData mesh in output) mesh.ReturnCpuArrays();
+            foreach (SurfacePacket mesh in output) mesh.ReturnCpuArrays();
             if (v != null) ArrayPool<Vector3>.Shared.Return(v);
             if (n != null) ArrayPool<Vector3>.Shared.Return(n);
             if (c != null) ArrayPool<byte>.Shared.Return(c);
             if (ix != null) ArrayPool<ushort>.Shared.Return(ix);
+            if (tm != null) ArrayPool<ushort>.Shared.Return(tm);
+            if (tf != null) ArrayPool<ushort>.Shared.Return(tf);
             throw;
         }
     }
 
-    public static int CountVertices(IReadOnlyList<VoxelMeshData> sources)
+    public static int CountVertices(IReadOnlyList<SurfacePacket> sources)
     {
         int count = 0;
         for (int i = 0; i < sources.Count; i++)
@@ -573,7 +640,7 @@ public static class VoxelChunkMesher
         return count;
     }
 
-    public static int CountIndices(IReadOnlyList<VoxelMeshData> sources)
+    public static int CountIndices(IReadOnlyList<SurfacePacket> sources)
     {
         int count = 0;
         for (int i = 0; i < sources.Count; i++)
@@ -581,11 +648,11 @@ public static class VoxelChunkMesher
         return count;
     }
 
-    public static int CountTriangleVertices(IReadOnlyList<VoxelMeshData> sources) =>
+    public static int CountTriangleVertices(IReadOnlyList<SurfacePacket> sources) =>
         CountIndices(sources);
 
     public static int CopyTriangleSoup(
-        IReadOnlyList<VoxelMeshData> sources,
+        IReadOnlyList<SurfacePacket> sources,
         Span<Vector3> vertices,
         Span<Vector3> normals,
         Span<byte> colors)
@@ -598,7 +665,7 @@ public static class VoxelChunkMesher
         int destination = 0;
         for (int sourceIndex = 0; sourceIndex < sources.Count; sourceIndex++)
         {
-            VoxelMeshData source = sources[sourceIndex];
+            SurfacePacket source = sources[sourceIndex];
             ReadOnlySpan<Vector3> sourceVertices = source.Vertices;
             ReadOnlySpan<Vector3> sourceNormals = source.Normals;
             ReadOnlySpan<byte> sourceColors = source.Colors;
@@ -636,7 +703,7 @@ public static class VoxelChunkMesher
     private static readonly byte[] EdgeStart = { 0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3 };
     private static readonly byte[] EdgeEnd   = { 1, 2, 3, 0, 5, 6, 7, 4, 4, 5, 6, 7 };
 
-    public static VoxelMeshData[] BuildSurfaceData(
+    public static SurfacePacket[] BuildSurfaceData(
         VoxelChunkBuildInput input,
         TerrainMeshPalette palette,
         CancellationToken cancellationToken = default)
@@ -646,7 +713,7 @@ public static class VoxelChunkMesher
         if (!input.IsCaptured)
             throw new InvalidOperationException("Voxel density capture must complete before meshing.");
         if (!input.HasPotentialSurface)
-            return Array.Empty<VoxelMeshData>();
+            return Array.Empty<SurfacePacket>();
 
         int cells = input.CellsPerAxis;
         int side = cells + 2;
@@ -658,8 +725,8 @@ public static class VoxelChunkMesher
         int[] usedGlobalIds = ArrayPool<int>.Shared.Rent(MaximumVerticesPerMesh);
         Vector3[] positions = ArrayPool<Vector3>.Shared.Rent(cellCount);
         Vector3[] normals = ArrayPool<Vector3>.Shared.Rent(cellCount);
-        byte[] materials = ArrayPool<byte>.Shared.Rent(cellCount);
-        List<VoxelMeshData> output = new(4);
+        ushort[] materials = ArrayPool<ushort>.Shared.Rent(cellCount);
+        List<SurfacePacket> output = new(4);
         Span<float> d = stackalloc float[8];
 
         try
@@ -765,7 +832,7 @@ public static class VoxelChunkMesher
             }
 
             if (vertexCount == 0)
-                return Array.Empty<VoxelMeshData>();
+                return Array.Empty<SurfacePacket>();
 
             using MeshBatch batch = new(output, vertexToMesh, usedGlobalIds);
 
@@ -789,7 +856,9 @@ public static class VoxelChunkMesher
                     int i2 = vertexMap[CellIndex(x, y, z, side, plane)];
                     int i3 = vertexMap[CellIndex(x, y - 1, z, side, plane)];
                     AddSurfaceQuad(batch, palette, positions, normals, materials,
-                        i0, i1, i2, i3, a > 0f);
+                        i0, i1, i2, i3,
+                        input.GetMaterialId(a > 0f ? x : x + 1, y, z),
+                        positiveSide: a > 0f);
                 }
 
                 // Edges parallel to Y; reordered to produce +Y winding.
@@ -806,7 +875,9 @@ public static class VoxelChunkMesher
                     int i2 = vertexMap[CellIndex(x, y, z, side, plane)];
                     int i3 = vertexMap[CellIndex(x, y, z - 1, side, plane)];
                     AddSurfaceQuad(batch, palette, positions, normals, materials,
-                        i0, i1, i2, i3, a > 0f);
+                        i0, i1, i2, i3,
+                        input.GetMaterialId(x, a > 0f ? y : y + 1, z),
+                        positiveSide: a > 0f);
                 }
 
                 // Edges parallel to Z; positive winding points toward +Z.
@@ -823,7 +894,9 @@ public static class VoxelChunkMesher
                     int i2 = vertexMap[CellIndex(x, y, z, side, plane)];
                     int i3 = vertexMap[CellIndex(x - 1, y, z, side, plane)];
                     AddSurfaceQuad(batch, palette, positions, normals, materials,
-                        i0, i1, i2, i3, a > 0f);
+                        i0, i1, i2, i3,
+                        input.GetMaterialId(x, y, a > 0f ? z : z + 1),
+                        positiveSide: a > 0f);
                 }
             }
 
@@ -832,7 +905,7 @@ public static class VoxelChunkMesher
         }
         catch
         {
-            foreach (VoxelMeshData mesh in output)
+            foreach (SurfacePacket mesh in output)
                 mesh.ReturnCpuArrays();
             throw;
         }
@@ -843,7 +916,7 @@ public static class VoxelChunkMesher
             ArrayPool<int>.Shared.Return(usedGlobalIds, clearArray: false);
             ArrayPool<Vector3>.Shared.Return(positions, clearArray: false);
             ArrayPool<Vector3>.Shared.Return(normals, clearArray: false);
-            ArrayPool<byte>.Shared.Return(materials, clearArray: false);
+            ArrayPool<ushort>.Shared.Return(materials, clearArray: false);
         }
     }
 
@@ -856,7 +929,7 @@ public static class VoxelChunkMesher
     private readonly record struct CutRunKey(
         int StartSampleX,
         int EndSampleX,
-        byte MaterialId);
+        ushort MaterialId);
 
     private struct CutRunRectangle
     {
@@ -871,7 +944,7 @@ public static class VoxelChunkMesher
     /// Fully solid cells are greedily merged into rectangles; contour cells are clipped
     /// against density zero and triangulated locally, so air pockets remain open.
     /// </summary>
-    public static VoxelMeshData[] BuildCutSurfaceData(
+    public static SurfacePacket[] BuildCutSurfaceData(
         IVoxelFieldSource field,
         int layer,
         TerrainMeshPalette palette,
@@ -893,7 +966,7 @@ public static class VoxelChunkMesher
 
         float[] previous = ArrayPool<float>.Shared.Rent(nodesX);
         float[] current = ArrayPool<float>.Shared.Rent(nodesX);
-        List<VoxelMeshData> output = new(8);
+        List<SurfacePacket> output = new(8);
         Dictionary<CutRunKey, CutRunRectangle> activeRuns =
             new(Math.Max(16, cellsX / 4));
         Dictionary<CutRunKey, CutRunRectangle> nextRuns =
@@ -941,7 +1014,7 @@ public static class VoxelChunkMesher
                             runStart - 1, step, field.Width);
                         int firstNextSampleX = GetCutSampleCoordinate(
                             x, step, field.Width);
-                        byte materialId = GetCutMaterial(
+                        ushort materialId = GetCutMaterial(
                             field,
                             runStartSampleX,
                             sampleZ0,
@@ -961,7 +1034,7 @@ public static class VoxelChunkMesher
                             if (a <= 0f || b <= 0f || c <= 0f || d <= 0f)
                                 break;
 
-                            byte nextMaterial = GetCutMaterial(
+                            ushort nextMaterial = GetCutMaterial(
                                 field,
                                 GetCutSampleCoordinate(x - 1, step, field.Width),
                                 sampleZ0,
@@ -1034,7 +1107,7 @@ public static class VoxelChunkMesher
         }
         catch
         {
-            foreach (VoxelMeshData mesh in output)
+            foreach (SurfacePacket mesh in output)
                 mesh.ReturnCpuArrays();
             throw;
         }
@@ -1093,7 +1166,7 @@ public static class VoxelChunkMesher
         return Math.Min(nodeIndex * step, extent);
     }
 
-    private static byte GetCutMaterial(
+    private static ushort GetCutMaterial(
         IVoxelFieldSource field,
         int x0,
         int z0,
@@ -1121,7 +1194,7 @@ public static class VoxelChunkMesher
         if (material == 0)
             material = field.GetMaterialId(sampleX, upperY, sampleZ);
 
-        return material == 0 ? (byte)1 : checked((byte)material);
+        return material == 0 ? (ushort)1 : material;
     }
 
     private static void AddCutRectangle(
@@ -1146,6 +1219,8 @@ public static class VoxelChunkMesher
             new Vector3(x1, y, z0),
             Vector3.UnitY,
             color,
+            key.MaterialId,
+            flags: 0,
             frontFace: true);
     }
 
@@ -1177,7 +1252,7 @@ public static class VoxelChunkMesher
         CutVertex p2 = new(new Vector3(x1, y, z1), d2);
         CutVertex p3 = new(new Vector3(x1, y, z0), d3);
 
-        byte materialId = GetCutMaterial(
+        ushort materialId = GetCutMaterial(
             field,
             sampleX0,
             sampleZ0,
@@ -1205,13 +1280,13 @@ public static class VoxelChunkMesher
         Span<CutVertex> polygon = stackalloc CutVertex[4];
         if (diagonal02)
         {
-            AddClippedCutTriangle(batch, p0, p1, p2, polygon, color);
-            AddClippedCutTriangle(batch, p0, p2, p3, polygon, color);
+            AddClippedCutTriangle(batch, p0, p1, p2, polygon, color, materialId);
+            AddClippedCutTriangle(batch, p0, p2, p3, polygon, color, materialId);
         }
         else
         {
-            AddClippedCutTriangle(batch, p0, p1, p3, polygon, color);
-            AddClippedCutTriangle(batch, p1, p2, p3, polygon, color);
+            AddClippedCutTriangle(batch, p0, p1, p3, polygon, color, materialId);
+            AddClippedCutTriangle(batch, p1, p2, p3, polygon, color, materialId);
         }
     }
 
@@ -1221,7 +1296,8 @@ public static class VoxelChunkMesher
         CutVertex b,
         CutVertex c,
         Span<CutVertex> output,
-        TerrainColor color)
+        TerrainColor color,
+        ushort materialId)
     {
         Span<CutVertex> triangle = stackalloc CutVertex[3];
         triangle[0] = a;
@@ -1269,6 +1345,8 @@ public static class VoxelChunkMesher
                 triangleC,
                 Vector3.UnitY,
                 color,
+                materialId,
+                flags: 0,
                 frontFace: true);
         }
     }
@@ -1284,11 +1362,12 @@ public static class VoxelChunkMesher
         TerrainMeshPalette palette,
         Vector3[] positions,
         Vector3[] normals,
-        byte[] materials,
+        ushort[] materials,
         int i0,
         int i1,
         int i2,
         int i3,
+        ushort triangleMaterialId,
         bool positiveSide)
     {
         if (i0 < 0 || i1 < 0 || i2 < 0 || i3 < 0 ||
@@ -1301,10 +1380,12 @@ public static class VoxelChunkMesher
         batch.AddIndexedQuad(
             i0, i1, i2, i3,
             positions, normals, materials, palette,
+            triangleMaterialId,
+            triangleFlags: 0,
             frontFace: positiveSide);
     }
 
-    private static TerrainColor GetMaterialColor(TerrainMeshPalette palette, byte blockId)
+    private static TerrainColor GetMaterialColor(TerrainMeshPalette palette, ushort blockId)
     {
         return blockId switch
         {
