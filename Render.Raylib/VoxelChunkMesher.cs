@@ -855,10 +855,12 @@ internal static class VoxelChunkMesher
         Mesh mesh = new(source.VertexCount, source.TriangleCount);
         mesh.AllocVertices();
         mesh.AllocNormals();
+        mesh.AllocTexCoords2();
         mesh.AllocColors();
         mesh.AllocIndices();
         source.Vertices.CopyTo(mesh.VerticesAs<Vector3>());
         source.Normals.CopyTo(mesh.NormalsAs<Vector3>());
+        source.TexCoords2.CopyTo(mesh.TexCoords2As<Vector2>());
         source.Colors.CopyTo(mesh.ColorsAs<byte>());
         source.Indices.CopyTo(mesh.IndicesAs<ushort>());
         UploadMesh(ref mesh, false);
@@ -993,6 +995,7 @@ internal static class VoxelChunkMesher
 
         ReadOnlySpan<Vector3> vertices = source.Vertices;
         ReadOnlySpan<Vector3> normals = source.Normals;
+        ReadOnlySpan<Vector2> texCoords2 = source.TexCoords2;
         ReadOnlySpan<byte> colors = source.Colors;
         ReadOnlySpan<ushort> indices = source.Indices;
 
@@ -1000,6 +1003,8 @@ internal static class VoxelChunkMesher
             UpdateMeshBuffer(mesh, Mesh.VboIdIndexVertices, p, vertices.Length * sizeof(Vector3), 0);
         fixed (Vector3* p = normals)
             UpdateMeshBuffer(mesh, Mesh.VboIdIndexNormals, p, normals.Length * sizeof(Vector3), 0);
+        fixed (Vector2* p = texCoords2)
+            UpdateMeshBuffer(mesh, Mesh.VboIdIndexTexCoords2, p, texCoords2.Length * sizeof(Vector2), 0);
         fixed (byte* p = colors)
             UpdateMeshBuffer(mesh, Mesh.VboIdIndexColors, p, colors.Length, 0);
         fixed (ushort* p = indices)
@@ -1062,6 +1067,7 @@ internal static class VoxelChunkMesher
 
         Vector3[] vertices = ArrayPool<Vector3>.Shared.Rent(vertexCount);
         Vector3[] normals = ArrayPool<Vector3>.Shared.Rent(vertexCount);
+        Vector2[] texCoords2 = ArrayPool<Vector2>.Shared.Rent(vertexCount);
         byte[] colors = ArrayPool<byte>.Shared.Rent(checked(vertexCount * 4));
         ushort[] indices = ArrayPool<ushort>.Shared.Rent(indexCount);
 
@@ -1076,11 +1082,13 @@ internal static class VoxelChunkMesher
                 VoxelMeshData source = sources[sourceIndex];
                 ReadOnlySpan<Vector3> sourceVertices = source.Vertices;
                 ReadOnlySpan<Vector3> sourceNormals = source.Normals;
+                ReadOnlySpan<Vector2> sourceTexCoords2 = source.TexCoords2;
                 ReadOnlySpan<byte> sourceColors = source.Colors;
                 ReadOnlySpan<ushort> sourceIndices = source.Indices;
 
                 sourceVertices.CopyTo(vertices.AsSpan(vertexCursor));
                 sourceNormals.CopyTo(normals.AsSpan(vertexCursor));
+                sourceTexCoords2.CopyTo(texCoords2.AsSpan(vertexCursor));
                 sourceColors.CopyTo(colors.AsSpan(vertexCursor * 4));
 
                 int localBase = vertexOffset + vertexCursor;
@@ -1113,6 +1121,11 @@ internal static class VoxelChunkMesher
                     mesh, Mesh.VboIdIndexNormals, p,
                     vertexCount * sizeof(Vector3),
                     vertexOffset * sizeof(Vector3));
+            fixed (Vector2* p = texCoords2)
+                UpdateMeshBuffer(
+                    mesh, Mesh.VboIdIndexTexCoords2, p,
+                    vertexCount * sizeof(Vector2),
+                    vertexOffset * sizeof(Vector2));
             fixed (byte* p = colors)
                 UpdateMeshBuffer(
                     mesh, Mesh.VboIdIndexColors, p,
@@ -1128,6 +1141,7 @@ internal static class VoxelChunkMesher
         {
             ArrayPool<Vector3>.Shared.Return(vertices, clearArray: false);
             ArrayPool<Vector3>.Shared.Return(normals, clearArray: false);
+            ArrayPool<Vector2>.Shared.Return(texCoords2, clearArray: false);
             ArrayPool<byte>.Shared.Return(colors, clearArray: false);
             ArrayPool<ushort>.Shared.Return(indices, clearArray: false);
         }
