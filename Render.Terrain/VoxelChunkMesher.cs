@@ -623,12 +623,10 @@ public static class VoxelChunkMesher
     public static int CopyTriangleSoup(
         IReadOnlyList<SurfacePacket> sources,
         Span<Vector3> vertices,
-        Span<Vector3> normals,
-        Span<byte> colors)
+        Span<Vector3> normals)
     {
         int required = CountTriangleVertices(sources);
-        if (vertices.Length < required || normals.Length < required ||
-            colors.Length < checked(required * 4))
+        if (vertices.Length < required || normals.Length < required)
             throw new ArgumentException("Triangle-soup destination is too small.");
 
         int destination = 0;
@@ -637,7 +635,6 @@ public static class VoxelChunkMesher
             SurfacePacket source = sources[sourceIndex];
             ReadOnlySpan<Vector3> sourceVertices = source.Vertices;
             ReadOnlySpan<Vector3> sourceNormals = source.Normals;
-            ReadOnlySpan<byte> sourceColors = source.Colors;
             ReadOnlySpan<ushort> indices = source.Indices;
 
             for (int i = 0; i < indices.Length; i++)
@@ -648,7 +645,6 @@ public static class VoxelChunkMesher
 
                 vertices[destination] = sourceVertices[index];
                 normals[destination] = sourceNormals[index];
-                sourceColors.Slice(index * 4, 4).CopyTo(colors.Slice(destination * 4, 4));
                 destination++;
             }
         }
