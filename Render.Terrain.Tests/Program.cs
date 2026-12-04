@@ -21,8 +21,9 @@ internal static class Program
                 field,
                 layer: 20,
                 step: 1,
-                sourceRevision: 29,
-                baseVersion: 31);
+                sourceVersion: 37,
+                baseVersion: 31,
+                requestRevision: 29);
 
             try
             {
@@ -35,7 +36,7 @@ internal static class Program
                 Require(cutSummary.Triangles > 0, "Cut surface produced no triangles.");
                 ValidateSurfaceMetadata(left, chunkX: 0);
                 ValidateSurfaceMetadata(right, chunkX: 1);
-                ValidateCutMetadata(cut, layer: 20, sourceRevision: 29, baseVersion: 31);
+                ValidateCutMetadata(cut, layer: 20, sourceVersion: 37, baseVersion: 31, requestRevision: 29);
                 ValidateCutSectionPreservesTunnel(cut);
                 ValidateNoDuplicateTriangles(left, right);
 
@@ -97,8 +98,9 @@ internal static class Program
             chunkZ: 0,
             step: 4,
             cellsPerAxis: 8,
-            sourceRevision: 17,
-            baseVersion: 23);
+            sourceVersion: 19,
+            baseVersion: 23,
+            requestRevision: 17);
 
         Require(input.TotalSamples == 1331, "Coarse render capture did not use the expected 11^3 density samples.");
 
@@ -124,8 +126,10 @@ internal static class Program
                 "Surface metadata origin is incorrect.");
             Require(metadata.Step == 4 && metadata.CellsPerAxis == 8,
                 "Surface metadata sampling scale is incorrect.");
-            Require(metadata.SourceRevision == 17 && metadata.BaseVersion == 23,
-                "Surface metadata revision does not match the captured source.");
+            Require(metadata.SourceVersion == 19 &&
+                    metadata.BaseVersion == 23 &&
+                    metadata.RequestRevision == 17,
+                "Surface metadata source/base/request revisions are incorrect.");
             Require(metadata.MesherVersion == VoxelChunkMesher.MesherVersion,
                 "Surface metadata mesher version is incorrect.");
             Require(!metadata.IsCutSurface && metadata.CutLayer == -1,
@@ -136,8 +140,9 @@ internal static class Program
     private static void ValidateCutMetadata(
         SurfacePacket[] packets,
         int layer,
-        long sourceRevision,
-        long baseVersion)
+        long sourceVersion,
+        long baseVersion,
+        long requestRevision)
     {
         Require(packets.Length > 0, "Cut metadata validation received no packets.");
         foreach (SurfacePacket packet in packets)
@@ -147,9 +152,10 @@ internal static class Program
                 "Cut packet metadata does not identify the requested section.");
             Require(metadata.Step == 1 && metadata.OriginY == layer,
                 "Cut packet metadata contains an incorrect slice coordinate.");
-            Require(metadata.SourceRevision == sourceRevision &&
-                    metadata.BaseVersion == baseVersion,
-                "Cut packet metadata revision does not match the captured source.");
+            Require(metadata.SourceVersion == sourceVersion &&
+                    metadata.BaseVersion == baseVersion &&
+                    metadata.RequestRevision == requestRevision,
+                "Cut packet metadata source/base/request revisions are incorrect.");
             Require(metadata.MesherVersion == VoxelChunkMesher.MesherVersion,
                 "Cut packet metadata mesher version is incorrect.");
         }
