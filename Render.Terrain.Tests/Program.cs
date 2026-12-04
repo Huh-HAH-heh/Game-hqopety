@@ -11,11 +11,12 @@ internal static class Program
             TerrainMeshPalette palette = new();
             SparseVoxelField field = CreateField();
 
-            VoxelMeshData[] left = BuildTile(field, palette, chunkX: 0);
-            VoxelMeshData[] right = BuildTile(field, palette, chunkX: 1);
+            SurfacePacket[] left = BuildTile(field, palette, chunkX: 0);
+            SurfacePacket[] right = BuildTile(field, palette, chunkX: 1);
             ValidateEmptyInteriorDoesNotGenerateMeshes(palette);
+            ValidateTriangleMaterialBoundary(palette);
 
-            VoxelMeshData[] cut = VoxelChunkMesher.BuildCutSurfaceData(
+            SurfacePacket[] cut = VoxelChunkMesher.BuildCutSurfaceData(
                 field, layer: 20, palette, step: 1);
 
             try
@@ -75,7 +76,7 @@ internal static class Program
         return field;
     }
 
-    private static VoxelMeshData[] BuildTile(
+    private static SurfacePacket[] BuildTile(
         SparseVoxelField field,
         TerrainMeshPalette palette,
         int chunkX)
@@ -92,6 +93,80 @@ internal static class Program
 
         input.CaptureAll();
         return VoxelChunkMesher.BuildSurfaceData(input, palette);
+    }
+
+    private static void ValidateTriangleMaterialBoundary(TerrainMeshPalette palette)
+    {
+        SparseVoxelField field = new(
+            width: 64,
+            height: 48,
+            depth: 64,
+            baseDensity: static (_, y, _) =>
+                (30.5f - (y + 0.5f)) * SparseVoxelField.VoxelSizeMeters,
+            baseMaterial: static (x, _, _) => x < 32 ? (ushort)2 : (ushort)3);
+
+        using VoxelChunkBuildInput input = new(
+            field,
+            chunkX: 0,
+            chunkY: 0,
+            chunkZ: 0,
+            step: 1,
+            cellsPerAxis: 64);
+
+        input.CaptureAll();
+        SurfacePacket[] packets = VoxelChunkMesher.BuildSurfaceData(input, palette);
+        try
+        {
+            int leftMaterialTriangles = 0;
+            int rightMaterialTriangles = 0;
+
+            foreach (SurfacePacket packet in packets)
+            {
+                ReadOnlySpan<Vector3> positions = packet.Vertices;
+                ReadOnlySpan<ushort> indices = packet.Indices;
+                ReadOnlySpan<ushort> materials = packet.TriangleMaterials;
+
+                Require(materials.Length == packet.TriangleCount,
+                    "MaterialId count must match the triangle count.");
+
+                for (int triangle = 0; triangle < packet.TriangleCount; triangle++)
+                {
+                    int indexOffset = triangle * 3;
+                    int i0 = indices[indexOffset] - packet.IndexBase;
+                    int i1 = indices[indexOffset + 1] - packet.IndexBase;
+                    int i2 = indices[indexOffset + 2] - packet.IndexBase;
+                    Vector3 center =
+                        (positions[i0] + positions[i1] + positions[i2]) / 3f;
+                    ushort materialId = materials[triangle];
+
+                    if (center.X < 2.5f)
+                    {
+                        Require(materialId == 2,
+                            $"Left terrain triangle has MaterialId={materialId}, expected 2.");
+                        leftMaterialTriangles++;
+                    }
+                    else if (center.X > 4.0f)
+                    {
+                        Require(materialId == 3,
+                            $"Right terrain triangle has MaterialId={materialId}, expected 3.");
+                        rightMaterialTriangles++;
+                    }
+                }
+            }
+
+            Require(leftMaterialTriangles > 0,
+                "No triangles were attributed to the left terrain material.");
+            Require(rightMaterialTriangles > 0,
+                "No triangles were attributed to the right terrain material.");
+
+            Console.WriteLine(
+                $"PASS Per-triangle MaterialId boundary: left={leftMaterialTriangles} material=2 " +
+                $"right={rightMaterialTriangles} material=3");
+        }
+        finally
+        {
+            Return(packets);
+        }
     }
 
     private static void ValidateEmptyInteriorDoesNotGenerateMeshes(TerrainMeshPalette palette)
@@ -114,7 +189,7 @@ internal static class Program
                 cellsPerAxis: 8);
 
             input.CaptureAll();
-            VoxelMeshData[] packets = VoxelChunkMesher.BuildSurfaceData(input, palette);
+            SurfacePacket[] packets = VoxelChunkMesher.BuildSurfaceData(input, palette);
             try
             {
                 Require(packets.Length == 0,
@@ -129,12 +204,12 @@ internal static class Program
         }
     }
 
-    private static MeshSummary ValidatePackets(VoxelMeshData[] packets, string label)
+    private static MeshSummary ValidatePackets(SurfacePacket[] packets, string label)
     {
         int vertices = 0;
         int indices = 0;
 
-        foreach (VoxelMeshData packet in packets)
+        foreach (SurfacePacket packet in packets)
         {
             Require(packet.VertexCount > 0, $"{label}: empty packet was returned.");
             Require(packet.IndexCount > 0 && packet.IndexCount % 3 == 0,
@@ -147,6 +222,14 @@ internal static class Program
             ReadOnlySpan<Vector3> positions = packet.Vertices;
             ReadOnlySpan<Vector3> normals = packet.Normals;
             ReadOnlySpan<ushort> meshIndices = packet.Indices;
+            ReadOnlySpan<ushort> triangleMaterials = packet.TriangleMaterials;
+            ReadOnlySpan<ushort> triangleFlags = packet.TriangleFlags;
+            Require(triangleMaterials.Length == packet.TriangleCount,
+                $"{label}: MaterialId count does not match triangle count.");
+            Require(triangleFlags.Length == packet.TriangleCount,
+                $"{label}: flags count does not match triangle count.");
+            Require(triangleMaterials.IndexOf((ushort)0) < 0,
+                $"{label}: generated surface contains an unassigned MaterialId.");
 
             for (int i = 0; i < positions.Length; i++)
             {
@@ -180,9 +263,9 @@ internal static class Program
         float.IsFinite(value.Y) &&
         float.IsFinite(value.Z);
 
-    private static void Return(VoxelMeshData[] packets)
+    private static void Return(SurfacePacket[] packets)
     {
-        foreach (VoxelMeshData packet in packets)
+        foreach (SurfacePacket packet in packets)
             packet.ReturnCpuArrays();
     }
 
