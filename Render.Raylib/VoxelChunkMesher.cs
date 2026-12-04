@@ -1151,10 +1151,12 @@ internal static class VoxelChunkMesher
         IReadOnlyList<VoxelMeshData> sources,
         Span<Vector3> vertices,
         Span<Vector3> normals,
+        Span<Vector2> texCoords2,
         Span<byte> colors)
     {
         int required = CountTriangleVertices(sources);
         if (vertices.Length < required || normals.Length < required ||
+            texCoords2.Length < required ||
             colors.Length < checked(required * 4))
             throw new ArgumentException("Triangle-soup destination is too small.");
 
@@ -1164,6 +1166,7 @@ internal static class VoxelChunkMesher
             VoxelMeshData source = sources[sourceIndex];
             ReadOnlySpan<Vector3> sourceVertices = source.Vertices;
             ReadOnlySpan<Vector3> sourceNormals = source.Normals;
+            ReadOnlySpan<Vector2> sourceTexCoords2 = source.TexCoords2;
             ReadOnlySpan<byte> sourceColors = source.Colors;
             ReadOnlySpan<ushort> indices = source.Indices;
 
@@ -1175,6 +1178,7 @@ internal static class VoxelChunkMesher
 
                 vertices[destination] = sourceVertices[index];
                 normals[destination] = sourceNormals[index];
+                texCoords2[destination] = sourceTexCoords2[index];
                 sourceColors.Slice(index * 4, 4).CopyTo(colors.Slice(destination * 4, 4));
                 destination++;
             }
@@ -1201,17 +1205,20 @@ internal static class VoxelChunkMesher
         // chunk updates only its byte ranges through glBufferSubData.
         Vector3[] vertexArray = ArrayPool<Vector3>.Shared.Rent(destinationCapacity);
         Vector3[] normalArray = ArrayPool<Vector3>.Shared.Rent(destinationCapacity);
+        Vector2[] texCoordArray = ArrayPool<Vector2>.Shared.Rent(destinationCapacity);
         byte[] colorArray = ArrayPool<byte>.Shared.Rent(checked(destinationCapacity * 4));
 
         try
         {
             Span<Vector3> vertices = vertexArray.AsSpan(0, destinationCapacity);
             Span<Vector3> normals = normalArray.AsSpan(0, destinationCapacity);
+            Span<Vector2> texCoords2 = texCoordArray.AsSpan(0, destinationCapacity);
             Span<byte> colors = colorArray.AsSpan(0, destinationCapacity * 4);
             vertices.Clear();
             normals.Clear();
+            texCoords2.Clear();
             colors.Clear();
-            CopyTriangleSoup(sources, vertices, normals, colors);
+            CopyTriangleSoup(sources, vertices, normals, texCoords2, colors);
 
             fixed (Vector3* p = vertices)
                 UpdateMeshBuffer(
@@ -1223,6 +1230,11 @@ internal static class VoxelChunkMesher
                     mesh, Mesh.VboIdIndexNormals, p,
                     destinationCapacity * sizeof(Vector3),
                     destinationOffset * sizeof(Vector3));
+            fixed (Vector2* p = texCoords2)
+                UpdateMeshBuffer(
+                    mesh, Mesh.VboIdIndexTexCoords2, p,
+                    destinationCapacity * sizeof(Vector2),
+                    destinationOffset * sizeof(Vector2));
             fixed (byte* p = colors)
                 UpdateMeshBuffer(
                     mesh, Mesh.VboIdIndexColors, p,
@@ -1233,6 +1245,7 @@ internal static class VoxelChunkMesher
         {
             ArrayPool<Vector3>.Shared.Return(vertexArray, clearArray: false);
             ArrayPool<Vector3>.Shared.Return(normalArray, clearArray: false);
+            ArrayPool<Vector2>.Shared.Return(texCoordArray, clearArray: false);
             ArrayPool<byte>.Shared.Return(colorArray, clearArray: false);
         }
     }
