@@ -57,17 +57,20 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         in vec3 vertexPosition;
         in vec4 vertexColor;
         in vec3 vertexNormal;
+        in vec2 vertexTexCoord2;
         uniform mat4 mvp;
         uniform mat4 matModel;
         out vec3 fragWorldPosition;
         out vec3 fragWorldNormal;
         out vec4 fragColor;
+        flat out vec2 fragSurfaceTags;
         void main()
         {
             vec4 worldPosition = matModel * vec4(vertexPosition, 1.0);
             fragWorldPosition = worldPosition.xyz;
             fragWorldNormal = normalize(mat3(matModel) * vertexNormal);
             fragColor = vertexColor;
+            fragSurfaceTags = vertexTexCoord2;
             gl_Position = mvp * worldPosition;
         }
         """;
@@ -77,6 +80,8 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         in vec3 fragWorldPosition;
         in vec3 fragWorldNormal;
         in vec4 fragColor;
+        flat in vec2 fragSurfaceTags;
+        uniform int uSurfaceTagDebug;
         uniform int uCutEnabled;
         uniform float uCutHeight;
         uniform int uCutSurfacePass;
@@ -95,6 +100,18 @@ internal sealed class VoxelTerrainRenderer : IDisposable
             float lighting = max(
                 uAmbientLight + diffuse * uSunIntensity,
                 0.05);
+
+            if (uSurfaceTagDebug != 0)
+            {
+                uint materialId = uint(fragSurfaceTags.x + 0.5);
+                uint surfaceFlags = uint(fragSurfaceTags.y + 0.5);
+                vec3 tagColor = vec3(
+                    float((materialId * 37u) & 255u) / 255.0,
+                    float((surfaceFlags * 53u) & 255u) / 255.0,
+                    float(((materialId ^ surfaceFlags) * 97u) & 255u) / 255.0);
+                finalColor = vec4(tagColor, 1.0);
+                return;
+            }
 
             if (uCutSurfacePass != 0)
             {
@@ -411,6 +428,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
     private readonly int _cutHeightLocation;
     private readonly int _cutSurfacePassLocation;
     private readonly int _cutHatchingLocation;
+    private readonly int _surfaceTagDebugLocation;
     private readonly int _sunDirectionLocation;
     private readonly int _ambientLightLocation;
     private readonly int _sunIntensityLocation;
@@ -550,6 +568,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         _cutHeightLocation = GetShaderLocation(_shader, "uCutHeight");
         _cutSurfacePassLocation = GetShaderLocation(_shader, "uCutSurfacePass");
         _cutHatchingLocation = GetShaderLocation(_shader, "uCutHatching");
+        _surfaceTagDebugLocation = GetShaderLocation(_shader, "uSurfaceTagDebug");
         _sunDirectionLocation = GetShaderLocation(_shader, "uSunDirection");
         _ambientLightLocation = GetShaderLocation(_shader, "uAmbientLight");
         _sunIntensityLocation = GetShaderLocation(_shader, "uSunIntensity");
@@ -3280,6 +3299,10 @@ internal sealed class VoxelTerrainRenderer : IDisposable
 
     private void SetLighting()
     {
+        SetShaderValue(
+            _shader, _surfaceTagDebugLocation,
+            0, ShaderUniformDataType.Int);
+
         Vector3 direction = _palette.GetSunDirection();
         SetShaderValue(
             _shader, _sunDirectionLocation,
