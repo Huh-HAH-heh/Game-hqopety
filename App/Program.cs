@@ -107,26 +107,20 @@ namespace RimClone
             }
 
             System.Environment.SetEnvironmentVariable("RIMCLONE_USE_BEHAVIAC_AI", "0");
+            System.Console.WriteLine(
+                "[AI] Policy=Utility AI with shared perception, tactical movement, ranged/melee combat and " +
+                "contact memory. Behaviac decision runtime remains disabled.");
 
             if (Array.Exists(args, arg =>
                     string.Equals(arg, "--legacy-sfml", System.StringComparison.OrdinalIgnoreCase)))
             {
-                System.Console.WriteLine(
-                    "[AI] Policy=Utility AI with shared perception, tactical movement, ranged/melee combat and " +
-                    "contact memory. Behaviac decision runtime remains disabled.");
                 System.Console.WriteLine("[Render] Starting legacy SFML renderer.");
                 GameBootstrap.Run();
             }
-            else if (Array.Exists(args, arg =>
-                    string.Equals(arg, "--raylib", System.StringComparison.OrdinalIgnoreCase)))
-            {
-                System.Console.WriteLine("[Render] Starting legacy Raylib terrain renderer.");
-                RaylibGameBootstrap.Run();
-            }
             else
             {
-                System.Console.WriteLine("[Render] Starting Stride 4.4.3 renderer with WorldMap.Voxels.");
-                StrideGameBootstrap.Run();
+                System.Console.WriteLine("[Render] Starting Raylib terrain renderer.");
+                RaylibGameBootstrap.Run();
             }
         }
     }
