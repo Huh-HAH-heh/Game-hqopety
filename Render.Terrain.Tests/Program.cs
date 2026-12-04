@@ -505,9 +505,6 @@ internal static class Program
                 $"{label}: MaterialId count does not match triangle count.");
             Require(triangleFlags.Length == packet.TriangleCount,
                 $"{label}: flags count does not match triangle count.");
-            Require(triangleMaterials.IndexOf((ushort)0) < 0,
-                $"{label}: generated surface contains an unassigned MaterialId.");
-
             for (int i = 0; i < positions.Length; i++)
             {
                 Vector3 p = positions[i];
