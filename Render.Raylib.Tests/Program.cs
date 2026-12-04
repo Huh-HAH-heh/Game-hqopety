@@ -337,7 +337,31 @@ internal static class Program
                     return (false, "Raylib adapter ignored a pre-cancelled token.");
             }
 
+            long adapterManagedBefore = GC.GetTotalAllocatedBytes(precise: false);
+            Stopwatch adapterTimer = Stopwatch.StartNew();
             raylib = VoxelChunkMesher.AdaptSurfacePackets(neutral, new TerrainPalette());
+            adapterTimer.Stop();
+            long adapterManagedBytes = Math.Max(
+                0L,
+                GC.GetTotalAllocatedBytes(precise: false) - adapterManagedBefore);
+
+            int sourceTrianglesForMetrics = 0;
+            long neutralPayloadBytes = 0;
+            long neutralCapacityBytes = 0;
+            foreach (SurfacePacket packet in neutral)
+            {
+                sourceTrianglesForMetrics += packet.TriangleCount;
+                neutralPayloadBytes += packet.CpuPayloadBytes;
+                neutralCapacityBytes += packet.CpuArrayCapacityBytes;
+            }
+
+            long raylibPayloadBytes = 0;
+            long raylibCapacityBytes = 0;
+            foreach (VoxelMeshData mesh in raylib)
+            {
+                raylibPayloadBytes += mesh.CpuPayloadBytes;
+                raylibCapacityBytes += mesh.CpuArrayCapacityBytes;
+            }
 
             int vertices = 0;
             int triangles = 0;
@@ -432,7 +456,11 @@ internal static class Program
                 $"triangles={triangles}/{sourceTriangles} vertices={vertices} " +
                 $"material2={material2} material3={material3} material513={material513} " +
                 $"invalidIndices={invalidIndices} nonUniformGroups={invalidColorGroups} " +
-                $"metadata={metadataCorrect}");
+                $"metadata={metadataCorrect} adapterMs={adapterTimer.Elapsed.TotalMilliseconds:0.000} " +
+                $"adapterManaged={FormatBytes(adapterManagedBytes)} " +
+                $"neutralPayload={FormatBytes(neutralPayloadBytes)} neutralCapacity={FormatBytes(neutralCapacityBytes)} " +
+                $"raylibPayload={FormatBytes(raylibPayloadBytes)} raylibCapacity={FormatBytes(raylibCapacityBytes)} " +
+                $"sourceTriangles={sourceTrianglesForMetrics}");
         }
         finally
         {
