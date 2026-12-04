@@ -599,6 +599,7 @@ internal static class VoxelChunkMesher
                     continue;
 
                 ReadOnlySpan<ushort> materials = source.TriangleMaterials;
+                ReadOnlySpan<ushort> sourceFlags = source.TriangleFlags;
                 ReadOnlySpan<ushort> sourceIndices = source.Indices;
                 ReadOnlySpan<Vector3> sourceVertices = source.Vertices;
                 ReadOnlySpan<Vector3> sourceNormals = source.Normals;
@@ -637,6 +638,8 @@ internal static class VoxelChunkMesher
                     Vector3[]? normals = null;
                     byte[]? colors = null;
                     ushort[]? indices = null;
+                    ushort[]? triangleMaterials = null;
+                    ushort[]? triangleFlags = null;
 
                     try
                     {
@@ -644,6 +647,8 @@ internal static class VoxelChunkMesher
                         normals = ArrayPool<Vector3>.Shared.Rent(source.VertexCount);
                         colors = ArrayPool<byte>.Shared.Rent(checked(source.VertexCount * 4));
                         indices = ArrayPool<ushort>.Shared.Rent(groupIndexCount);
+                        triangleMaterials = ArrayPool<ushort>.Shared.Rent(groupTriangleCount);
+                        triangleFlags = ArrayPool<ushort>.Shared.Rent(groupTriangleCount);
 
                         Color color = GetMaterialColor(palette, materialId);
                         for (int sorted = groupStart; sorted < groupEnd; sorted++)
@@ -681,6 +686,7 @@ internal static class VoxelChunkMesher
                             "Material group exceeds Raylib mesh page limits.");
 
                         int writeIndex = 0;
+                        int triangleWrite = 0;
                         for (int sorted = groupStart; sorted < groupEnd; sorted++)
                         {
                             if (((sorted - groupStart) & 255) == 0)
@@ -692,15 +698,22 @@ internal static class VoxelChunkMesher
                                 int sourceIndex = sourceIndices[indexOffset + corner] - source.IndexBase;
                                 indices[writeIndex++] = checked((ushort)vertexMap[sourceIndex]);
                             }
+
+                            triangleMaterials[triangleWrite] = materialId;
+                            triangleFlags[triangleWrite] = sourceFlags[triangle];
+                            triangleWrite++;
                         }
 
                         output.Add(new VoxelMeshData(
                             vertices, normals, colors, indices,
-                            vertexCount, groupIndexCount, materialId));
+                            triangleMaterials, triangleFlags,
+                            vertexCount, groupIndexCount));
                         vertices = null;
                         normals = null;
                         colors = null;
                         indices = null;
+                        triangleMaterials = null;
+                        triangleFlags = null;
                     }
                     finally
                     {
@@ -708,6 +721,8 @@ internal static class VoxelChunkMesher
                         if (normals != null) ArrayPool<Vector3>.Shared.Return(normals);
                         if (colors != null) ArrayPool<byte>.Shared.Return(colors);
                         if (indices != null) ArrayPool<ushort>.Shared.Return(indices);
+                        if (triangleMaterials != null) ArrayPool<ushort>.Shared.Return(triangleMaterials);
+                        if (triangleFlags != null) ArrayPool<ushort>.Shared.Return(triangleFlags);
                     }
 
                     groupStart = groupEnd;
