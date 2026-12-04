@@ -164,7 +164,7 @@ Dynamic visibility states (fog of war, camera occlusion, temporary fade) should 
 
 
 
-## 8. Authoritative source resolution — under decision
+## 7. Authoritative source resolution — under decision
 
 **User direction:** consider reducing precision in the authoritative terrain data itself, rather than storing a 10 cm field and only simplifying the derived surface.
 
@@ -197,7 +197,7 @@ Therefore, do not change the constant in isolation. A resolution change requires
 
 **Status:** 20 cm is a proposed starting value, not yet approved. Keep 10 cm as the current implementation until the resolution and compatibility decisions are confirmed.
 
-## 9. Architecture risks and failure modes
+## 8. Architecture risks and failure modes
 
 The following are risks to investigate and design around. They are not proof that the architecture is unsuitable. Mitigations listed here are proposals until explicitly accepted.
 
@@ -362,9 +362,9 @@ An alternative is to intersect the existing 3D surface triangles with the cut pl
 
 
 
-## 11. Full implementation plan
+## 10. Full implementation plan
 
-**Execution branch:** `feature/terrain-render-data-baseline`. Do not implement this work directly on `main` or overwrite the preserved historical Stride branch.
+**Execution branch:** `feature/terrain-render-data-baseline`. Do not implement this work directly on `main` or overwrite the preserved historical Stride branch. Reuse current Raylib code only after checking it against the new contracts; old renderer paths that violate them can be replaced rather than carried forward.
 
 **Principle:** implement one working vertical slice at a time. Do not replace storage, mesher, scheduler and GPU allocator in one large change. Each phase must have a buildable commit, focused tests and a stop/go gate.
 
@@ -387,9 +387,10 @@ Before changing runtime code, close the decisions that affect data layout:
 Inspect all uses of the source spacing and logical world coordinates. The current code has hard-coded 10 cm assumptions in `SparseVoxelField`, `WorldMap`, world generation, edits/CSG, ray queries, surface queries, collision/support and save/load.
 
 Tasks:
-1. Introduce one explicit source-grid spacing definition and central coordinate conversion helpers. Avoid scattered literal `0.1f` values.
-2. Keep physical world bounds and gameplay metre coordinates stable while defining how logical vertical layers map to the new source grid.
-3. If 20 cm is approved, resample procedural base values and edited source data onto the new isotropic lattice. Do not merely divide indices or change one constant.
+1. First run a controlled 10 cm versus 20 cm comparison on identical shapes (hills, slopes, arches, thin walls, tunnels, small openings and deformation brushes). Quantify feature loss, surface triangle count, source capture cost, edit cost and memory.
+2. Introduce one explicit source-grid spacing definition and central coordinate conversion helpers. Avoid scattered literal `0.1f` values.
+3. Keep physical world bounds and gameplay metre coordinates stable while defining how logical vertical layers map to the selected source grid.
+4. If 20 cm is approved, resample procedural base values and edited source data onto the new isotropic lattice. Do not merely divide indices or change one constant.
 4. Add a new save format version that records source pitch and relevant coordinate metadata. Continue to read legacy versions through an explicit 10 cm migration path; reject incompatible world signatures rather than silently mis-scaling edits.
 5. Verify density sign, interpolation, material lookup and world-bound behaviour after resampling.
 
@@ -400,7 +401,7 @@ Tasks:
 The existing Raylib code already has a density capture path, Surface Nets-related code, mesh packet splitting and seam tests. Reuse useful algorithms and tests, but separate CPU surface extraction from GPU upload and avoid carrying old renderer coupling into the new packet contract.
 
 Tasks:
-1. Compare the available Surface Nets and Marching Cubes implementations on the same fixed test fields. Evaluate Dual Contouring only if sharp-feature preservation is a demonstrated requirement.
+1. Benchmark the existing Surface Nets path against a small reference Marching Cubes implementation on the same fixed test fields; do not assume both are already production-ready in the repository. Evaluate Dual Contouring only if sharp-feature preservation is a demonstrated requirement.
 2. Do not enable distance LOD, variable resolution or lossy QEM by default.
 3. Generate every boundary between solid and air, including outer terrain, cave walls, tunnel interiors, overhang undersides and disconnected solid bodies.
 4. Keep all extraction deterministic for identical source data and configuration.
@@ -536,7 +537,7 @@ After every phase:
 - remove obsolete renderer code only after the replacement path is demonstrably active;
 - keep Stride disabled and its historical branch untouched.
 
-## 12. Change history
+## 11. Change history
 
 | Date | Change |
 |---|---|
@@ -553,3 +554,4 @@ After every phase:
 | 2026-12-04 | Expanded the cutaway explanation: shader clipping exposes the cut but leaves an opening; an optional independent cap mesh closes the cross-section, preferably generated from a 2D density slice. |
 | 2026-12-04 | Clarified that the surface mesh is the actual triangle boundary geometry for rendering/surface queries, while the volumetric source remains responsible for the hidden interior and CSG. Clarified that page halos overlap input samples only; output triangles must have disjoint ownership. |
 | 2026-12-04 | Added a phased end-to-end implementation plan covering design closure, source resolution migration, CPU mesher validation, packet format, page seams, invalidation, scheduler, CPU/GPU caches, view effects, gameplay integration and final target-PC acceptance. |
+| 2026-12-04 | Clarified that 10 cm versus 20 cm must be compared on identical geometry before changing the source grid; added reconciliation of older terrain roadmap/performance documents to Phase 0. |
