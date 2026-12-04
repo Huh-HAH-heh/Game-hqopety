@@ -94,10 +94,10 @@ internal static class Program
             solidAll: true,
             tunnel: true);
 
-        using VoxelChunkBuildInput fineInput = new(
+        using TerrainBuildInput fineInput = new(
             broadField, chunkX: 1, chunkY: 1, chunkZ: 1,
             step: 1, cellsPerAxis: 64);
-        using VoxelChunkBuildInput coarseInput = new(
+        using TerrainBuildInput coarseInput = new(
             broadField, chunkX: 1, chunkY: 1, chunkZ: 1,
             step: 2, cellsPerAxis: 32);
 
@@ -110,13 +110,13 @@ internal static class Program
         double coarseCaptureMs = Stopwatch.GetElapsedTime(coarseCaptureStart).TotalMilliseconds;
 
         long fineMeshStart = Stopwatch.GetTimestamp();
-        VoxelMeshData[] fineMeshes = VoxelChunkMesher.BuildSurfaceData(
-            fineInput, new TerrainPalette());
+        SurfacePacket[] fineMeshes = TerrainSurfaceMesher.BuildSurfaceData(
+            fineInput);
         double fineMeshMs = Stopwatch.GetElapsedTime(fineMeshStart).TotalMilliseconds;
 
         long coarseMeshStart = Stopwatch.GetTimestamp();
-        VoxelMeshData[] coarseMeshes = VoxelChunkMesher.BuildSurfaceData(
-            coarseInput, new TerrainPalette());
+        SurfacePacket[] coarseMeshes = TerrainSurfaceMesher.BuildSurfaceData(
+            coarseInput);
         double coarseMeshMs = Stopwatch.GetElapsedTime(coarseMeshStart).TotalMilliseconds;
 
         try
@@ -126,13 +126,13 @@ internal static class Program
             long coarsePayloadBytes = 0;
             long coarseCapacityBytes = 0;
 
-            foreach (VoxelMeshData mesh in fineMeshes)
+            foreach (SurfacePacket mesh in fineMeshes)
             {
                 finePayloadBytes += mesh.CpuPayloadBytes;
                 fineCapacityBytes += mesh.CpuArrayCapacityBytes;
             }
 
-            foreach (VoxelMeshData mesh in coarseMeshes)
+            foreach (SurfacePacket mesh in coarseMeshes)
             {
                 coarsePayloadBytes += mesh.CpuPayloadBytes;
                 coarseCapacityBytes += mesh.CpuArrayCapacityBytes;
@@ -155,20 +155,20 @@ internal static class Program
                         ? -1f
                         : 1f);
 
-            using VoxelChunkBuildInput thinFineInput = new(
+            using TerrainBuildInput thinFineInput = new(
                 thinFeatureField, chunkX: 1, chunkY: 1, chunkZ: 1,
                 step: 1, cellsPerAxis: 64);
-            using VoxelChunkBuildInput thinCoarseInput = new(
+            using TerrainBuildInput thinCoarseInput = new(
                 thinFeatureField, chunkX: 1, chunkY: 1, chunkZ: 1,
                 step: 2, cellsPerAxis: 32);
 
             thinFineInput.CaptureAll(thinFeatureField);
             thinCoarseInput.CaptureAll(thinFeatureField);
 
-            VoxelMeshData[] thinFineMeshes = VoxelChunkMesher.BuildSurfaceData(
-                thinFineInput, new TerrainPalette());
-            VoxelMeshData[] thinCoarseMeshes = VoxelChunkMesher.BuildSurfaceData(
-                thinCoarseInput, new TerrainPalette());
+            SurfacePacket[] thinFineMeshes = TerrainSurfaceMesher.BuildSurfaceData(
+                thinFineInput);
+            SurfacePacket[] thinCoarseMeshes = TerrainSurfaceMesher.BuildSurfaceData(
+                thinCoarseInput);
 
             try
             {
@@ -199,20 +199,20 @@ internal static class Program
                             ? -1f
                             : 1f);
 
-                using VoxelChunkBuildInput tunnelFineInput = new(
+                using TerrainBuildInput tunnelFineInput = new(
                     tunnelField, chunkX: 1, chunkY: 1, chunkZ: 1,
                     step: 1, cellsPerAxis: 64);
-                using VoxelChunkBuildInput tunnelCoarseInput = new(
+                using TerrainBuildInput tunnelCoarseInput = new(
                     tunnelField, chunkX: 1, chunkY: 1, chunkZ: 1,
                     step: 2, cellsPerAxis: 32);
 
                 tunnelFineInput.CaptureAll(tunnelField);
                 tunnelCoarseInput.CaptureAll(tunnelField);
 
-                VoxelMeshData[] tunnelFineMeshes = VoxelChunkMesher.BuildSurfaceData(
-                    tunnelFineInput, new TerrainPalette());
-                VoxelMeshData[] tunnelCoarseMeshes = VoxelChunkMesher.BuildSurfaceData(
-                    tunnelCoarseInput, new TerrainPalette());
+                SurfacePacket[] tunnelFineMeshes = TerrainSurfaceMesher.BuildSurfaceData(
+                    tunnelFineInput);
+                SurfacePacket[] tunnelCoarseMeshes = TerrainSurfaceMesher.BuildSurfaceData(
+                    tunnelCoarseInput);
 
                 try
                 {
@@ -236,8 +236,8 @@ internal static class Program
                 }
                 finally
                 {
-                    ReturnMeshData(tunnelFineMeshes);
-                    ReturnMeshData(tunnelCoarseMeshes);
+                    ReturnSurfacePackets(tunnelFineMeshes);
+                    ReturnSurfacePackets(tunnelCoarseMeshes);
                 }
             }
 
@@ -249,8 +249,8 @@ internal static class Program
                     thinFeatureDetectedAt10cm &&
                     thinFeatureLostAt20cm &&
                     featureMatrixPassed &&
-                    ValidateMeshPackets(fineMeshes, out int fineInvalidIndices, out int fineInvalidNormals) &&
-                    ValidateMeshPackets(coarseMeshes, out int coarseInvalidIndices, out int coarseInvalidNormals) &&
+                    ValidateSurfacePackets(fineMeshes, out int fineInvalidIndices, out int fineInvalidNormals) &&
+                    ValidateSurfacePackets(coarseMeshes, out int coarseInvalidIndices, out int coarseInvalidNormals) &&
                     fineInvalidIndices == 0 &&
                     fineInvalidNormals == 0 &&
                     coarseInvalidIndices == 0 &&
@@ -280,14 +280,14 @@ internal static class Program
             }
             finally
             {
-                ReturnMeshData(thinFineMeshes);
-                ReturnMeshData(thinCoarseMeshes);
+                ReturnSurfacePackets(thinFineMeshes);
+                ReturnSurfacePackets(thinCoarseMeshes);
             }
         }
         finally
         {
-            ReturnMeshData(fineMeshes);
-            ReturnMeshData(coarseMeshes);
+            ReturnSurfacePackets(fineMeshes);
+            ReturnSurfacePackets(coarseMeshes);
         }
     }
 
@@ -2145,6 +2145,74 @@ internal static class Program
             cellsPerAxis: cellsPerAxis);
         input.CaptureAll(source);
         return input;
+    }
+
+    private static int CountVertices(SurfacePacket[] meshes)
+    {
+        int count = 0;
+        foreach (SurfacePacket mesh in meshes)
+            count += mesh.VertexCount;
+        return count;
+    }
+
+    private static int CountTriangles(SurfacePacket[] meshes)
+    {
+        int count = 0;
+        foreach (SurfacePacket mesh in meshes)
+            count += mesh.TriangleCount;
+        return count;
+    }
+
+    private static bool ValidateSurfacePackets(
+        SurfacePacket[] meshes,
+        out int invalidIndices,
+        out int invalidNormals)
+    {
+        invalidIndices = 0;
+        invalidNormals = 0;
+
+        foreach (SurfacePacket mesh in meshes)
+        {
+            if (mesh.VertexCount > TerrainSurfaceMesher.MaximumVerticesPerMesh ||
+                mesh.IndexCount > TerrainSurfaceMesher.MaximumIndicesPerMesh ||
+                mesh.IndexCount % 3 != 0 ||
+                mesh.TriangleMaterials.Length != mesh.TriangleCount ||
+                mesh.TriangleFlags.Length != mesh.TriangleCount)
+                return false;
+
+            ReadOnlySpan<Vector3> vertices = mesh.Vertices;
+            ReadOnlySpan<Vector3> normals = mesh.Normals;
+            ReadOnlySpan<ushort> indices = mesh.Indices;
+            ReadOnlySpan<ushort> materials = mesh.TriangleMaterials;
+
+            if (materials.IndexOf((ushort)0) >= 0)
+                return false;
+
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                Vector3 normal = normals[i];
+                if (!float.IsFinite(normal.X) ||
+                    !float.IsFinite(normal.Y) ||
+                    !float.IsFinite(normal.Z) ||
+                    MathF.Abs(normal.LengthSquared() - 1f) > 0.01f)
+                    invalidNormals++;
+            }
+
+            for (int i = 0; i < indices.Length; i++)
+            {
+                int localIndex = indices[i] - mesh.IndexBase;
+                if ((uint)localIndex >= (uint)vertices.Length)
+                    invalidIndices++;
+            }
+        }
+
+        return invalidIndices == 0 && invalidNormals == 0;
+    }
+
+    private static void ReturnSurfacePackets(SurfacePacket[] meshes)
+    {
+        foreach (SurfacePacket mesh in meshes)
+            mesh.ReturnCpuArrays();
     }
 
     private static void ReturnMeshData(VoxelMeshData[] meshes)
