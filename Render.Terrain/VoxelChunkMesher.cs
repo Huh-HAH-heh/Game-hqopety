@@ -7,6 +7,23 @@ using Core.Map;
 
 namespace RimClone.Render.Terrain;
 
+public readonly record struct SurfacePacketMetadata(
+    int ChunkX,
+    int ChunkY,
+    int ChunkZ,
+    int OriginX,
+    int OriginY,
+    int OriginZ,
+    int Step,
+    int CellsPerAxis,
+    long SourceRevision,
+    long BaseVersion,
+    int MesherVersion,
+    int CutLayer)
+{
+    public bool IsCutSurface => CutLayer >= 0;
+}
+
 public sealed class SurfacePacket
 {
     private int _returned;
@@ -31,6 +48,7 @@ public sealed class SurfacePacket
     public int VertexCount { get; }
     public int IndexCount { get; }
     public int TriangleCount => IndexCount / 3;
+    public SurfacePacketMetadata Metadata { get; }
 
     // Payload counts geometry plus one MaterialId and one flag word per triangle.
     // Capacity counts full ArrayPool rentals, not only used elements.
@@ -48,9 +66,10 @@ public sealed class SurfacePacket
     public SurfacePacket(
         Vector3[] vertices, Vector3[] normals, ushort[] indices,
         ushort[] triangleMaterials, ushort[] triangleFlags,
-        int vertexCount, int indexCount)
+        int vertexCount, int indexCount,
+        SurfacePacketMetadata metadata = default)
         : this(vertices, normals, indices, triangleMaterials, triangleFlags,
-            0, vertexCount, 0, indexCount, 0, 0, true)
+            0, vertexCount, 0, indexCount, 0, 0, metadata, true)
     {
     }
 
@@ -58,7 +77,7 @@ public sealed class SurfacePacket
         Vector3[] vertices, Vector3[] normals, ushort[] indices,
         ushort[] triangleMaterials, ushort[] triangleFlags,
         int vertexOffset, int vertexCount, int indexOffset, int indexCount,
-        int triangleOffset, int indexBase, bool ownsArrays)
+        int triangleOffset, int indexBase, SurfacePacketMetadata metadata, bool ownsArrays)
     {
         if (vertexCount <= 0 || indexCount <= 0 || indexCount % 3 != 0 ||
             vertexOffset < 0 || indexOffset < 0 || triangleOffset < 0 ||
@@ -78,6 +97,7 @@ public sealed class SurfacePacket
         _indexOffset = indexOffset;
         _triangleOffset = triangleOffset;
         _indexBase = indexBase;
+        Metadata = metadata;
         _ownsArrays = ownsArrays;
         VertexCount = vertexCount;
         IndexCount = indexCount;
@@ -94,7 +114,7 @@ public sealed class SurfacePacket
             _vertexOffset + vertexOffset, vertexCount,
             _indexOffset + indexOffset, indexCount,
             _triangleOffset + indexOffset / 3,
-            _indexBase + vertexOffset, false);
+            _indexBase + vertexOffset, Metadata, false);
     }
 
     public void ReturnCpuArrays()
@@ -139,6 +159,8 @@ public sealed class VoxelChunkBuildInput : IDisposable
     public int SamplePlane { get; }
     public int TotalSamples { get; }
     public int Step { get; }
+    public long SourceRevision { get; }
+    public long BaseVersion { get; }
     internal long DensityPayloadBytes => (long)TotalSamples * sizeof(float);
     internal long DensityArrayCapacityBytes => (long)Densities.Length * sizeof(float);
     public bool IsCaptured { get; private set; }
@@ -150,7 +172,9 @@ public sealed class VoxelChunkBuildInput : IDisposable
         int chunkY,
         int chunkZ,
         int step = 1,
-        int cellsPerAxis = DefaultCellsPerAxis)
+        int cellsPerAxis = DefaultCellsPerAxis,
+        long sourceRevision = 0,
+        long baseVersion = 0)
     {
         ArgumentNullException.ThrowIfNull(field);
         if (chunkX < 0 || chunkY < 0 || chunkZ < 0 ||
@@ -163,6 +187,8 @@ public sealed class VoxelChunkBuildInput : IDisposable
         ChunkZ = chunkZ;
         CellsPerAxis = cellsPerAxis;
         Step = step;
+        SourceRevision = sourceRevision;
+        BaseVersion = baseVersion;
 
         OriginX = checked(chunkX * cellsPerAxis * step);
         OriginY = checked(chunkY * cellsPerAxis * step);
