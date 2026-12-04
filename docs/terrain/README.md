@@ -13,9 +13,9 @@ This directory contains the authoritative data model, renderer contract and exec
 
 ## Active runtime
 
-The App entry point uses the Raylib renderer by default. The legacy SFML renderer remains available with \`--legacy-sfml\`.
+The App entry point uses the Raylib renderer by default. The legacy SFML renderer remains available with `--legacy-sfml`.
 
-Stride is not part of the active build or runtime. Its incomplete experiment is preserved in the historical branch \`feature/stride-terrain-renderer\`; do not add Stride dependencies back while working on the authoritative terrain data path.
+Stride is not part of the active build or runtime. Its incomplete experiment is preserved in the historical branch `feature/stride-terrain-renderer`; do not add Stride dependencies back while working on the authoritative terrain data path.
 
 ## Core decision
 
@@ -35,6 +35,6 @@ Camera visibility may decide which exact geometry is needed now. It must never c
 
 ## Status
 
-These documents are a plan and source-grounded audit, not a claim that every target renderer feature is already implemented. The authoritative voxel field is \`Core/Map/SparseVoxelField.cs\`; the renderer consumes that data and owns only derived mesh/GPU cache state. The normal runtime path is Raylib.
+These documents are a plan and source-grounded audit, not a claim that every target renderer feature is already implemented. The authoritative voxel field is `Core/Map/SparseVoxelField.cs`; the renderer consumes that data and owns only derived mesh/GPU cache state. The normal runtime path is Raylib.
 
 When an older terrain document conflicts with these files, this directory's README, baseline, architecture and performance contract take precedence. Historical notes remain useful for understanding earlier experiments.
