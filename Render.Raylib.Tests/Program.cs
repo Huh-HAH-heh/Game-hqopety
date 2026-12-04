@@ -450,11 +450,29 @@ internal static class Program
             vertexCount: 4, indexCount: 6);
         SurfacePacket[] source = [packet];
         VoxelMeshData[] adapted = Array.Empty<VoxelMeshData>();
+        VoxelMeshData[] combined = Array.Empty<VoxelMeshData>();
 
         try
         {
             adapted = VoxelChunkMesher.AdaptSurfacePackets(
                 source, new TerrainPalette());
+
+            combined = VoxelChunkMesher.CombineSurfaceData(
+                adapted,
+                owners: [0, 0],
+                regionCount: 1,
+                out VoxelRegionMeshRange[][] rangesByRegion);
+
+            bool combinedMetadataPreserved =
+                combined.Length == 1 &&
+                rangesByRegion.Length == 1 &&
+                rangesByRegion[0].Length == 2 &&
+                combined[0].TriangleMaterials.Length == 2 &&
+                combined[0].TriangleFlags.Length == 2 &&
+                combined[0].TriangleMaterials[0] == 2 &&
+                combined[0].TriangleMaterials[1] == 513 &&
+                combined[0].TriangleFlags[0] == 0x0001 &&
+                combined[0].TriangleFlags[1] == 0x0024;
 
             bool hasMaterial2 = false;
             bool hasMaterial513 = false;
@@ -488,16 +506,20 @@ internal static class Program
                 triangles == 2 &&
                 hasMaterial2 &&
                 hasMaterial513 &&
-                flagsCorrect;
+                flagsCorrect &&
+                combinedMetadataPreserved;
 
             return (
                 passed,
                 $"groups={adapted.Length} triangles={triangles} " +
-                $"material2={hasMaterial2} material513={hasMaterial513} flags={flagsCorrect}");
+                $"material2={hasMaterial2} material513={hasMaterial513} flags={flagsCorrect} " +
+                $"combinedMetadata={combinedMetadataPreserved}");
         }
         finally
         {
             packet.ReturnCpuArrays();
+            foreach (VoxelMeshData mesh in combined)
+                mesh.ReturnCpuArrays();
             foreach (VoxelMeshData mesh in adapted)
                 mesh.ReturnCpuArrays();
         }
