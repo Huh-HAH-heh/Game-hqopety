@@ -8,6 +8,7 @@ using RimClone.Render.Raylib;
 using TerrainBuildInput = RimClone.Render.Terrain.VoxelChunkBuildInput;
 using TerrainSurfaceMesher = RimClone.Render.Terrain.VoxelChunkMesher;
 using SurfacePacket = RimClone.Render.Terrain.SurfacePacket;
+using SurfacePacketMetadata = RimClone.Render.Terrain.SurfacePacketMetadata;
 
 internal static class Program
 {
