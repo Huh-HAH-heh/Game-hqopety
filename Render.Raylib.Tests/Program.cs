@@ -563,14 +563,15 @@ internal static class Program
                 OriginX = 160,
                 SourceVersion = 102
             };
-            otherPacket = new SurfacePacket(
+            SurfacePacket secondPacket = new(
                 otherVertices, otherNormals, otherIndices,
                 otherMaterials, otherFlags,
                 vertexCount: 3, indexCount: 3,
                 metadata: otherMetadata);
+            otherPacket = secondPacket;
 
             otherAdapted = VoxelChunkMesher.AdaptSurfacePackets(
-                [otherPacket], new TerrainPalette());
+                [secondPacket], new TerrainPalette());
             List<VoxelMeshData> mixedSources = new(adapted.Length + otherAdapted.Length);
             mixedSources.AddRange(adapted);
             mixedSources.AddRange(otherAdapted);
