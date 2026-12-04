@@ -443,9 +443,9 @@ Proposed final CPU packet contents:
 - vertex positions;
 - vertex normals;
 - triangle indices;
-- one `MaterialId` per triangle;
-- one compact bit field of surface flags per triangle;
-- source revision and mesher/configuration version;
+- one `ushort MaterialId` per triangle; IDs are opaque values, and zero is not rejected by the packet format;
+- one compact `ushort` bit field of surface flags per triangle;
+- source field version, base version, per-chunk request revision and mesher/configuration version;
 - used counts and actual backing capacity/byte accounting.
 
 **Implemented:** `SourceVersion`, `BaseVersion`, `RequestRevision`, chunk/step metadata and mesher version are carried by ordinary packets. The cut builder labels its output separately. The renderer rejects a completed chunk build if its captured source version or base version no longer matches the live field. Page/world bounds can be derived from source origin, step and cell span; explicit AABB fields remain optional and are not duplicated in the packet.
@@ -597,4 +597,5 @@ After every phase:
 | 2026-12-04 | Made Raylib packet adaptation cancellation-aware and avoided scanning all source vertices for every material group. Extended Raylib CPU pages to retain per-triangle MaterialId and Flags; page combination, CPU memory accounting and the surface hash now include both arrays. Added local tests for distinct flags through adapter and page combination; no GitHub Actions tests run. |
 | 2026-12-04 | Added `SurfacePacketMetadata` with chunk coordinates/origin, sampling step/cell span, authoritative `SourceVersion`, `BaseVersion`, per-chunk `RequestRevision` and `MesherVersion`. Cut packets carry a cut-layer tag and the same version identities; Raylib compatibility pages preserve metadata. Added local tests for chunk/cut metadata and adapter propagation; no remote test execution. |
 | 2026-12-04 | Added source-version validation to completed chunk build acceptance, so a result produced from an older immutable field snapshot is discarded even when its per-chunk request revision was not otherwise advanced. Local packet validators now treat `MaterialId` as an opaque `ushort` value (including zero). |
+| 2026-12-04 | Added adapter timing/managed-allocation/pooled-capacity metrics to the local Raylib test, and a neutral test confirming `MaterialId=0` is preserved. No local execution or remote Actions run performed. |
 | 2026-12-04 | Added neutral adjacent-chunk tests for two shared halo planes and duplicate triangles across neighbouring packets. Migrated the 10 cm/20 cm sampling comparison and tunnel phase matrix to the active `Render.Terrain` Surface Nets builder. The old Raylib comparator CI results are now historical only; current tests are for local execution. |
