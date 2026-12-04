@@ -71,7 +71,8 @@ internal static class Program
     private static (bool Passed, string Detail) TestDensityCapture()
     {
         SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 80);
-        using VoxelChunkBuildInput input = Capture(field, 1, 1, 1);
+        using TerrainBuildInput input = new(field, 1, 1, 1);
+        input.CaptureAll();
 
         bool correct =
             input.CellsPerAxis == 64 &&
@@ -1517,10 +1518,14 @@ internal static class Program
     private static (bool Passed, string Detail) TestSharedHalo()
     {
         SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 80);
-        using VoxelChunkBuildInput center = Capture(field, 1, 1, 1);
-        using VoxelChunkBuildInput xNeighbor = Capture(field, 2, 1, 1);
-        using VoxelChunkBuildInput yNeighbor = Capture(field, 1, 2, 1);
-        using VoxelChunkBuildInput zNeighbor = Capture(field, 1, 1, 2);
+        using TerrainBuildInput center = new(field, 1, 1, 1);
+        using TerrainBuildInput xNeighbor = new(field, 2, 1, 1);
+        using TerrainBuildInput yNeighbor = new(field, 1, 2, 1);
+        using TerrainBuildInput zNeighbor = new(field, 1, 1, 2);
+        center.CaptureAll();
+        xNeighbor.CaptureAll();
+        yNeighbor.CaptureAll();
+        zNeighbor.CaptureAll();
 
         int xMismatches = 0;
         int yMismatches = 0;
