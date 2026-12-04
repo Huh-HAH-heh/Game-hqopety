@@ -1,6 +1,6 @@
 # RimClone
 
-Проект игры на C#, .NET 10 и SFML.Net.
+Проект игры на C#, .NET 10, Raylib-cs и SFML.Net (legacy renderer).
 
 ## Требования
 
@@ -17,21 +17,23 @@
 ## Запуск в Visual Studio
 
 1. Нажми Code → Download ZIP и распакуй весь репозиторий либо клонируй его через Git.
-2. Открой **RimClone.sln**. Не открывай отдельно папку App или один csproj.
+2. Открой **RimClone.slnx**. Не открывай отдельно папку App или один csproj.
 3. Дождись восстановления NuGet-пакетов. Если не началось автоматически: правый клик по решению → Restore NuGet Packages.
 4. В обозревателе решений нажми правой кнопкой на проект App → Set as Startup Project.
 5. Выбери Debug или Release и запусти через Ctrl+F5 (или F5).
-
-Не нужно вручную скачивать DLL для SFML: зависимости объявлены в проектах и восстанавливаются через NuGet.
 
 ## Запуск через терминал
 
 Открой PowerShell в корне репозитория:
 
     dotnet --list-sdks
-    dotnet restore .\RimClone.sln
-    dotnet build .\RimClone.sln --configuration Release --no-restore
-    dotnet run --project .\App\App.csproj --configuration Release
+    dotnet restore .\\RimClone.slnx
+    dotnet build .\\RimClone.slnx --configuration Release --no-restore
+    dotnet run --project .\\App\\App.csproj --configuration Release
+
+По умолчанию запускается Raylib terrain renderer. Старый SFML renderer можно запустить командой:
+
+    dotnet run --project .\\App\\App.csproj --configuration Release -- --legacy-sfml
 
 В выводе dotnet --list-sdks должна быть версия SDK 10.x.
 
@@ -39,35 +41,28 @@
 
 На компьютере, где собирается игра, запусти в корне репозитория:
 
-    .\publish-windows.ps1
+    .\\publish-windows.ps1
 
-Готовая папка появится в publish\win-x64. Скопируй всю папку целиком на второй Windows x64 ПК и запускай RimClone.exe. Не переноси только EXE: рядом находятся необходимые библиотеки. Self-contained сборка включает .NET runtime, поэтому на целевом ПК отдельно ставить .NET не требуется.
+Готовая папка появится в publish\\win-x64. Скопируй всю папку целиком на второй Windows x64 ПК и запускай RimClone.exe. Не переноси только EXE: рядом находятся необходимые библиотеки. Self-contained сборка включает .NET runtime, поэтому на целевом ПК отдельно ставить .NET не требуется.
 
 ## Интерфейс конструктора тела
 
-Интерфейс использует Dear ImGui через `Evergine.Bindings.Imgui` и SFML.Net-мост
+Интерфейс использует Dear ImGui через \`Evergine.Bindings.Imgui\` и SFML.Net-мост
 ввода/отрисовки. Геометрия трёх проекций и анатомическая модель остаются частью
 игрового рендерера.
 
 ## Сохранение конструктора тела
 
 Кнопка **СОХРАНИТЬ** и сочетание **Ctrl+S** записывают анатомию колониста в
-`Data/Units/colonist-body-rig.json`. При запуске из исходников файл находится
+\`Data/Units/colonist-body-rig.json\`. При запуске из исходников файл находится
 в корне проекта; в опубликованной сборке — в одноимённой папке рядом с
-`RimClone.exe`. Старое сохранение из `%LOCALAPPDATA%\RimClone` переносится
+\`RimClone.exe\`. Старое сохранение из \`%LOCALAPPDATA%\\RimClone\` переносится
 в новую папку при первом запуске, если файла игры ещё нет.
 
 В окнах «Спереди», «Сбоку» и «Сверху»: колесо прокручивает вид, Shift+колесо
 двигает по горизонтали, Ctrl+колесо меняет масштаб, средняя кнопка мыши
 перемещает вид перетаскиванием, Home сбрасывает вид. Колесо над списком частей
 и панелью параметров прокручивает соответствующий список.
-
-## Если не запускается
-
-- Если не открывается slnx или требуется другой SDK, открой RimClone.sln и проверь наличие .NET 10 SDK.
-- При NU1301 или ошибках NuGet проверь интернет и повтори восстановление пакетов.
-- Если приложение собирается, но не запускается, запусти через Ctrl+F5, чтобы увидеть сообщение об ошибке.
-- Если не появляется окно игры, проверь, что запускается проект App, а не Core, Render, World или Test.
 
 ## Raylib Terrain Viewer
 
@@ -76,7 +71,7 @@
 рельеф, цвета окружения, интерфейс и производительность.
 
 Профиль автоматически сохраняется в
-`%LOCALAPPDATA%\RimClone\raylib-viewer-settings.json`. Он содержит размер
+\`%LOCALAPPDATA%\\RimClone\\raylib-viewer-settings.json\`. Он содержит размер
 окна, режим отображения, лимит FPS, параметры камеры, палитру и параметры HUD.
 VSync и MSAA применяются при следующем запуске.
 
