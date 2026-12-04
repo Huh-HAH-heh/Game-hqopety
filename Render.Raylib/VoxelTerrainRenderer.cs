@@ -2955,7 +2955,6 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                 request.Generation == entry.BuildGeneration &&
                 request.RequestRevision == entry.RequestRevision &&
                 request.PaletteVersion == _paletteVersion &&
-                request.SourceVersion == field.Version &&
                 request.BaseVersion == field.BaseVersion;
 
             if (!isCurrentRequest)
