@@ -2471,9 +2471,6 @@ internal static class Program
             ReadOnlySpan<ushort> indices = mesh.Indices;
             ReadOnlySpan<ushort> materials = mesh.TriangleMaterials;
 
-            if (materials.IndexOf((ushort)0) >= 0)
-                return false;
-
             for (int i = 0; i < vertices.Length; i++)
             {
                 Vector3 normal = normals[i];
