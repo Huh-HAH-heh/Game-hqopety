@@ -31,6 +31,7 @@ internal sealed class VoxelMeshData
     public int VertexCount { get; }
     public int IndexCount { get; }
     public int TriangleCount => IndexCount / 3;
+    public ushort MaterialId { get; }
 
     // Payload counts live geometry; capacity counts the actual ArrayPool rentals.
     internal long CpuPayloadBytes => (long)VertexCount * 28L + (long)IndexCount * sizeof(ushort);
@@ -42,15 +43,15 @@ internal sealed class VoxelMeshData
 
     public VoxelMeshData(
         Vector3[] vertices, Vector3[] normals, byte[] colors, ushort[] indices,
-        int vertexCount, int indexCount)
-        : this(vertices, normals, colors, indices, 0, vertexCount, 0, indexCount, 0, true)
+        int vertexCount, int indexCount, ushort materialId = 0)
+        : this(vertices, normals, colors, indices, 0, vertexCount, 0, indexCount, 0, materialId, true)
     {
     }
 
     private VoxelMeshData(
         Vector3[] vertices, Vector3[] normals, byte[] colors, ushort[] indices,
         int vertexOffset, int vertexCount, int indexOffset, int indexCount,
-        int indexBase, bool ownsArrays)
+        int indexBase, ushort materialId, bool ownsArrays)
     {
         if (vertexCount <= 0 || indexCount <= 0 ||
             vertexOffset < 0 || indexOffset < 0 ||
@@ -67,6 +68,7 @@ internal sealed class VoxelMeshData
         _vertexOffset = vertexOffset;
         _indexOffset = indexOffset;
         _indexBase = indexBase;
+        MaterialId = materialId;
         _ownsArrays = ownsArrays;
         VertexCount = vertexCount;
         IndexCount = indexCount;
@@ -78,7 +80,7 @@ internal sealed class VoxelMeshData
             _vertices, _normals, _colors, _indices,
             _vertexOffset + vertexOffset, vertexCount,
             _indexOffset + indexOffset, indexCount,
-            _indexBase + vertexOffset, false);
+            _indexBase + vertexOffset, MaterialId, false);
 
     public void ReturnCpuArrays()
     {
@@ -620,7 +622,7 @@ internal static class VoxelChunkMesher
 
                         output.Add(new VoxelMeshData(
                             vertices, normals, colors, indices,
-                            vertexCount, groupIndexCount));
+                            vertexCount, groupIndexCount, materialId));
                         vertices = null;
                         normals = null;
                         colors = null;
