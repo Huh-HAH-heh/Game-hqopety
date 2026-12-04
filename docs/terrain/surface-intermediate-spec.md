@@ -90,7 +90,7 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 | Dirty-region granularity | Open |
 | Surface page dimensions | Open |
 | Meshing algorithm | Open |
-| Sampling resolution | Candidate 20 cm has passed one synthetic CPU comparison; full feature matrix and target-PC measurement still pending before changing authoritative storage |
+| Sampling resolution | Candidate 20 cm has passed the initial synthetic CPU comparison; expanded tunnel-width/phase matrix is now in CI; broad shape matrix and target-PC measurement remain pending before changing authoritative storage |
 | Position/normal/index formats | Open |
 | Material representation | Confirmed: material data is embedded in the intermediate surface packet; per-triangle ID is recommended, awaiting confirmation |
 | Material-only updates | Update affected packet attributes; reuse unchanged geometry |
@@ -388,7 +388,7 @@ Inspect all uses of the source spacing and logical world coordinates. The curren
 
 Tasks:
 1. **First CI comparison: PASS.** A headless test builds the same 6.4 m physical region from the current 10 cm field at Step=1 (64³ cells) and Step=2 (32³ cells, equivalent 20 cm sampling). It records capture/mesh time, sample count, vertices, triangles, CPU payload/capacity and verifies a broad tunnel survives while a deliberately one-cell-thin air slot is lost at 20 cm. Initial result: sample count -85.7%, capture 4.665 → 0.400 ms, surface build 78.194 → 5.603 ms, triangles 442 → 114. A second independent CI run reproduced identical geometry counts (223/442 versus 59/114) and measured capture 2.784 → 0.405 ms and meshing 58.713 → 9.371 ms. This is one synthetic shape/alignment, not a world-wide forecast or target-PC measurement. It does not change authoritative storage or validate save migration. See [source-resolution-comparison.md](performance-results/source-resolution-comparison.md) for methodology, commands, limitations and complete result.
-2. Expand the controlled 10 cm versus 20 cm matrix to slopes, arches, wall thicknesses, tunnel diameters, small openings and deformation brushes. Quantify feature loss, surface triangle count, source capture cost, edit cost and memory.
+2. The first expansion is implemented: square tunnel cross-sections 0.1–1.0 m are tested at aligned and half-step-offset Y/Z phases. Next expand to slopes, arches, wall thicknesses/orientations, small openings and deformation brushes. Quantify feature loss, surface triangle count, source capture cost, edit cost and memory.
 2. Introduce one explicit source-grid spacing definition and central coordinate conversion helpers. Avoid scattered literal `0.1f` values.
 3. Keep physical world bounds and gameplay metre coordinates stable while defining how logical vertical layers map to the selected source grid.
 4. If 20 cm is approved, resample procedural base values and edited source data onto the new isotropic lattice. Do not merely divide indices or change one constant.
@@ -559,3 +559,4 @@ After every phase:
 | 2026-12-04 | Started Phase 1 with a CPU comparison test for equal 6.4 m regions at 10 cm and 20 cm sampling, including broad-tunnel preservation, deliberate thin-feature loss, mesh counts, capture/build timings and CPU memory metrics. The test is committed; CI execution is pending. |
 | 2026-12-04 | Added a standalone resolution-comparison report with test methodology, exact commands, limitations and a results table. |
 | 2026-12-04 | First CI comparison passed: sample count -85.7%, CPU capture 4.665→0.400 ms, surface build 78.194→5.603 ms, triangles 442→114 for one synthetic 6.4 m³ feature test. A second CI run reproduced all geometry counts and feature checks (capture 2.784→0.405 ms; meshing 58.713→9.371 ms). The 20 cm candidate also lost the deliberate 10 cm air slot. No source storage change has been made. |
+| 2026-12-04 | Expanded the resolution harness with 14 tunnel cases: square cross-sections 0.1–1.0 m at even-aligned and half-step-offset Y/Z positions. The test checks expected visibility at 10 cm and 20 cm. CI result pending. |
