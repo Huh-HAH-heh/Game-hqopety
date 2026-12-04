@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Threading;
 using Core.Map;
 using SurfacePacket = RimClone.Render.Terrain.SurfacePacket;
+using SurfacePacketMetadata = RimClone.Render.Terrain.SurfacePacketMetadata;
 using Raylib_cs;
 using static Raylib_cs.Raylib;
 
@@ -38,6 +39,7 @@ internal sealed class VoxelMeshData
     public int VertexCount { get; }
     public int IndexCount { get; }
     public int TriangleCount => IndexCount / 3;
+    public SurfacePacketMetadata Metadata { get; }
 
     internal long CpuPayloadBytes =>
         (long)VertexCount * 28L +
@@ -53,32 +55,35 @@ internal sealed class VoxelMeshData
 
     public VoxelMeshData(
         Vector3[] vertices, Vector3[] normals, byte[] colors, ushort[] indices,
-        int vertexCount, int indexCount, ushort materialId = 0)
+        int vertexCount, int indexCount,
+        SurfacePacketMetadata metadata = default)
         : this(
             vertices, normals, colors, indices,
-            RentTriangleAttributes(indexCount / 3, materialId),
-            vertexCount, indexCount)
+            RentTriangleAttributes(indexCount / 3, 0),
+            vertexCount, indexCount, metadata)
     {
     }
 
     private VoxelMeshData(
         Vector3[] vertices, Vector3[] normals, byte[] colors, ushort[] indices,
         (ushort[] Materials, ushort[] Flags) attributes,
-        int vertexCount, int indexCount)
+        int vertexCount, int indexCount,
+        SurfacePacketMetadata metadata)
         : this(
             vertices, normals, colors, indices,
             attributes.Materials, attributes.Flags,
-            0, vertexCount, 0, indexCount, 0, 0, true)
+            0, vertexCount, 0, indexCount, 0, 0, metadata, true)
     {
     }
 
     public VoxelMeshData(
         Vector3[] vertices, Vector3[] normals, byte[] colors, ushort[] indices,
         ushort[] triangleMaterials, ushort[] triangleFlags,
-        int vertexCount, int indexCount)
+        int vertexCount, int indexCount,
+        SurfacePacketMetadata metadata = default)
         : this(
             vertices, normals, colors, indices, triangleMaterials, triangleFlags,
-            0, vertexCount, 0, indexCount, 0, 0, true)
+            0, vertexCount, 0, indexCount, 0, 0, metadata, true)
     {
     }
 
@@ -86,7 +91,8 @@ internal sealed class VoxelMeshData
         Vector3[] vertices, Vector3[] normals, byte[] colors, ushort[] indices,
         ushort[] triangleMaterials, ushort[] triangleFlags,
         int vertexOffset, int vertexCount, int indexOffset, int indexCount,
-        int triangleOffset, int indexBase, bool ownsArrays)
+        int triangleOffset, int indexBase,
+        SurfacePacketMetadata metadata, bool ownsArrays)
     {
         if (vertexCount <= 0 || indexCount <= 0 || indexCount % 3 != 0 ||
             vertexOffset < 0 || indexOffset < 0 || triangleOffset < 0 ||
@@ -108,6 +114,7 @@ internal sealed class VoxelMeshData
         _indexOffset = indexOffset;
         _triangleOffset = triangleOffset;
         _indexBase = indexBase;
+        Metadata = metadata;
         _ownsArrays = ownsArrays;
         VertexCount = vertexCount;
         IndexCount = indexCount;
@@ -146,7 +153,7 @@ internal sealed class VoxelMeshData
             _vertexOffset + vertexOffset, vertexCount,
             _indexOffset + indexOffset, indexCount,
             _triangleOffset + indexOffset / 3,
-            _indexBase + vertexOffset, false);
+            _indexBase + vertexOffset, Metadata, false);
     }
 
     public void ReturnCpuArrays()
@@ -707,7 +714,7 @@ internal static class VoxelChunkMesher
                         output.Add(new VoxelMeshData(
                             vertices, normals, colors, indices,
                             triangleMaterials, triangleFlags,
-                            vertexCount, groupIndexCount));
+                            vertexCount, groupIndexCount, source.Metadata));
                         vertices = null;
                         normals = null;
                         colors = null;
