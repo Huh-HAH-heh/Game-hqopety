@@ -61,6 +61,13 @@ This is an initial controlled benchmark, not final acceptance:
 
 ## Results
 
+### Current active builder status — 2026-12-04
+
+The 10 cm/20 cm comparison in `Render.Raylib.Tests::TestSourceResolutionComparison` has been migrated to the active `Render.Terrain.VoxelChunkMesher.BuildSurfaceData` implementation. It now records `SurfacePacket` payload/capacity and validates packet indices, normals, MaterialId and flags. The 14-case tunnel width/phase matrix also uses this same neutral builder.
+
+**No result has been recorded for this migrated test yet.** It is committed for local execution only. The CI measurements below were produced before the Raylib renderer switched from its old mesher to `Render.Terrain`; keep them as historical reference, not as acceptance evidence for the active builder or a reason to change the authoritative source pitch.
+
+
 
 ### Expanded tunnel-width / grid-phase CI run — 2026-12-04
 
@@ -111,9 +118,10 @@ The result supports continuing the 20 cm prototype; it does **not** authorize ch
 
 | Run | Status | Notes |
 |---|---|---|
-| Terrain-specific CI, initial | **PASS** | `47426439184`; initial 10 cm/20 cm comparison and all other terrain CPU tests succeeded |
-| Terrain-specific CI, expanded matrix | **PASS** | `47427032292`; 14 tunnel width/phase cases, remaining Raylib CPU tests, renderer-neutral terrain tests and App build succeeded |
+| Historical terrain CI, initial | **PASS** | `47426439184`; tested the old Raylib mesher before migration to `Render.Terrain` |
+| Historical terrain CI, expanded matrix | **PASS** | `47427032292`; 14 tunnel width/phase cases tested the old Raylib mesher before migration |
 | Standard .NET workflow | **PARTIAL / FAILED OUT-OF-SCOPE TESTS** | `47426438949`; solution build, publish, GLSL, and Raylib terrain tests passed; simulation self-tests (20 failures) and Behaviac decision tests failed. No terrain test failed. |
+| Active neutral builder local run | Pending | Run the updated `Render.Raylib.Tests` locally; GitHub Actions are not used for terrain tests on this branch |
 | Target PC | Not run | Required before final resolution decision |
 
 Do not declare 20 cm accepted solely from the current test matrix. Choose the coarsest spacing that preserves the agreed minimum terrain feature and gameplay correctness.
