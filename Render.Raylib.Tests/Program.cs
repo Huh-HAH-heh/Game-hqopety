@@ -5,6 +5,9 @@ using System.Numerics;
 using System.Threading;
 using Core.Map;
 using RimClone.Render.Raylib;
+using TerrainBuildInput = RimClone.Render.Terrain.VoxelChunkBuildInput;
+using TerrainSurfaceMesher = RimClone.Render.Terrain.VoxelChunkMesher;
+using SurfacePacket = RimClone.Render.Terrain.SurfacePacket;
 
 internal static class Program
 {
@@ -16,6 +19,7 @@ internal static class Program
 
         Run("Chunk input captures a flat 67^3 density window", TestDensityCapture, ref failures);
         Run("Base surface snapshot copies exact height and material anchors", TestBaseSurfaceCopy, ref failures);
+        Run("Neutral material packets adapt into shared-vertex Raylib material groups", TestSurfacePacketMaterialAdapter, ref failures);
         Run("Sparse edit bricks export exact values and presence masks", TestSparseEditBrickExport, ref failures);
         Run("Packed sparse edit atlas round-trips overrides and hash slots", TestPackedSparseEditAtlas, ref failures);
         Run("GPU base-field formula matches the authoritative 10 cm density samples", TestBaseDensityParity, ref failures);
@@ -284,6 +288,101 @@ internal static class Program
         {
             ReturnMeshData(fineMeshes);
             ReturnMeshData(coarseMeshes);
+        }
+    }
+
+    private static (bool Passed, string Detail) TestSurfacePacketMaterialAdapter()
+    {
+        SparseVoxelField field = new(
+            width: 64,
+            height: 48,
+            depth: 64,
+            baseDensity: static (_, y, _) =>
+                (30.5f - (y + 0.5f)) * SparseVoxelField.VoxelSizeMeters,
+            baseMaterial: static (x, _, _) => x < 32 ? (ushort)2 : (ushort)3);
+
+        using TerrainBuildInput input = new(
+            field,
+            chunkX: 0,
+            chunkY: 0,
+            chunkZ: 0,
+            step: 1,
+            cellsPerAxis: 64);
+
+        input.CaptureAll();
+        SurfacePacket[] neutral = TerrainSurfaceMesher.BuildSurfaceData(input);
+        VoxelMeshData[] raylib = Array.Empty<VoxelMeshData>();
+        try
+        {
+            raylib = VoxelChunkMesher.AdaptSurfacePackets(neutral, new TerrainPalette());
+
+            int vertices = 0;
+            int triangles = 0;
+            bool material2 = false;
+            bool material3 = false;
+            int invalidIndices = 0;
+            int invalidColorGroups = 0;
+
+            foreach (VoxelMeshData mesh in raylib)
+            {
+                vertices += mesh.VertexCount;
+                triangles += mesh.TriangleCount;
+
+                ReadOnlySpan<byte> colors = mesh.Colors;
+                ReadOnlySpan<ushort> indices = mesh.Indices;
+                for (int i = 0; i < indices.Length; i++)
+                    if (indices[i] >= mesh.VertexCount)
+                        invalidIndices++;
+
+                byte r = colors[0];
+                byte g = colors[1];
+                byte b = colors[2];
+                byte a = colors[3];
+                bool uniformColor = true;
+                for (int i = 1; i < mesh.VertexCount; i++)
+                {
+                    int offset = i * 4;
+                    uniformColor &=
+                        colors[offset] == r &&
+                        colors[offset + 1] == g &&
+                        colors[offset + 2] == b &&
+                        colors[offset + 3] == a;
+                }
+
+                if (!uniformColor)
+                    invalidColorGroups++;
+
+                material2 |= r == 112 && g == 91 && b == 68 && a == 255;
+                material3 |= r == 82 && g == 112 && b == 136 && a == 255;
+            }
+
+            int sourceTriangles = 0;
+            foreach (SurfacePacket packet in neutral)
+                sourceTriangles += packet.TriangleCount;
+
+            bool passed =
+                neutral.Length > 0 &&
+                raylib.Length == 2 &&
+                material2 &&
+                material3 &&
+                triangles == sourceTriangles &&
+                vertices > 0 &&
+                invalidIndices == 0 &&
+                invalidColorGroups == 0;
+
+            return (
+                passed,
+                $"neutralPackets={neutral.Length} materialGroups={raylib.Length} " +
+                $"triangles={triangles}/{sourceTriangles} vertices={vertices} " +
+                $"material2={material2} material3={material3} " +
+                $"invalidIndices={invalidIndices} nonUniformGroups={invalidColorGroups}");
+        }
+        finally
+        {
+            foreach (SurfacePacket packet in neutral)
+                packet.ReturnCpuArrays();
+            foreach (VoxelMeshData mesh in raylib)
+                mesh.ReturnCpuArrays();
         }
     }
 
