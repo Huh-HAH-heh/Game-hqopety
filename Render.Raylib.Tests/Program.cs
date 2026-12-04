@@ -654,31 +654,49 @@ internal static class Program
         VoxelMeshData geometry = CreateHashTestMesh(materialId: 2, flags: 0x0001);
         VoxelMeshData materialChanged = CreateHashTestMesh(materialId: 513, flags: 0x0001);
         VoxelMeshData flagsChanged = CreateHashTestMesh(materialId: 2, flags: 0x0024);
+        VoxelMeshData sourceVersionChanged = CreateHashTestMesh(
+            materialId: 2,
+            flags: 0x0001,
+            metadata: new SurfacePacketMetadata(
+                ChunkX: 1, ChunkY: 0, ChunkZ: 0,
+                OriginX: 64, OriginY: 0, OriginZ: 0,
+                Step: 4, CellsPerAxis: 32,
+                SourceVersion: 900, BaseVersion: 3,
+                RequestRevision: 12,
+                MesherVersion: TerrainSurfaceMesher.MesherVersion,
+                CutLayer: -1));
 
         try
         {
             ulong baseHash = VoxelTerrainRenderer.ComputeMeshHash([geometry]);
             ulong materialHash = VoxelTerrainRenderer.ComputeMeshHash([materialChanged]);
             ulong flagsHash = VoxelTerrainRenderer.ComputeMeshHash([flagsChanged]);
+            ulong sourceVersionHash = VoxelTerrainRenderer.ComputeMeshHash([sourceVersionChanged]);
 
             bool materialIncluded = baseHash != materialHash;
             bool flagsIncluded = baseHash != flagsHash;
-            bool passed = materialIncluded && flagsIncluded;
+            bool sourceVersionExcluded = baseHash == sourceVersionHash;
+            bool passed = materialIncluded && flagsIncluded && sourceVersionExcluded;
 
             return (
                 passed,
-                $"base={baseHash:X16} material={materialHash:X16} flags={flagsHash:X16} " +
-                $"materialIncluded={materialIncluded} flagsIncluded={flagsIncluded}");
+                $"base={baseHash:X16} material={materialHash:X16} flags={flagsHash:X16} source={sourceVersionHash:X16} " +
+                $"materialIncluded={materialIncluded} flagsIncluded={flagsIncluded} " +
+                $"sourceVersionExcluded={sourceVersionExcluded}");
         }
         finally
         {
             geometry.ReturnCpuArrays();
             materialChanged.ReturnCpuArrays();
             flagsChanged.ReturnCpuArrays();
+            sourceVersionChanged.ReturnCpuArrays();
         }
     }
 
-    private static VoxelMeshData CreateHashTestMesh(ushort materialId, ushort flags)
+    private static VoxelMeshData CreateHashTestMesh(
+        ushort materialId,
+        ushort flags,
+        SurfacePacketMetadata metadata = default)
     {
         Vector3[] vertices = ArrayPool<Vector3>.Shared.Rent(3);
         Vector3[] normals = ArrayPool<Vector3>.Shared.Rent(3);
@@ -701,7 +719,8 @@ internal static class Program
         return new VoxelMeshData(
             vertices, normals, colors, indices,
             materials, triangleFlags,
-            vertexCount: 3, indexCount: 3);
+            vertexCount: 3, indexCount: 3,
+            metadata: metadata);
     }
 
     private static (bool Passed, string Detail) TestBaseSurfaceCopy()
