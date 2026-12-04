@@ -970,7 +970,7 @@ public static class VoxelChunkMesher
         CancellationToken cancellationToken = default,
         long sourceVersion = 0,
         long baseVersion = 0,
-        int requestRevision = 0)
+        long requestRevision = 0)
     {
         ArgumentNullException.ThrowIfNull(field);
         if ((uint)layer > (uint)field.Height)
