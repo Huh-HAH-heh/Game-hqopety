@@ -18,7 +18,7 @@ public readonly record struct SurfacePacketMetadata(
     int CellsPerAxis,
     long SourceVersion,
     long BaseVersion,
-    int RequestRevision,
+    long RequestRevision,
     int MesherVersion,
     int CutLayer)
 {
@@ -162,7 +162,7 @@ public sealed class VoxelChunkBuildInput : IDisposable
     public int Step { get; }
     public long SourceVersion { get; }
     public long BaseVersion { get; }
-    public int RequestRevision { get; }
+    public long RequestRevision { get; }
     internal long DensityPayloadBytes => (long)TotalSamples * sizeof(float);
     internal long DensityArrayCapacityBytes => (long)Densities.Length * sizeof(float);
     public bool IsCaptured { get; private set; }
@@ -177,7 +177,7 @@ public sealed class VoxelChunkBuildInput : IDisposable
         int cellsPerAxis = DefaultCellsPerAxis,
         long sourceVersion = 0,
         long baseVersion = 0,
-        int requestRevision = 0)
+        long requestRevision = 0)
     {
         ArgumentNullException.ThrowIfNull(field);
         if (chunkX < 0 || chunkY < 0 || chunkZ < 0 ||
