@@ -13,27 +13,53 @@
 - Unaffected surface regions and their GPU resources must remain resident and must not be needlessly uploaded again.
 - Stride is out of scope. The current runtime renderer is Raylib.
 
-## 2. Working model (not yet fully approved)
+## 2. Proposed system boundaries
+
+The architecture has three core systems and a separate view-effects layer. The view-effects layer is not a fourth terrain representation and must not mutate the authoritative field or rebuild the ordinary surface mesh just because the camera moved.
 
 ```text
-Authoritative terrain data
-  procedural base + sparse 3D edits + material data
+1. TERRAIN STORAGE — authoritative world
+   procedural base + sparse 3D edits + density + materials
+                 |
+                 | source revisions / dirty bounds
+                 v
+2. SURFACE BUILDER — derived render representation
+   sample source -> find solid/air boundary -> mesh
+   positions + normals + indices + MaterialId + flags
+                 |
+                 | persistent CPU packets / revisions
+                 v
+3. RENDERER — GPU resources and draw submission
+   upload changed packets -> cache GPU meshes -> draw
                  |
                  v
-        dirty-region detection
-                 |
-                 v
-       surface extraction / meshing
-                 |
-                 v
-      intermediate surface packets
-                 |
-                 v
-       CPU cache + GPU mesh cache
-                 |
-                 v
-              renderer
+4. VIEW EFFECTS — visibility rules applied during drawing
+   shader cut plane + fog-of-war mask + other overlays
 ```
+
+### 2.1 Terrain Storage
+
+Stores the actual terrain and remains the only source of truth. It answers questions about density, material, editing and world shape. It does not contain GPU resources.
+
+### 2.2 Surface Builder
+
+Converts source data into a renderer-facing intermediate representation. It finds the boundary between solid material and air and emits renderable surface packets. It does not run every frame: a packet remains valid until a source dependency changes. Affected packets alone are rebuilt.
+
+### 2.3 Renderer
+
+Owns GPU buffers, mesh handles, materials/shaders and draw submission. It consumes the surface packets, not the complete density field. An unchanged packet must keep its GPU resource; the renderer must not upload it again just because the camera moved, zoomed or the cut plane moved.
+
+### 2.4 View effects: clipping is not destructive mesh editing
+
+A cutaway should normally be a render-time clipping operation, not a rebuild of the ordinary surface geometry:
+- The renderer passes a world-space cut plane/height to the terrain shader.
+- The shader discards fragments on the hidden side while the ordinary surface mesh remains unchanged in its cache.
+- A filled cut requires a separate cap/section surface. That cap is derived from the authoritative field (or an explicitly validated equivalent), is cached separately, and is rebuilt only when the section plane or relevant source data changes.
+- The cut plane does not rewrite the source field and does not delete the hidden triangles from the main mesh.
+
+Fog of war is a separate world-anchored visibility mask/texture. It changes as gameplay visibility changes, not when the camera pans/zooms, and does not invalidate the terrain surface packet.
+
+Therefore, there are three core terrain stages (storage -> surface preparation -> rendering) and independent view effects. The cutaway shader is part of the rendering path; cap generation is a small derived-geometry path; fog of war is a separate visibility data path.
 
 The intermediate surface packet carries geometry together with material IDs and surface flags. It is self-contained for static surface attributes; dynamic camera visibility and fog-of-war state are not baked into it. Exact layout, page size, index format and attribute granularity remain open.
 
@@ -74,9 +100,9 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 | Worker model, queue bounds and cancellation | Open |
 | Neighbour dependencies and seam handling | Open |
 | Empty pages and page removal | Open |
-| Camera visibility and prioritization | Open; camera movement/zoom must not invalidate valid surface geometry |
-| Cutaway clipping and section caps | Open; proposed as a render-time clip plane plus separately derived cap geometry |
-| Fog of war | Open; proposed as a separate world-anchored visibility mask, not a mesh rebuild trigger |
+| Camera visibility and prioritization | Confirmed architecture: view-only; camera movement/zoom does not invalidate valid surface geometry |
+| Cutaway clipping and section caps | Proposed: shader clips the ordinary mesh; separate cap geometry is derived/cached independently |
+| Fog of war | Proposed: separate world-anchored visibility mask, not a mesh rebuild trigger |
 | Material visualization | Open; proposed initial material-ID-to-palette rendering, with full texturing deferred |
 | Cutaway/section caps | Open |
 | Collision/navigation consumers | Open; renderer packet is not automatically the authoritative collision representation |
@@ -141,3 +167,4 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 | 2026-12-04 | Created the specification and recorded the initial source-of-truth, renderer-boundary and source-change-only reuse decisions. |
 | 2026-12-04 | Confirmed that material data and flags belong in the intermediate surface representation; geometry can be reused for material-only edits. |
 | 2026-12-04 | Added proposals for shader-based cutaway, separately generated section caps, world-anchored fog-of-war and palette-based material visualization. These proposals are awaiting user decisions. |
+| 2026-12-04 | Clarified the architecture as three core terrain systems (storage, surface builder, renderer) plus independent view effects. Cutaway clipping is non-destructive shader state; a filled section cap is separate derived geometry. |
