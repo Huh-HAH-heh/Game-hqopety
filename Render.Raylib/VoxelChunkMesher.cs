@@ -647,7 +647,7 @@ internal static class VoxelChunkMesher
             return Array.Empty<VoxelMeshData>();
 
         List<VoxelMeshData> output = new(Math.Max(1, packets.Count));
-        ushort[]? materialKeys = null;
+        uint[]? materialKeys = null;
         int[]? triangleOrder = null;
         int[]? vertexMap = null;
         int[]? usedVertexIds = null;
@@ -672,7 +672,7 @@ internal static class VoxelChunkMesher
                     throw new InvalidOperationException(
                         "Surface packet triangle attributes do not match its index count.");
 
-                materialKeys = ArrayPool<ushort>.Shared.Rent(triangleCount);
+                materialKeys = ArrayPool<uint>.Shared.Rent(triangleCount);
                 triangleOrder = ArrayPool<int>.Shared.Rent(triangleCount);
                 vertexMap = ArrayPool<int>.Shared.Rent(source.VertexCount);
                 usedVertexIds = ArrayPool<int>.Shared.Rent(source.VertexCount);
@@ -680,7 +680,8 @@ internal static class VoxelChunkMesher
 
                 for (int triangle = 0; triangle < triangleCount; triangle++)
                 {
-                    materialKeys[triangle] = materials[triangle];
+                    materialKeys[triangle] =
+                        ((uint)materials[triangle] << 16) | sourceFlags[triangle];
                     triangleOrder[triangle] = triangle;
                 }
 
@@ -693,10 +694,12 @@ internal static class VoxelChunkMesher
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    ushort materialId = materialKeys[groupStart];
+                    uint groupKey = materialKeys[groupStart];
+                    ushort materialId = (ushort)(groupKey >> 16);
+                    ushort flagValue = (ushort)groupKey;
                     int groupEnd = groupStart + 1;
                     while (groupEnd < triangleCount &&
-                           materialKeys[groupEnd] == materialId)
+                           materialKeys[groupEnd] == groupKey)
                         groupEnd++;
 
                     int groupTriangleCount = groupEnd - groupStart;
@@ -733,6 +736,7 @@ internal static class VoxelChunkMesher
 
                     Vector3[]? vertices = null;
                     Vector3[]? normals = null;
+                    Vector2[]? texCoords2 = null;
                     byte[]? colors = null;
                     ushort[]? indices = null;
                     ushort[]? triangleMaterials = null;
@@ -742,6 +746,7 @@ internal static class VoxelChunkMesher
                     {
                         vertices = ArrayPool<Vector3>.Shared.Rent(vertexCount);
                         normals = ArrayPool<Vector3>.Shared.Rent(vertexCount);
+                        texCoords2 = ArrayPool<Vector2>.Shared.Rent(vertexCount);
                         colors = ArrayPool<byte>.Shared.Rent(checked(vertexCount * 4));
                         indices = ArrayPool<ushort>.Shared.Rent(groupIndexCount);
                         triangleMaterials = ArrayPool<ushort>.Shared.Rent(groupTriangleCount);
@@ -753,6 +758,7 @@ internal static class VoxelChunkMesher
                             int sourceIndex = usedVertexIds[destination];
                             vertices[destination] = sourceVertices[sourceIndex];
                             normals[destination] = sourceNormals[sourceIndex];
+                            texCoords2[destination] = new Vector2(materialId, flagValue);
 
                             int colorOffset = destination * 4;
                             colors[colorOffset] = color.R;
@@ -777,17 +783,18 @@ internal static class VoxelChunkMesher
                             }
 
                             triangleMaterials[triangleWrite] = materialId;
-                            triangleFlags[triangleWrite] = sourceFlags[triangle];
+                            triangleFlags[triangleWrite] = flagValue;
                             triangleWrite++;
                         }
 
                         output.Add(new VoxelMeshData(
-                            vertices, normals, colors, indices,
+                            vertices, normals, texCoords2, colors, indices,
                             triangleMaterials, triangleFlags,
                             vertexCount, groupIndexCount, source.Metadata));
 
                         vertices = null;
                         normals = null;
+                        texCoords2 = null;
                         colors = null;
                         indices = null;
                         triangleMaterials = null;
@@ -797,6 +804,7 @@ internal static class VoxelChunkMesher
                     {
                         if (vertices != null) ArrayPool<Vector3>.Shared.Return(vertices);
                         if (normals != null) ArrayPool<Vector3>.Shared.Return(normals);
+                        if (texCoords2 != null) ArrayPool<Vector2>.Shared.Return(texCoords2);
                         if (colors != null) ArrayPool<byte>.Shared.Return(colors);
                         if (indices != null) ArrayPool<ushort>.Shared.Return(indices);
                         if (triangleMaterials != null) ArrayPool<ushort>.Shared.Return(triangleMaterials);
@@ -815,7 +823,7 @@ internal static class VoxelChunkMesher
                     groupStart = groupEnd;
                 }
 
-                ArrayPool<ushort>.Shared.Return(materialKeys);
+                ArrayPool<uint>.Shared.Return(materialKeys);
                 ArrayPool<int>.Shared.Return(triangleOrder);
                 ArrayPool<int>.Shared.Return(vertexMap);
                 ArrayPool<int>.Shared.Return(usedVertexIds);
@@ -835,7 +843,7 @@ internal static class VoxelChunkMesher
         }
         finally
         {
-            if (materialKeys != null) ArrayPool<ushort>.Shared.Return(materialKeys);
+            if (materialKeys != null) ArrayPool<uint>.Shared.Return(materialKeys);
             if (triangleOrder != null) ArrayPool<int>.Shared.Return(triangleOrder);
             if (vertexMap != null) ArrayPool<int>.Shared.Return(vertexMap);
             if (usedVertexIds != null) ArrayPool<int>.Shared.Return(usedVertexIds);
