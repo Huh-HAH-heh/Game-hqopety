@@ -403,14 +403,25 @@ internal static class Program
 
                 ReadOnlySpan<ushort> triangleMaterials = mesh.TriangleMaterials;
                 ReadOnlySpan<ushort> triangleFlags = mesh.TriangleFlags;
+                ReadOnlySpan<Vector2> surfaceTags = mesh.TexCoords2;
                 if (triangleMaterials.Length != mesh.TriangleCount ||
-                    triangleFlags.Length != mesh.TriangleCount)
+                    triangleFlags.Length != mesh.TriangleCount ||
+                    surfaceTags.Length != mesh.VertexCount)
                     invalidIndices++;
 
                 ushort materialId = triangleMaterials[0];
+                ushort flags = triangleFlags[0];
                 bool uniformMaterial = true;
+                bool uniformFlags = true;
                 for (int i = 1; i < triangleMaterials.Length; i++)
+                {
                     uniformMaterial &= triangleMaterials[i] == materialId;
+                    uniformFlags &= triangleFlags[i] == flags;
+                }
+
+                bool tagsMatch = true;
+                foreach (Vector2 tag in surfaceTags)
+                    tagsMatch &= tag == new Vector2(materialId, flags);
 
                 byte r = colors[0];
                 byte g = colors[1];
@@ -427,7 +438,7 @@ internal static class Program
                         colors[offset + 3] == a;
                 }
 
-                if (!uniformColor || !uniformMaterial)
+                if (!uniformColor || !uniformMaterial || !uniformFlags || !tagsMatch)
                     invalidColorGroups++;
 
                 material2 |= materialId == 2 &&
@@ -545,6 +556,8 @@ internal static class Program
                 combined[0].TriangleMaterials[1] == 513 &&
                 combined[0].TriangleFlags[0] == 0x0001 &&
                 combined[0].TriangleFlags[1] == 0x0024 &&
+                combined[0].TexCoords2[0] == new Vector2(2f, 0x0001f) &&
+                combined[0].TexCoords2[3] == new Vector2(513f, 0x0024f) &&
                 combined[0].Metadata == sourceMetadata;
 
             bool combinedViewPreserved = false;
@@ -564,6 +577,10 @@ internal static class Program
                     combinedView.Indices[2] == 5 &&
                     combinedView.TriangleMaterials[0] == 513 &&
                     combinedView.TriangleFlags[0] == 0x0024 &&
+                    combinedView.TexCoords2.Length == 3 &&
+                    combinedView.TexCoords2[0] == new Vector2(513f, 0x0024f) &&
+                    combinedView.TexCoords2[1] == new Vector2(513f, 0x0024f) &&
+                    combinedView.TexCoords2[2] == new Vector2(513f, 0x0024f) &&
                     combinedView.Metadata == sourceMetadata;
             }
 
@@ -717,13 +734,17 @@ internal static class Program
                 groupsValid &= mesh.TriangleCount == 1 &&
                     mesh.VertexCount == 3 &&
                     mesh.TriangleMaterials.Length == 1 &&
-                    mesh.TriangleFlags.Length == 1;
+                    mesh.TriangleFlags.Length == 1 &&
+                    mesh.TexCoords2.Length == mesh.VertexCount;
 
                 if (mesh.TriangleCount != 1)
                     continue;
 
                 ushort material = mesh.TriangleMaterials[0];
+                ushort flags = mesh.TriangleFlags[0];
                 groupsValid &= material is >= 1 and <= groupCount;
+                for (int vertex = 0; vertex < mesh.VertexCount; vertex++)
+                    groupsValid &= mesh.TexCoords2[vertex] == new Vector2(material, flags);
                 groupsValid &= mesh.Indices.Length == 3 &&
                     mesh.Indices[0] == 0 &&
                     mesh.Indices[1] == 1 &&
