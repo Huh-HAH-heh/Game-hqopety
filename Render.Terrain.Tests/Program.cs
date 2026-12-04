@@ -187,7 +187,7 @@ internal static class Program
                 cellsPerAxis: 8);
 
             input.CaptureAll();
-            SurfacePacket[] packets = VoxelChunkMesher.BuildSurfaceData(input, palette);
+            SurfacePacket[] packets = VoxelChunkMesher.BuildSurfaceData(input);
             try
             {
                 Require(packets.Length == 0,
