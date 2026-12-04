@@ -88,7 +88,10 @@ internal sealed class VoxelMeshData
         SurfacePacketMetadata metadata = default)
         : this(
             vertices, normals, colors, indices,
-            RentZeroTexCoords2(vertexCount),
+            RentZeroTexCoords2(
+                vertices, normals, colors, indices,
+                triangleMaterials, triangleFlags,
+                vertexCount, indexCount),
             triangleMaterials, triangleFlags,
             0, vertexCount, 0, indexCount, 0, 0, metadata, true)
     {
@@ -187,9 +190,30 @@ internal sealed class VoxelMeshData
         }
     }
 
-    private static Vector2[] RentZeroTexCoords2(int vertexCount)
+    private static Vector2[] RentZeroTexCoords2(
+        Vector3[] vertices,
+        Vector3[] normals,
+        byte[] colors,
+        ushort[] indices,
+        ushort[] triangleMaterials,
+        ushort[] triangleFlags,
+        int vertexCount,
+        int indexCount)
     {
-        if (vertexCount <= 0)
+        ArgumentNullException.ThrowIfNull(vertices);
+        ArgumentNullException.ThrowIfNull(normals);
+        ArgumentNullException.ThrowIfNull(colors);
+        ArgumentNullException.ThrowIfNull(indices);
+        ArgumentNullException.ThrowIfNull(triangleMaterials);
+        ArgumentNullException.ThrowIfNull(triangleFlags);
+
+        if (vertexCount <= 0 || indexCount <= 0 || indexCount % 3 != 0 ||
+            vertexCount > vertices.Length ||
+            vertexCount > normals.Length ||
+            vertexCount > colors.Length / 4 ||
+            indexCount > indices.Length ||
+            indexCount / 3 > triangleMaterials.Length ||
+            indexCount / 3 > triangleFlags.Length)
             throw new ArgumentOutOfRangeException(nameof(vertexCount));
 
         Vector2[] values = ArrayPool<Vector2>.Shared.Rent(vertexCount);
