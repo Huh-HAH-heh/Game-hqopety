@@ -9,6 +9,9 @@ using System.Threading.Tasks;
 using Core.Map;
 using Raylib_cs;
 using static Raylib_cs.Raylib;
+using TerrainBuildInput = RimClone.Render.Terrain.VoxelChunkBuildInput;
+using TerrainSurfaceMesher = RimClone.Render.Terrain.VoxelChunkMesher;
+using SurfacePacket = RimClone.Render.Terrain.SurfacePacket;
 
 namespace RimClone.Render.Raylib;
 
@@ -2809,13 +2812,13 @@ internal sealed class VoxelTerrainRenderer : IDisposable
 
         VoxelMeshData[] surface = Array.Empty<VoxelMeshData>();
         VoxelMeshDecimationStats decimationStats = default;
-        VoxelChunkBuildInput? input = null;
+        TerrainBuildInput? input = null;
         try
         {
             CancellationToken token = request.Cancellation.Token;
             token.ThrowIfCancellationRequested();
 
-            input = new VoxelChunkBuildInput(
+            input = new TerrainBuildInput(
                 request.Source,
                 request.Key.X, request.Key.Y, request.Key.Z,
                 request.Key.Step, ChunkCells);
@@ -2826,8 +2829,18 @@ internal sealed class VoxelTerrainRenderer : IDisposable
 
             token.ThrowIfCancellationRequested();
             if (request.BuildSurface && input.HasPotentialSurface)
-                surface = VoxelChunkMesher.BuildNaiveSurfaceData(
-                    input, request.Palette, out decimationStats, token);
+            {
+                SurfacePacket[] packets = TerrainSurfaceMesher.BuildSurfaceData(input, token);
+                try
+                {
+                    surface = VoxelChunkMesher.AdaptSurfacePackets(packets, request.Palette);
+                }
+                finally
+                {
+                    foreach (SurfacePacket packet in packets)
+                        packet.ReturnCpuArrays();
+                }
+            }
 
             token.ThrowIfCancellationRequested();
             int vertices = SumVertices(surface);
@@ -2848,7 +2861,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
 
             if (_logger.IsEnabled(RenderLogMode.Detailed))
                 _logger.Write(RenderLogMode.Detailed, "MESH_BUILD_COMPLETED",
-                    $"mode=worker mesher=naive-exposed-faces chunk=({request.Key.X},{request.Key.Y},{request.Key.Z}) step={request.Key.Step} " +
+                    $"mode=worker mesher=surface-nets;materialBatches chunk=({request.Key.X},{request.Key.Y},{request.Key.Z}) step={request.Key.Step} " +
                     $"ms={buildMs:0.000} captureMs={captureMs:0.000} submeshes={result.Surface.Length} " +
                     $"originalVertices={decimationStats.OriginalVertices} optimizedVertices={decimationStats.OptimizedVertices} " +
                     $"originalTriangles={decimationStats.OriginalTriangles} optimizedTriangles={decimationStats.OptimizedTriangles} " +
