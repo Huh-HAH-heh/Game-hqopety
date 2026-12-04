@@ -311,6 +311,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
     private readonly record struct BuildIdentity(
         ChunkKey Key,
         int RequestRevision,
+        long SourceVersion,
         long BaseVersion,
         int PaletteVersion,
         bool BuildSurface,
@@ -2954,6 +2955,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                 request.Generation == entry.BuildGeneration &&
                 request.RequestRevision == entry.RequestRevision &&
                 request.PaletteVersion == _paletteVersion &&
+                request.SourceVersion == field.Version &&
                 request.BaseVersion == field.BaseVersion;
 
             if (!isCurrentRequest)
@@ -2994,6 +2996,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
             BuildIdentity identity = new(
                 request.Key,
                 request.RequestRevision,
+                request.SourceVersion,
                 request.BaseVersion,
                 request.PaletteVersion,
                 request.BuildSurface,
