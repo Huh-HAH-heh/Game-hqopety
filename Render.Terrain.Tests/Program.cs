@@ -16,6 +16,7 @@ internal static class Program
             ValidateEmptyInteriorDoesNotGenerateMeshes();
             ValidateTriangleMaterialBoundary();
             ValidateWideMaterialId();
+            ValidateZeroMaterialId();
 
             SurfacePacket[] cut = VoxelChunkMesher.BuildCutSurfaceData(
                 field,
@@ -439,6 +440,42 @@ internal static class Program
 
             Require(triangles > 0, "Wide MaterialId test produced no surface triangles.");
             Console.WriteLine($"PASS 16-bit MaterialId preserved: id=513 triangles={triangles}");
+        }
+        finally
+        {
+            Return(packets);
+        }
+    }
+
+    private static void ValidateZeroMaterialId()
+    {
+        SparseVoxelField field = new(
+            width: 64,
+            height: 48,
+            depth: 64,
+            baseDensity: static (_, y, _) =>
+                (30.5f - (y + 0.5f)) * SparseVoxelField.VoxelSizeMeters,
+            baseMaterial: static (_, _, _) => (ushort)0);
+
+        using VoxelChunkBuildInput input = new(
+            field, chunkX: 0, chunkY: 0, chunkZ: 0,
+            step: 1, cellsPerAxis: 64);
+
+        input.CaptureAll();
+        SurfacePacket[] packets = VoxelChunkMesher.BuildSurfaceData(input);
+        try
+        {
+            int triangles = 0;
+            foreach (SurfacePacket packet in packets)
+            foreach (ushort materialId in packet.TriangleMaterials)
+            {
+                Require(materialId == 0,
+                    $"Zero MaterialId changed during surface build: {materialId}.");
+                triangles++;
+            }
+
+            Require(triangles > 0, "Zero MaterialId test produced no surface triangles.");
+            Console.WriteLine($"PASS zero MaterialId preserved: triangles={triangles}");
         }
         finally
         {
