@@ -9,6 +9,7 @@ internal static class Program
         try
         {
             SparseVoxelField field = CreateField();
+            ValidateSharedHalo(field);
 
             SurfacePacket[] left = BuildTile(field, chunkX: 0);
             SurfacePacket[] right = BuildTile(field, chunkX: 1);
@@ -28,6 +29,7 @@ internal static class Program
                 Require(leftSummary.Vertices > 0, "Left tile produced no surface.");
                 Require(rightSummary.Vertices > 0, "Right tile produced no surface.");
                 Require(cutSummary.Triangles > 0, "Cut surface produced no triangles.");
+                ValidateNoDuplicateTriangles(left, right);
 
                 Console.WriteLine(
                     $"PASS SurfaceNets coarseStep=4 samplesPerTile=1331 " +
@@ -92,6 +94,89 @@ internal static class Program
 
         input.CaptureAll();
         return VoxelChunkMesher.BuildSurfaceData(input);
+    }
+
+    private static void ValidateSharedHalo(SparseVoxelField field)
+    {
+        using VoxelChunkBuildInput left = new(
+            field, chunkX: 0, chunkY: 0, chunkZ: 0,
+            step: 4, cellsPerAxis: 8);
+        using VoxelChunkBuildInput right = new(
+            field, chunkX: 1, chunkY: 0, chunkZ: 0,
+            step: 4, cellsPerAxis: 8);
+
+        left.CaptureAll();
+        right.CaptureAll();
+
+        for (int z = -1; z <= 9; z++)
+        for (int y = -1; y <= 9; y++)
+        {
+            Require(
+                left.GetDensity(8, y, z) == right.GetDensity(0, y, z),
+                $"Shared boundary density differs at y={y}, z={z}.");
+            Require(
+                left.GetDensity(9, y, z) == right.GetDensity(1, y, z),
+                $"Shared halo density differs at y={y}, z={z}.");
+            Require(
+                left.GetMaterialId(8, y, z) == right.GetMaterialId(0, y, z),
+                $"Shared boundary material differs at y={y}, z={z}.");
+        }
+    }
+
+    private static void ValidateNoDuplicateTriangles(
+        SurfacePacket[] left,
+        SurfacePacket[] right)
+    {
+        HashSet<TriangleKey> leftTriangles = new();
+        foreach (SurfacePacket packet in left)
+            AddTriangleKeys(packet, leftTriangles, rejectDuplicates: true);
+
+        HashSet<TriangleKey> rightTriangles = new();
+        foreach (SurfacePacket packet in right)
+            AddTriangleKeys(packet, rightTriangles, rejectDuplicates: true);
+
+        int duplicateCount = 0;
+        foreach (TriangleKey triangle in rightTriangles)
+            if (leftTriangles.Contains(triangle))
+                duplicateCount++;
+
+        Require(duplicateCount == 0,
+            $"Adjacent chunks generated {duplicateCount} identical triangles.");
+    }
+
+    private static void AddTriangleKeys(
+        SurfacePacket packet,
+        HashSet<TriangleKey> destination,
+        bool rejectDuplicates)
+    {
+        ReadOnlySpan<Vector3> vertices = packet.Vertices;
+        ReadOnlySpan<ushort> indices = packet.Indices;
+        for (int i = 0; i < indices.Length; i += 3)
+        {
+            Vector3 a = vertices[indices[i] - packet.IndexBase];
+            Vector3 b = vertices[indices[i + 1] - packet.IndexBase];
+            Vector3 c = vertices[indices[i + 2] - packet.IndexBase];
+            TriangleKey key = MakeTriangleKey(a, b, c);
+            if (rejectDuplicates && !destination.Add(key))
+                throw new InvalidOperationException("A packet contains a duplicate triangle.");
+            destination.Add(key);
+        }
+    }
+
+    private static TriangleKey MakeTriangleKey(Vector3 a, Vector3 b, Vector3 c)
+    {
+        if (Compare(a, b) > 0) (a, b) = (b, a);
+        if (Compare(b, c) > 0) (b, c) = (c, b);
+        if (Compare(a, b) > 0) (a, b) = (b, a);
+        return new TriangleKey(a, b, c);
+    }
+
+    private static int Compare(Vector3 a, Vector3 b)
+    {
+        int result = a.X.CompareTo(b.X);
+        if (result != 0) return result;
+        result = a.Y.CompareTo(b.Y);
+        return result != 0 ? result : a.Z.CompareTo(b.Z);
     }
 
     private static void ValidateTriangleMaterialBoundary()
@@ -319,6 +404,8 @@ internal static class Program
         if (!condition)
             throw new InvalidOperationException(message);
     }
+
+    private readonly record struct TriangleKey(Vector3 A, Vector3 B, Vector3 C);
 
     private readonly record struct MeshSummary(int Vertices, int Triangles);
 }
