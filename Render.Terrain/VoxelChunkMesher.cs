@@ -16,8 +16,9 @@ public readonly record struct SurfacePacketMetadata(
     int OriginZ,
     int Step,
     int CellsPerAxis,
-    long SourceRevision,
+    long SourceVersion,
     long BaseVersion,
+    int RequestRevision,
     int MesherVersion,
     int CutLayer)
 {
@@ -159,8 +160,9 @@ public sealed class VoxelChunkBuildInput : IDisposable
     public int SamplePlane { get; }
     public int TotalSamples { get; }
     public int Step { get; }
-    public long SourceRevision { get; }
+    public long SourceVersion { get; }
     public long BaseVersion { get; }
+    public int RequestRevision { get; }
     internal long DensityPayloadBytes => (long)TotalSamples * sizeof(float);
     internal long DensityArrayCapacityBytes => (long)Densities.Length * sizeof(float);
     public bool IsCaptured { get; private set; }
@@ -173,8 +175,9 @@ public sealed class VoxelChunkBuildInput : IDisposable
         int chunkZ,
         int step = 1,
         int cellsPerAxis = DefaultCellsPerAxis,
-        long sourceRevision = 0,
-        long baseVersion = 0)
+        long sourceVersion = 0,
+        long baseVersion = 0,
+        int requestRevision = 0)
     {
         ArgumentNullException.ThrowIfNull(field);
         if (chunkX < 0 || chunkY < 0 || chunkZ < 0 ||
@@ -187,8 +190,9 @@ public sealed class VoxelChunkBuildInput : IDisposable
         ChunkZ = chunkZ;
         CellsPerAxis = cellsPerAxis;
         Step = step;
-        SourceRevision = sourceRevision;
+        SourceVersion = sourceVersion;
         BaseVersion = baseVersion;
+        RequestRevision = requestRevision;
 
         OriginX = checked(chunkX * cellsPerAxis * step);
         OriginY = checked(chunkY * cellsPerAxis * step);
@@ -846,8 +850,9 @@ public static class VoxelChunkMesher
                     input.OriginZ,
                     input.Step,
                     input.CellsPerAxis,
-                    input.SourceRevision,
+                    input.SourceVersion,
                     input.BaseVersion,
+                    input.RequestRevision,
                     MesherVersion,
                     CutLayer: -1));
 
@@ -963,8 +968,9 @@ public static class VoxelChunkMesher
         int layer,
         int step = 4,
         CancellationToken cancellationToken = default,
-        long sourceRevision = 0,
-        long baseVersion = 0)
+        long sourceVersion = 0,
+        long baseVersion = 0,
+        int requestRevision = 0)
     {
         ArgumentNullException.ThrowIfNull(field);
         if ((uint)layer > (uint)field.Height)
@@ -999,8 +1005,9 @@ public static class VoxelChunkMesher
                 OriginZ: 0,
                 Step: step,
                 CellsPerAxis: 0,
-                SourceRevision: sourceRevision,
+                SourceVersion: sourceVersion,
                 BaseVersion: baseVersion,
+                RequestRevision: requestRevision,
                 MesherVersion: MesherVersion,
                 CutLayer: layer));
 
