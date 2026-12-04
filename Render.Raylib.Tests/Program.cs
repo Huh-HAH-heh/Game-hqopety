@@ -354,6 +354,17 @@ internal static class Program
                     if (indices[i] >= mesh.VertexCount)
                         invalidIndices++;
 
+                ReadOnlySpan<ushort> triangleMaterials = mesh.TriangleMaterials;
+                ReadOnlySpan<ushort> triangleFlags = mesh.TriangleFlags;
+                if (triangleMaterials.Length != mesh.TriangleCount ||
+                    triangleFlags.Length != mesh.TriangleCount)
+                    invalidIndices++;
+
+                ushort materialId = triangleMaterials[0];
+                bool uniformMaterial = true;
+                for (int i = 1; i < triangleMaterials.Length; i++)
+                    uniformMaterial &= triangleMaterials[i] == materialId;
+
                 byte r = colors[0];
                 byte g = colors[1];
                 byte b = colors[2];
@@ -369,14 +380,14 @@ internal static class Program
                         colors[offset + 3] == a;
                 }
 
-                if (!uniformColor)
+                if (!uniformColor || !uniformMaterial)
                     invalidColorGroups++;
 
-                material2 |= mesh.MaterialId == 2 &&
+                material2 |= materialId == 2 &&
                     r == 112 && g == 91 && b == 68 && a == 255;
-                material3 |= mesh.MaterialId == 3 &&
+                material3 |= materialId == 3 &&
                     r == 82 && g == 112 && b == 136 && a == 255;
-                material513 |= mesh.MaterialId == 513;
+                material513 |= materialId == 513;
             }
 
             int sourceTriangles = 0;
