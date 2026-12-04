@@ -160,7 +160,159 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 - Avoid unnecessary allocations in the hot path; reuse buffers/pools where appropriate.
 - Worker synchronization must not use frame-loop sleeps or blocking locks.
 
-## 7. Change history
+
+## 8. Architecture risks and failure modes
+
+The following are risks to investigate and design around. They are not proof that the architecture is unsuitable. Mitigations listed here are proposals until explicitly accepted.
+
+### R1. Duplicate memory: source field + CPU surface cache + GPU cache
+
+**Failure mode:** the same terrain exists in the authoritative sparse field, as CPU mesh packets, and again in GPU buffers. Retaining all three copies for the whole world can consume more memory than the source field itself.
+
+**Mitigation proposals:**
+- Keep CPU packets only while needed for cache reuse, device/resource recreation, or near-term edit operations; use an explicit byte budget and eviction policy.
+- Keep GPU mesh residency bounded separately from CPU cache residency.
+- Make surface pages independently evictable and rebuildable from the source of truth.
+- Do not treat a mesh-count limit as a memory budget; account actual bytes, temporary build buffers and replacement overlap.
+
+**Open question:** should CPU surface packets remain cached for the whole loaded world, or may cold packets be discarded and rebuilt from source when needed?
+
+### R2. Rebuild latency and visible holes after deformation
+
+**Failure mode:** a deformation invalidates a surface page, but the replacement mesh takes time to build. Removing the old mesh immediately causes a hole; keeping it indefinitely shows stale terrain.
+
+**Mitigation proposals:**
+- Build a replacement off-thread from an immutable source snapshot.
+- Keep the old GPU mesh visible until the new one is ready, then swap atomically.
+- Tag every build with source revision/generation; discard a completion if a newer edit superseded it.
+- Bound pending work and temporary memory. Prioritize edits close to the camera/player.
+
+**Open question:** should stale old geometry remain visible until the replacement is ready, or should edited areas be temporarily hidden?
+
+### R3. Page seams and neighbour invalidation
+
+**Failure mode:** meshing one region without enough neighbour samples can create cracks, duplicate faces, inconsistent normals or T-junctions at its borders. An edit near a border can make adjacent output stale.
+
+**Mitigation proposals:**
+- Define an explicit sampling halo around each surface page.
+- Use a deterministic world-space sampling grid and consistent edge rules.
+- Dirty-mark all pages whose mesh samples depend on edited source cells, not just the page containing the edit.
+- Add automated seam tests for flat planes, diagonal slopes, tunnels crossing page borders and edits exactly on borders.
+
+**Open question:** what is the smallest safe page dependency/halo for the selected mesher and sampling interval?
+
+### R4. Material ID granularity
+
+**Failure mode:** a single vertex can be shared by triangles that belong to different materials. A per-vertex MaterialId then cannot represent the correct material on both sides without duplication or interpolation artefacts.
+
+**Mitigation proposals:**
+- Decide whether MaterialId is per triangle/face, per vertex/corner, or a separate material-region attribute.
+- Prefer non-interpolated integer material IDs (for example, a flat per-primitive attribute where supported) or split vertices at material boundaries.
+- Keep surface flags separate from continuously interpolated values such as normals.
+- Ensure material-only edits can update attributes without unnecessarily rebuilding positions and indices.
+
+**Open question:** what is the required material boundary precision: per voxel face, per generated triangle, or smoothly blended?
+
+### R5. Surface representation is not a universal world representation
+
+**Failure mode:** the mesh only describes visible boundaries. It cannot replace the source field for digging, filling, collision queries, support checks, underground navigation or determining whether a point is solid.
+
+**Mitigation proposals:**
+- Treat intermediate packets as renderer-facing derived data only.
+- Keep collision/navigation queries against the authoritative field or a separately validated collision representation.
+- Never edit the world by editing the render mesh.
+
+**Open question:** which gameplay consumers need their own accelerated derived structures, and which can query the source field directly?
+
+### R6. Sampling resolution can erase small features
+
+**Failure mode:** a mesher that samples more coarsely than the authoritative 0.1 m field can miss thin walls, narrow openings, small protrusions or tunnels. This can make the render geometry contradict the stored world.
+
+**Mitigation proposals:**
+- State the minimum feature size that must be visible and preserve it in the surface sampling contract.
+- Test thin walls and tunnels at, above and below the chosen sampling interval.
+- Do not silently decimate geometry or change sample step based on camera distance.
+- Make render resolution an explicit quality/correctness decision, not an accidental mesher constant.
+
+**Open question:** is exact 0.1 m surface extraction required everywhere, or is a larger fixed render interval acceptable if a minimum visible feature size is specified?
+
+### R7. Filled cutaway cap is not free
+
+**Failure mode:** shader clipping of the ordinary mesh is cheap, but a filled section requires intersection contours and cap geometry. If the cut height moves continuously, rebuilding the cap for every small input step can become expensive. Cap and clipped outer surface can disagree and show gaps or flicker.
+
+**Mitigation proposals:**
+- Keep clipping of the main mesh as a shader parameter; never rebuild the ordinary mesh just to move the plane.
+- Generate/cache the cap separately.
+- Snap the cut plane to a defined world/voxel interval if that visual precision is acceptable, or throttle cap regeneration while the control is moving and refine after input settles.
+- Rebuild a cap only when its plane or source dependencies change.
+- Test caves, multiple disconnected intersections, thin walls, material transitions and exact page borders.
+
+**Open question:** must the cut plane move continuously at arbitrary precision, or may it snap to a fixed vertical increment?
+
+### R8. Fog-of-war dimensionality and scale
+
+**Failure mode:** a single 2D XZ visibility texture cannot distinguish two rooms directly above/below each other or separate underground floors. A high-resolution full-world mask can also become large and expensive to update.
+
+**Mitigation proposals:**
+- Decide whether strategy-game visibility is fundamentally 2D surface visibility or 3D visibility by floor/volume.
+- If 2D is sufficient for surface play, store it separately from terrain geometry.
+- Add per-floor/region layers only when underground gameplay rules require them.
+- Update visibility from unit vision events, not camera movement.
+
+**Open question:** can two different underground levels have different visibility states at the same XZ coordinate?
+
+### R9. Async build scheduling and stale results
+
+**Failure mode:** workers can finish out of order. Rapid repeated edits can flood the queue with obsolete work or retain many large snapshots. A slow old build might overwrite a newer result unless revisions are checked.
+
+**Mitigation proposals:**
+- Use immutable source snapshots or bounded captures for workers.
+- Bound the queue by both job count and estimated bytes.
+- Coalesce multiple edits affecting the same page into its latest requested revision.
+- Check generation/revision before accepting or uploading a result.
+- Keep all GPU resource creation, swap and destruction on the render thread.
+- Use non-blocking signalling/queues and avoid frame-loop sleeps or blocking locks.
+
+**Open question:** how many concurrent builders and what pending-byte ceiling fit the target PC?
+
+### R10. GPU upload and allocator fragmentation
+
+**Failure mode:** even when only one surface page changes, uploading a replacement can spike frame time. Repeated replacement can fragment large GPU arenas or temporarily require old and new buffers to coexist.
+
+**Mitigation proposals:**
+- Make replacement transactional: allocate/upload the new resource, then swap, then release the old resource.
+- Budget uploads by bytes per frame, not only by page count or elapsed time.
+- Track live, reserved and physical GPU bytes, including temporary overlap.
+- Do not upload when the effective packet payload is unchanged.
+- Keep immutable pages resident and untouched.
+
+**Open question:** should GPU storage use independent per-page buffers or a shared suballocator with free-range management?
+
+### R11. Too many architectural boundaries
+
+**Failure mode:** three core systems plus separate cap/fog/material components can become excessive abstraction, duplicate metadata and complicated ownership for a small team.
+
+**Mitigation proposals:**
+- Keep boundaries as simple data contracts and plain C# components, not a hierarchy of factories/interfaces.
+- Give each piece one clear owner: source owns truth, builder owns CPU packet production, renderer owns GPU resources, view systems own transient visibility state.
+- Implement a vertical slice first: one source page -> one packet -> one cached GPU mesh -> one local edit replacement.
+
+**Open question:** what should be the first demonstrator: static terrain, local deformation, or cutaway?
+
+### R12. Camera visibility versus geometry generation
+
+**Failure mode:** if camera visibility is allowed to invalidate geometry, pan/zoom can cause rebuild thrashing. If every page is built eagerly, startup and memory consumption can become excessive.
+
+**Mitigation proposals:**
+- Distinguish cache validity from residency and visibility.
+- Camera movement may request missing pages or change draw/priority state, but it must not invalidate an already valid packet.
+- Build only the spatial set required for the active view plus a prefetch margin; evict by a byte budget when memory pressure requires it.
+- Moving out and back to a region should reuse cached data when still resident.
+
+**Open question:** what should be the initial visible/prefetch radius and memory budget?
+
+
+## 9. Change history
 
 | Date | Change |
 |---|---|
@@ -168,3 +320,4 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 | 2026-12-04 | Confirmed that material data and flags belong in the intermediate surface representation; geometry can be reused for material-only edits. |
 | 2026-12-04 | Added proposals for shader-based cutaway, separately generated section caps, world-anchored fog-of-war and palette-based material visualization. These proposals are awaiting user decisions. |
 | 2026-12-04 | Clarified the architecture as three core terrain systems (storage, surface builder, renderer) plus independent view effects. Cutaway clipping is non-destructive shader state; a filled section cap is separate derived geometry. |
+| 2026-12-04 | Added an architecture risk register covering memory duplication, rebuild latency, page seams, material attribute granularity, feature loss from sampling, cap generation, fog dimensionality, asynchronous work, GPU uploads, over-abstraction and visibility-driven streaming. Mitigations are proposals, not approved decisions. |
