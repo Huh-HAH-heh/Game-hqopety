@@ -361,7 +361,182 @@ An alternative is to intersect the existing 3D surface triangles with the cut pl
 **Open question:** what should be the initial visible/prefetch radius and memory budget?
 
 
-## 10. Change history
+
+## 11. Full implementation plan
+
+**Execution branch:** `feature/terrain-render-data-baseline`. Do not implement this work directly on `main` or overwrite the preserved historical Stride branch.
+
+**Principle:** implement one working vertical slice at a time. Do not replace storage, mesher, scheduler and GPU allocator in one large change. Each phase must have a buildable commit, focused tests and a stop/go gate.
+
+### Phase 0 — Finish the design contract
+
+Before changing runtime code, close the decisions that affect data layout:
+1. Confirm authoritative isotropic voxel pitch (20 cm is the current proposal; the active source is still 10 cm).
+2. Confirm per-triangle `MaterialId` and per-triangle bit flags, or specify a different granularity.
+3. Set the minimum world feature that must survive sampling (thin wall, tunnel diameter, protrusion).
+4. Decide whether section caps are required in the first milestone; decide open-cut behaviour while a cap is being rebuilt and whether cut height snaps to the source grid.
+5. Decide if fog-of-war is surface-only 2D or needs independent underground/floor visibility.
+6. Define whether the surface mesh is also the collision/raycast mesh, and which volume queries remain against the source.
+7. Define save migration behaviour for old 10 cm voxel saves.
+8. Establish target PC and initial latency/memory acceptance targets.
+
+**Gate:** no ambiguous choice is silently hard-coded into the storage or packet format.
+
+### Phase 1 — Audit and isolate the authoritative source grid
+
+Inspect all uses of the source spacing and logical world coordinates. The current code has hard-coded 10 cm assumptions in `SparseVoxelField`, `WorldMap`, world generation, edits/CSG, ray queries, surface queries, collision/support and save/load.
+
+Tasks:
+1. Introduce one explicit source-grid spacing definition and central coordinate conversion helpers. Avoid scattered literal `0.1f` values.
+2. Keep physical world bounds and gameplay metre coordinates stable while defining how logical vertical layers map to the new source grid.
+3. If 20 cm is approved, resample procedural base values and edited source data onto the new isotropic lattice. Do not merely divide indices or change one constant.
+4. Add a new save format version that records source pitch and relevant coordinate metadata. Continue to read legacy versions through an explicit 10 cm migration path; reject incompatible world signatures rather than silently mis-scaling edits.
+5. Verify density sign, interpolation, material lookup and world-bound behaviour after resampling.
+
+**Gate:** old saves migrate to the same physical world within the agreed feature tolerance; CSG dimensions, ray hits, support surfaces and world bounds pass deterministic tests.
+
+### Phase 2 — Establish a CPU-only surface extraction baseline
+
+The existing Raylib code already has a density capture path, Surface Nets-related code, mesh packet splitting and seam tests. Reuse useful algorithms and tests, but separate CPU surface extraction from GPU upload and avoid carrying old renderer coupling into the new packet contract.
+
+Tasks:
+1. Compare the available Surface Nets and Marching Cubes implementations on the same fixed test fields. Evaluate Dual Contouring only if sharp-feature preservation is a demonstrated requirement.
+2. Do not enable distance LOD, variable resolution or lossy QEM by default.
+3. Generate every boundary between solid and air, including outer terrain, cave walls, tunnel interiors, overhang undersides and disconnected solid bodies.
+4. Keep all extraction deterministic for identical source data and configuration.
+5. Produce a headless CPU test harness before integrating the renderer.
+
+**Gate:** correct geometry on planes, slopes, spheres, arches, caves, tunnels, thin walls, disconnected pieces and empty/full fields; finite positions/normals; no degenerate or out-of-range triangles; repeatable output.
+
+### Phase 3 — Freeze the intermediate surface packet
+
+Proposed CPU packet contents:
+- page/world origin and bounds;
+- vertex positions;
+- vertex normals;
+- triangle indices;
+- one `MaterialId` per triangle;
+- one compact bit field of surface flags per triangle;
+- source revision and mesher/configuration version;
+- used counts and actual backing capacity/byte accounting.
+
+The packet is the actual triangle boundary geometry consumed by the renderer, not a visual proxy. It must contain only the air-adjacent surface, not internal solid cells.
+
+Tasks:
+1. Confirm per-triangle material and flags before finalizing the schema.
+2. Keep vertices shared across triangles where position/normal data are identical, including across material boundaries.
+3. Split packets before index format or byte limits are exceeded. Every index must address a vertex in its own packet.
+4. Keep CPU data independent of Raylib `Mesh` and GPU handles.
+5. Define ownership and disposal/pool-return rules explicitly to avoid leaks and double returns.
+
+**Gate:** packet validation proves index safety, material-to-triangle correspondence, flag correspondence, bounds correctness and measured physical memory.
+
+### Phase 4 — Partition pages and make seams deterministic
+
+Tasks:
+1. Select surface page dimensions using measured triangle density, temporary working memory and upload size, not an arbitrary chunk constant.
+2. Each page reads an overlapping input halo of source samples.
+3. Page output ownership is disjoint: every surface cell/edge/triangle is emitted by exactly one page.
+4. Use one global lattice, stable interpolation rules and stable normal sampling so adjacent pages agree.
+5. Dirty-mark all page cores whose halo or output depends on edited source samples; include face, edge and corner neighbours where required.
+6. Handle page boundaries for caves, overhangs and disconnected surfaces just like the outer terrain.
+
+**Gate:** no cracks, duplicate faces, z-fighting or normal discontinuity across X/Y/Z page boundaries, including edits exactly on page faces, edges and corners.
+
+### Phase 5 — Source revisions, dirty tracking and material-only changes
+
+Tasks:
+1. Every authoritative edit reports its changed bounds and the source revision.
+2. Convert changed source bounds to affected surface-page keys, expanded by the mesher's verified halo.
+3. Separate geometry dirtiness (density/shape/topology) from attribute dirtiness (material/flags).
+4. A material-only edit should preserve vertex positions, normals and topology; update triangle attributes/material batches only.
+5. Coalesce repeated edits to the same page before building, without losing the latest revision.
+6. Compare the new effective packet payload/hash with the old one; if identical, preserve the existing CPU/GPU resources.
+
+**Gate:** an edit rebuilds only dependent pages; unrelated pages retain identical revision/hash and produce zero GPU upload/unload operations.
+
+### Phase 6 — Minimal-latency build scheduler
+
+Tasks:
+1. Start with the smallest scheduler that can meet the measured latency target. Benchmark one worker before adding more; compare 1/2/3 workers on the target CPU.
+2. Build from immutable source snapshots or bounded density captures. Workers never read mutable chunk arrays while the world thread edits them.
+3. Bound pending work by both request count and estimated bytes. A queue of small descriptors must not conceal unbounded snapshot/capture allocation.
+4. Keep one latest requested generation per page; cancel or discard superseded work before large allocations where possible.
+5. Reject stale completions at every stage (CPU completion, upload admission and final publication).
+6. Prioritize the edit nearest the player/camera and visible urgent updates, without making camera movement invalidate valid cached geometry.
+7. Use non-blocking signalling/queues; no `Thread.Sleep`, `Task.Delay` or blocking frame-loop locks.
+
+**Gate:** queue and in-flight memory remain under their configured byte budgets during rapid brush-drag stress. No stale result can overwrite a newer edit; shutdown does not hang.
+
+### Phase 7 — CPU cache and Raylib GPU cache
+
+Tasks:
+1. Separate packet validity, CPU residency, GPU residency and current visibility. These are four different states.
+2. Keep unchanged GPU meshes resident; no upload/unload just because the camera moves or a frame passes.
+3. Build and upload a replacement before publishing it. Keep the previous valid mesh until the replacement is fully ready, then atomically swap and release the old resource.
+4. Keep GPU calls on the render thread. Workers return CPU packets only.
+5. Enforce CPU and GPU byte budgets including actual array capacities, temporary replacement overlap, staging buffers and allocator free space.
+6. Budget uploads by bytes per frame as well as time. Record actual upload bytes, upload time, cache hits, replacements and evictions.
+7. Evict only clean, non-visible, low-priority pages. A page evicted from cache remains reproducible from the authoritative source.
+
+**Gate:** repeated unchanged frames cause zero terrain uploads/unloads; forced allocation/upload failure retains the old visible mesh and leaks no GPU ranges; byte budgets are respected.
+
+### Phase 8 — View effects and material display
+
+Tasks:
+1. Restore horizontal cutaway as a shader clip plane over the existing surface mesh; changing the cut height must not rebuild the ordinary terrain mesh.
+2. If filled cross-sections are approved, create a separate cap cache. Preferred route: sample the horizontal source-density slice, extract 2D solid/air contours (for example Marching Squares), preserve holes/caves, triangulate and assign material IDs. Use the same world grid/interpolation as the 3D surface.
+3. Cap requests are latest-wins and asynchronous. During fast movement, either show the last valid cap or temporarily show an open cut; never stall the frame waiting for it.
+4. Add a simple material-ID palette first. Defer texture atlases/PBR until basic material identity and painting are correct.
+5. Implement fog-of-war as a separate world-anchored mask/texture, not mesh flags. Select 2D or layered/3D visibility based on actual gameplay rules.
+
+**Gate:** moving the cut never rebuilds/uploads unchanged outer surface geometry; caps have no gaps at page borders; material-only edits preserve geometry; fog updates never trigger surface meshing.
+
+### Phase 9 — Gameplay and editor integration
+
+Tasks:
+1. Connect existing terrain tools (dig, fill, smooth, flatten, paint, CSG) to source revisions and dirty bounds.
+2. Make ray picking hit the actual generated surface or the source field consistently; do not mix coordinate conventions.
+3. Validate whether generated surface triangles can serve as the canonical surface collision/raycast representation. Keep volume operations on the authoritative field.
+4. Preserve existing camera controls, RTS/orbit/top-down modes, settings menu and editing UX while replacing renderer internals.
+5. Integrate cutaway controls independently from camera zoom and fog controls independently from camera position.
+
+**Gate:** edit, undo/redo, save/load, picking, collision/support and surface rendering agree on the same world coordinates and physical geometry.
+
+### Phase 10 — Final correctness and performance acceptance
+
+Mandatory correctness tests:
+- solid/air boundary extraction, internal caves/tunnels, overhangs and disconnected bodies;
+- page halo and disjoint ownership across all three axes;
+- edits at page faces/edges/corners;
+- material boundaries and material-only updates;
+- empty page creation/removal;
+- cut plane with multiple disconnected regions and holes;
+- save migration from existing 10 cm data if the new spacing is approved;
+- stale job rejection and failed GPU replacement.
+
+Mandatory performance measurements on the target PC:
+- edit commit -> replacement surface visible latency: P50/P95/P99/max;
+- source snapshot/capture time, meshing time, queue wait and GPU upload time separately;
+- frame-time spikes and missed frames during edits;
+- active worker count, queue depth, pending bytes and peak in-flight memory;
+- CPU resident packet bytes and physical backing capacity;
+- GPU live/reserved/physical bytes, upload bytes and evictions;
+- repeated unchanged frames and camera motion: zero unnecessary terrain mesh uploads/unloads.
+
+Do not claim latency/performance acceptance from CI timing alone. CI verifies deterministic correctness and build; target-PC runs establish the actual latency envelope. Numeric acceptance thresholds must be set before declaring the implementation complete.
+
+### Phase 11 — Documentation, reports and cleanup
+
+After every phase:
+- update this specification and the relevant implementation docs;
+- record the changed files and commit;
+- state which tests ran and their exact outcome;
+- list unresolved risks rather than silently assuming them away;
+- remove obsolete renderer code only after the replacement path is demonstrably active;
+- keep Stride disabled and its historical branch untouched.
+
+## 12. Change history
 
 | Date | Change |
 |---|---|
@@ -377,3 +552,4 @@ An alternative is to intersect the existing 3D surface triangles with the cut pl
 | 2026-12-04 | Recommended per-triangle MaterialId and per-triangle discrete flags; proposed GPU material ranges over a shared vertex buffer as the initial implementation. Awaiting confirmation. |
 | 2026-12-04 | Expanded the cutaway explanation: shader clipping exposes the cut but leaves an opening; an optional independent cap mesh closes the cross-section, preferably generated from a 2D density slice. |
 | 2026-12-04 | Clarified that the surface mesh is the actual triangle boundary geometry for rendering/surface queries, while the volumetric source remains responsible for the hidden interior and CSG. Clarified that page halos overlap input samples only; output triangles must have disjoint ownership. |
+| 2026-12-04 | Added a phased end-to-end implementation plan covering design closure, source resolution migration, CPU mesher validation, packet format, page seams, invalidation, scheduler, CPU/GPU caches, view effects, gameplay integration and final target-PC acceptance. |
