@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading;
 using Core.Map;
+using RimClone.Render.Terrain;
 using Raylib_cs;
 using static Raylib_cs.Raylib;
 
@@ -493,6 +494,171 @@ internal static class VoxelChunkMesher
             cellsPerAxis: SparseVoxelField.ChunkSize);
         input.CaptureAll(field);
         return Upload(BuildSurfaceData(input, palette));
+    }
+
+    /// <summary>
+    /// Converts neutral triangle-material packets into Raylib's legacy vertex-color
+    /// pages. Vertices are shared within a material group and duplicated only where
+    /// a material boundary requires a separate draw range.
+    /// </summary>
+    public static VoxelMeshData[] AdaptSurfacePackets(
+        IReadOnlyList<SurfacePacket> packets,
+        TerrainPalette palette)
+    {
+        ArgumentNullException.ThrowIfNull(packets);
+        ArgumentNullException.ThrowIfNull(palette);
+        if (packets.Count == 0)
+            return Array.Empty<VoxelMeshData>();
+
+        List<VoxelMeshData> output = new(Math.Max(1, packets.Count));
+        ushort[]? materialKeys = null;
+        int[]? triangleOrder = null;
+        int[]? vertexMap = null;
+
+        try
+        {
+            for (int packetIndex = 0; packetIndex < packets.Count; packetIndex++)
+            {
+                SurfacePacket source = packets[packetIndex];
+                int triangleCount = source.TriangleCount;
+                if (triangleCount == 0)
+                    continue;
+
+                ReadOnlySpan<ushort> materials = source.TriangleMaterials;
+                ReadOnlySpan<ushort> sourceIndices = source.Indices;
+                ReadOnlySpan<Vector3> sourceVertices = source.Vertices;
+                ReadOnlySpan<Vector3> sourceNormals = source.Normals;
+
+                materialKeys = ArrayPool<ushort>.Shared.Rent(triangleCount);
+                triangleOrder = ArrayPool<int>.Shared.Rent(triangleCount);
+                vertexMap = ArrayPool<int>.Shared.Rent(source.VertexCount);
+
+                for (int triangle = 0; triangle < triangleCount; triangle++)
+                {
+                    materialKeys[triangle] = materials[triangle];
+                    triangleOrder[triangle] = triangle;
+                }
+
+                // Sorting only the temporary key/index pair makes each material's
+                // triangles contiguous without changing the immutable source packet.
+                Array.Sort(materialKeys, triangleOrder, 0, triangleCount);
+                int groupStart = 0;
+
+                while (groupStart < triangleCount)
+                {
+                    ushort materialId = materialKeys[groupStart];
+                    int groupEnd = groupStart + 1;
+                    while (groupEnd < triangleCount &&
+                           materialKeys[groupEnd] == materialId)
+                        groupEnd++;
+
+                    int groupTriangleCount = groupEnd - groupStart;
+                    int groupIndexCount = checked(groupTriangleCount * 3);
+                    Array.Fill(vertexMap, -1, 0, source.VertexCount);
+                    int vertexCount = 0;
+
+                    for (int sorted = groupStart; sorted < groupEnd; sorted++)
+                    {
+                        int triangle = triangleOrder[sorted];
+                        int indexOffset = triangle * 3;
+                        for (int corner = 0; corner < 3; corner++)
+                        {
+                            int sourceIndex = sourceIndices[indexOffset + corner] - source.IndexBase;
+                            if ((uint)sourceIndex >= (uint)source.VertexCount)
+                                throw new InvalidOperationException(
+                                    "Surface packet index is outside its vertex range.");
+
+                            if (vertexMap[sourceIndex] < 0)
+                                vertexMap[sourceIndex] = vertexCount++;
+                        }
+                    }
+
+                    if (vertexCount > MaximumVerticesPerMesh ||
+                        groupIndexCount > MaximumIndicesPerMesh)
+                        throw new InvalidOperationException(
+                            "Material group exceeds Raylib mesh page limits.");
+
+                    Vector3[]? vertices = null;
+                    Vector3[]? normals = null;
+                    byte[]? colors = null;
+                    ushort[]? indices = null;
+
+                    try
+                    {
+                        vertices = ArrayPool<Vector3>.Shared.Rent(vertexCount);
+                        normals = ArrayPool<Vector3>.Shared.Rent(vertexCount);
+                        colors = ArrayPool<byte>.Shared.Rent(checked(vertexCount * 4));
+                        indices = ArrayPool<ushort>.Shared.Rent(groupIndexCount);
+
+                        Color color = GetMaterialColor(palette, materialId);
+                        for (int sourceIndex = 0; sourceIndex < source.VertexCount; sourceIndex++)
+                        {
+                            int destination = vertexMap[sourceIndex];
+                            if (destination < 0)
+                                continue;
+
+                            vertices[destination] = sourceVertices[sourceIndex];
+                            normals[destination] = sourceNormals[sourceIndex];
+                            int colorOffset = destination * 4;
+                            colors[colorOffset] = color.R;
+                            colors[colorOffset + 1] = color.G;
+                            colors[colorOffset + 2] = color.B;
+                            colors[colorOffset + 3] = color.A;
+                        }
+
+                        int writeIndex = 0;
+                        for (int sorted = groupStart; sorted < groupEnd; sorted++)
+                        {
+                            int triangle = triangleOrder[sorted];
+                            int indexOffset = triangle * 3;
+                            for (int corner = 0; corner < 3; corner++)
+                            {
+                                int sourceIndex = sourceIndices[indexOffset + corner] - source.IndexBase;
+                                indices[writeIndex++] = checked((ushort)vertexMap[sourceIndex]);
+                            }
+                        }
+
+                        output.Add(new VoxelMeshData(
+                            vertices, normals, colors, indices,
+                            vertexCount, groupIndexCount));
+                        vertices = null;
+                        normals = null;
+                        colors = null;
+                        indices = null;
+                    }
+                    finally
+                    {
+                        if (vertices != null) ArrayPool<Vector3>.Shared.Return(vertices);
+                        if (normals != null) ArrayPool<Vector3>.Shared.Return(normals);
+                        if (colors != null) ArrayPool<byte>.Shared.Return(colors);
+                        if (indices != null) ArrayPool<ushort>.Shared.Return(indices);
+                    }
+
+                    groupStart = groupEnd;
+                }
+
+                ArrayPool<ushort>.Shared.Return(materialKeys);
+                ArrayPool<int>.Shared.Return(triangleOrder);
+                ArrayPool<int>.Shared.Return(vertexMap);
+                materialKeys = null;
+                triangleOrder = null;
+                vertexMap = null;
+            }
+
+            return output.ToArray();
+        }
+        catch
+        {
+            foreach (VoxelMeshData mesh in output)
+                mesh.ReturnCpuArrays();
+            throw;
+        }
+        finally
+        {
+            if (materialKeys != null) ArrayPool<ushort>.Shared.Return(materialKeys);
+            if (triangleOrder != null) ArrayPool<int>.Shared.Return(triangleOrder);
+            if (vertexMap != null) ArrayPool<int>.Shared.Return(vertexMap);
+        }
     }
 
     public static Mesh UploadOne(VoxelMeshData source)
@@ -1760,13 +1926,13 @@ internal static class VoxelChunkMesher
             frontFace: positiveSide);
     }
 
-    private static Color GetMaterialColor(TerrainPalette palette, byte blockId)
+    private static Color GetMaterialColor(TerrainPalette palette, ushort blockId)
     {
         return blockId switch
         {
             2 => new Color(112, 91, 68, 255),
             3 => new Color(82, 112, 136, 255),
-            _ => palette.GetSurfaceColor(0f, blockId)
+            _ => palette.GetSurfaceColor(0f, blockId <= byte.MaxValue ? (byte)blockId : (byte)1)
         };
     }
 }
