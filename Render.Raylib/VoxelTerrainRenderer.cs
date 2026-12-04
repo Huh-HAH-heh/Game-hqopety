@@ -1661,10 +1661,10 @@ internal sealed class VoxelTerrainRenderer : IDisposable
 
         long generation = Interlocked.Increment(ref _cutSurfaceGeneration);
         long revision = Interlocked.Read(ref _cutSurfaceRevision);
-        long sourceVersion = field.Version;
-        long baseVersion = field.BaseVersion;
-        int paletteVersion = _paletteVersion;
         IVoxelFieldSource snapshot = GetWorldBuildSnapshot(field);
+        long sourceVersion = _worldBuildSnapshotVersion;
+        long baseVersion = _worldBuildSnapshotBaseVersion;
+        int paletteVersion = _paletteVersion;
         TerrainPalette palette = _palette;
         CancellationTokenSource cancellation = new();
         CancellationToken token = cancellation.Token;
@@ -2687,8 +2687,8 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         CancellationTokenSource? cancellation = null;
         try
         {
-            long sourceVersion = field.Version;
             IVoxelFieldSource source = GetWorldBuildSnapshot(field);
+            long sourceVersion = _worldBuildSnapshotVersion;
             cancellation = new CancellationTokenSource();
 
             BuildRequest request = new()
@@ -2699,7 +2699,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                 Generation = ++entry.BuildGeneration,
                 PaletteVersion = _paletteVersion,
                 SourceVersion = sourceVersion,
-                BaseVersion = field.BaseVersion,
+                BaseVersion = _worldBuildSnapshotBaseVersion,
                 BuildSurface = buildSurface,
                 BuildCutCap = buildCutCap,
                 CutLayer = cutLayer,
