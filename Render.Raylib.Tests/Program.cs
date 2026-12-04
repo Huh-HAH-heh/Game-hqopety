@@ -495,9 +495,24 @@ internal static class Program
         flags[0] = 0x0001;
         flags[1] = 0x0024;
 
+        SurfacePacketMetadata sourceMetadata = new(
+            ChunkX: 4,
+            ChunkY: 2,
+            ChunkZ: 7,
+            OriginX: 128,
+            OriginY: 64,
+            OriginZ: 224,
+            Step: 4,
+            CellsPerAxis: 32,
+            SourceVersion: 101,
+            BaseVersion: 103,
+            RequestRevision: 107,
+            MesherVersion: TerrainSurfaceMesher.MesherVersion,
+            CutLayer: -1);
         SurfacePacket packet = new(
             vertices, normals, indices, materials, flags,
-            vertexCount: 4, indexCount: 6);
+            vertexCount: 4, indexCount: 6,
+            metadata: sourceMetadata);
         SurfacePacket[] source = [packet];
         VoxelMeshData[] adapted = Array.Empty<VoxelMeshData>();
         VoxelMeshData[] combined = Array.Empty<VoxelMeshData>();
@@ -522,7 +537,8 @@ internal static class Program
                 combined[0].TriangleMaterials[0] == 2 &&
                 combined[0].TriangleMaterials[1] == 513 &&
                 combined[0].TriangleFlags[0] == 0x0001 &&
-                combined[0].TriangleFlags[1] == 0x0024;
+                combined[0].TriangleFlags[1] == 0x0024 &&
+                combined[0].Metadata == sourceMetadata;
 
             bool hasMaterial2 = false;
             bool hasMaterial513 = false;
