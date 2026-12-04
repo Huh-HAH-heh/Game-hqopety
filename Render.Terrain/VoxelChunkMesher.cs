@@ -298,6 +298,7 @@ internal readonly record struct VoxelRegionMeshRange(
 
 public static class VoxelChunkMesher
 {
+    public const int MesherVersion = 1;
     public const int MaximumVerticesPerMesh = 60_000;
     public const int MaximumIndicesPerMesh = 270_000;
 
@@ -307,6 +308,7 @@ public static class VoxelChunkMesher
         private readonly List<SurfacePacket> _output;
         private readonly int[] _globalToLocal;
         private readonly int[] _usedGlobalIds;
+        private readonly SurfacePacketMetadata _metadata;
 
         private Vector3[] _vertices;
         private Vector3[] _normals;
@@ -319,11 +321,16 @@ public static class VoxelChunkMesher
         private int _triangleCount;
         private int _usedGlobalCount;
 
-        public MeshBatch(List<SurfacePacket> output, int[] globalToLocal, int[] usedGlobalIds)
+        public MeshBatch(
+            List<SurfacePacket> output,
+            int[] globalToLocal,
+            int[] usedGlobalIds,
+            SurfacePacketMetadata metadata = default)
         {
             _output = output;
             _globalToLocal = globalToLocal;
             _usedGlobalIds = usedGlobalIds;
+            _metadata = metadata;
             _vertices = ArrayPool<Vector3>.Shared.Rent(MaximumVerticesPerMesh);
             _normals = ArrayPool<Vector3>.Shared.Rent(MaximumVerticesPerMesh);
             _indices = ArrayPool<ushort>.Shared.Rent(MaximumIndicesPerMesh);
@@ -403,7 +410,8 @@ public static class VoxelChunkMesher
                 _triangleMaterials,
                 _triangleFlags,
                 _vertexCount,
-                _indexCount));
+                _indexCount,
+                _metadata));
 
             for (int i = 0; i < _usedGlobalCount; i++)
                 _globalToLocal[_usedGlobalIds[i]] = -1;
@@ -825,7 +833,23 @@ public static class VoxelChunkMesher
             if (vertexCount == 0)
                 return Array.Empty<SurfacePacket>();
 
-            using MeshBatch batch = new(output, vertexToMesh, usedGlobalIds);
+            using MeshBatch batch = new(
+                output,
+                vertexToMesh,
+                usedGlobalIds,
+                new SurfacePacketMetadata(
+                    input.ChunkX,
+                    input.ChunkY,
+                    input.ChunkZ,
+                    input.OriginX,
+                    input.OriginY,
+                    input.OriginZ,
+                    input.Step,
+                    input.CellsPerAxis,
+                    input.SourceRevision,
+                    input.BaseVersion,
+                    MesherVersion,
+                    CutLayer: -1));
 
             // Each grid edge belongs to exactly one render chunk. Its four
             // incident cells may be in the halo, so adjacent chunks stay watertight.
@@ -938,7 +962,9 @@ public static class VoxelChunkMesher
         IVoxelFieldSource field,
         int layer,
         int step = 4,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        long sourceRevision = 0,
+        long baseVersion = 0)
     {
         ArgumentNullException.ThrowIfNull(field);
         if ((uint)layer > (uint)field.Height)
@@ -963,7 +989,20 @@ public static class VoxelChunkMesher
         using MeshBatch batch = new(
             output,
             Array.Empty<int>(),
-            Array.Empty<int>());
+            Array.Empty<int>(),
+            new SurfacePacketMetadata(
+                ChunkX: -1,
+                ChunkY: -1,
+                ChunkZ: -1,
+                OriginX: 0,
+                OriginY: layer,
+                OriginZ: 0,
+                Step: step,
+                CellsPerAxis: 0,
+                SourceRevision: sourceRevision,
+                BaseVersion: baseVersion,
+                MesherVersion: MesherVersion,
+                CutLayer: layer));
 
         try
         {
