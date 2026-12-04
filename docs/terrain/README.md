@@ -1,40 +1,36 @@
 # Terrain system — start here
 
-This directory contains the authoritative data model, renderer contract and execution context for RimClone terrain.
+This directory contains the terrain data model, renderer contract, measurable performance requirements and implementation history.
 
-## Read in this order
+## Active design specification
 
-1. [Current implementation baseline](current-baseline.md) — what the Raylib branch actually does today, including limits and known defects.
-2. [Target architecture](target-architecture.md) — the chosen data model and rendering pipeline.
-3. [Performance and buffer contract](performance-contract.md) — memory ceilings, packet limits, backpressure and overflow behaviour.
-4. [Execution roadmap](execution-roadmap.md) — ordered implementation phases, tests and acceptance gates.
-5. [Phase-1 CI baseline](performance-results/phase-1-ci-baseline.md) — verified CPU geometry/packet results and their limits.
-6. [Procedural base raymarch parity](performance-results/procedural-base-raymarch-parity.md) — F10 prototype, exact field sampling, normal parity and known limits.
+1. [Surface intermediate specification](surface-intermediate-spec.md) — current decision log, confirmed constraints, open questions, architecture risks and the complete phased implementation plan.
+2. [Current implementation baseline](current-baseline.md) — source-grounded description of the existing Raylib code and its limitations.
+3. [Performance and buffer contract](performance-contract.md) — existing resource measurements and starting budgets; values must be revalidated against the new packet format and selected source spacing.
+4. [Execution roadmap](execution-roadmap.md) — historical implementation roadmap; see the notice at its top before using it.
+5. [Target architecture](target-architecture.md) — earlier architecture proposal, retained as technical history and reference.
+6. [Phase-1 CI baseline](performance-results/phase-1-ci-baseline.md) — previous CPU geometry/packet results and their limits.
+7. [Procedural base raymarch parity](performance-results/procedural-base-raymarch-parity.md) — F10 prototype, exact field sampling, normal parity and known limits.
 
-## Active runtime
+## Active runtime and working branch
 
 The App entry point uses the Raylib renderer by default. The legacy SFML renderer remains available with `--legacy-sfml`.
 
-Stride is not part of the active build or runtime. Its incomplete experiment is preserved in the historical branch `feature/stride-terrain-renderer`; do not add Stride dependencies back while working on the authoritative terrain data path.
+Stride is not part of the active build or runtime. Its incomplete experiment is preserved in the historical branch `feature/stride-terrain-renderer`.
 
-## Core decision
+Terrain redesign work is being planned on `feature/terrain-render-data-baseline`. Do not implement on `main` or continue the historical Stride branch.
 
-Keep the current procedural base + sparse editable signed field. Do not replace it with a dense world array, a new voxel database, OpenVDB dependency or an SVO rewrite.
+## Current implementation versus target
 
-The production target is:
+The existing `SparseVoxelField` uses a 10 cm isotropic lattice. A 20 cm isotropic source lattice is under consideration, but it is not approved until a 10 cm/20 cm geometry and gameplay comparison is completed.
 
-- native 0.1 m field sampling for geometry that is actually built;
-- arbitrary editable 3D volume shapes, not a heightmap-only world;
-- sparse storage and local CSG edits;
-- fixed-resolution geometry extraction, with no distance LOD and no lossy QEM decimation;
-- small spatial build tiles and 16-bit-safe mesh packets;
-- bounded CPU/GPU memory measured in bytes;
-- visibility-driven streaming, cache reuse and transactional mesh replacement.
+The intended target architecture is:
+- authoritative volumetric source data for terrain shape, density, materials and edits;
+- a CPU surface builder that extracts the actual solid/air boundary triangles;
+- self-contained intermediate packets with geometry and triangle attributes;
+- a Raylib renderer with persistent CPU/GPU caches and no redundant uploads;
+- independent view effects (cutaway, section cap and fog-of-war) that do not invalidate unchanged terrain geometry.
 
-Camera visibility may decide which exact geometry is needed now. It must never change the source field or substitute a coarser representation.
+The surface mesh is the actual renderable boundary geometry, not a low-detail preview. The source volume remains necessary for edits and volumetric occupancy operations.
 
-## Status
-
-These documents are a plan and source-grounded audit, not a claim that every target renderer feature is already implemented. The authoritative voxel field is `Core/Map/SparseVoxelField.cs`; the renderer consumes that data and owns only derived mesh/GPU cache state. The normal runtime path is Raylib.
-
-When an older terrain document conflicts with these files, this directory's README, baseline, architecture and performance contract take precedence. Historical notes remain useful for understanding earlier experiments.
+Older documents remain useful for understanding existing code and test results. When they conflict with `surface-intermediate-spec.md`, the new specification is the active decision log; contradictions must be reconciled before implementation.
