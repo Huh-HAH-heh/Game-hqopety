@@ -29,6 +29,7 @@ internal static class Program
                 Require(leftSummary.Vertices > 0, "Left tile produced no surface.");
                 Require(rightSummary.Vertices > 0, "Right tile produced no surface.");
                 Require(cutSummary.Triangles > 0, "Cut surface produced no triangles.");
+                ValidateCutSectionPreservesTunnel(cut);
                 ValidateNoDuplicateTriangles(left, right);
 
                 Console.WriteLine(
@@ -94,6 +95,39 @@ internal static class Program
 
         input.CaptureAll();
         return VoxelChunkMesher.BuildSurfaceData(input);
+    }
+
+    private static void ValidateCutSectionPreservesTunnel(SurfacePacket[] packets)
+    {
+        bool hasSolidCap = false;
+        bool filledTunnelInterior = false;
+
+        foreach (SurfacePacket packet in packets)
+        {
+            ReadOnlySpan<Vector3> vertices = packet.Vertices;
+            ReadOnlySpan<ushort> indices = packet.Indices;
+
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                Vector3 a = vertices[indices[i] - packet.IndexBase];
+                Vector3 b = vertices[indices[i + 1] - packet.IndexBase];
+                Vector3 c = vertices[indices[i + 2] - packet.IndexBase];
+                Vector3 center = (a + b + c) / 3f;
+
+                if (center.X is > 3.0f and < 3.4f &&
+                    center.Z is > 2.8f and < 3.2f)
+                    hasSolidCap = true;
+
+                if (center.X is > 3.0f and < 3.4f &&
+                    center.Z is > 1.3f and < 1.9f)
+                    filledTunnelInterior = true;
+            }
+        }
+
+        Require(hasSolidCap,
+            "The neutral cut builder did not cap solid terrain outside the tunnel.");
+        Require(!filledTunnelInterior,
+            "The neutral cut builder filled the tunnel opening.");
     }
 
     private static void ValidateSharedHalo(SparseVoxelField field)
