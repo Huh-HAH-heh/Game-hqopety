@@ -8,16 +8,15 @@ internal static class Program
     {
         try
         {
-            TerrainMeshPalette palette = new();
             SparseVoxelField field = CreateField();
 
-            SurfacePacket[] left = BuildTile(field, palette, chunkX: 0);
-            SurfacePacket[] right = BuildTile(field, palette, chunkX: 1);
-            ValidateEmptyInteriorDoesNotGenerateMeshes(palette);
-            ValidateTriangleMaterialBoundary(palette);
+            SurfacePacket[] left = BuildTile(field, chunkX: 0);
+            SurfacePacket[] right = BuildTile(field, chunkX: 1);
+            ValidateEmptyInteriorDoesNotGenerateMeshes();
+            ValidateTriangleMaterialBoundary();
 
             SurfacePacket[] cut = VoxelChunkMesher.BuildCutSurfaceData(
-                field, layer: 20, palette, step: 1);
+                field, layer: 20, step: 1);
 
             try
             {
@@ -78,7 +77,6 @@ internal static class Program
 
     private static SurfacePacket[] BuildTile(
         SparseVoxelField field,
-        TerrainMeshPalette palette,
         int chunkX)
     {
         using VoxelChunkBuildInput input = new(
@@ -92,10 +90,10 @@ internal static class Program
         Require(input.TotalSamples == 1331, "Coarse render capture did not use the expected 11^3 density samples.");
 
         input.CaptureAll();
-        return VoxelChunkMesher.BuildSurfaceData(input, palette);
+        return VoxelChunkMesher.BuildSurfaceData(input);
     }
 
-    private static void ValidateTriangleMaterialBoundary(TerrainMeshPalette palette)
+    private static void ValidateTriangleMaterialBoundary()
     {
         SparseVoxelField field = new(
             width: 64,
@@ -114,7 +112,7 @@ internal static class Program
             cellsPerAxis: 64);
 
         input.CaptureAll();
-        SurfacePacket[] packets = VoxelChunkMesher.BuildSurfaceData(input, palette);
+        SurfacePacket[] packets = VoxelChunkMesher.BuildSurfaceData(input);
         try
         {
             int leftMaterialTriangles = 0;
@@ -169,7 +167,7 @@ internal static class Program
         }
     }
 
-    private static void ValidateEmptyInteriorDoesNotGenerateMeshes(TerrainMeshPalette palette)
+    private static void ValidateEmptyInteriorDoesNotGenerateMeshes()
     {
         foreach (float density in new[] { 1f, -1f })
         {
