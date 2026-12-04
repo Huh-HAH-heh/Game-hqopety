@@ -59,7 +59,9 @@ internal sealed class VoxelMeshData
         SurfacePacketMetadata metadata = default)
         : this(
             vertices, normals, colors, indices,
-            RentTriangleAttributes(indexCount / 3, 0),
+            RentTriangleAttributes(
+                vertices, normals, colors, indices,
+                vertexCount, indexCount),
             vertexCount, indexCount, metadata)
     {
     }
@@ -121,17 +123,32 @@ internal sealed class VoxelMeshData
     }
 
     private static (ushort[] Materials, ushort[] Flags) RentTriangleAttributes(
-        int triangleCount,
-        ushort materialId)
+        Vector3[] vertices,
+        Vector3[] normals,
+        byte[] colors,
+        ushort[] indices,
+        int vertexCount,
+        int indexCount)
     {
-        if (triangleCount <= 0)
-            throw new ArgumentOutOfRangeException(nameof(triangleCount));
+        ArgumentNullException.ThrowIfNull(vertices);
+        ArgumentNullException.ThrowIfNull(normals);
+        ArgumentNullException.ThrowIfNull(colors);
+        ArgumentNullException.ThrowIfNull(indices);
+
+        if (vertexCount <= 0 || indexCount <= 0 || indexCount % 3 != 0 ||
+            vertexCount > vertices.Length ||
+            vertexCount > normals.Length ||
+            (long)vertexCount * 4 > colors.Length ||
+            indexCount > indices.Length)
+            throw new ArgumentOutOfRangeException(nameof(vertexCount));
+
+        int triangleCount = indexCount / 3;
 
         ushort[] materials = ArrayPool<ushort>.Shared.Rent(triangleCount);
         try
         {
             ushort[] flags = ArrayPool<ushort>.Shared.Rent(triangleCount);
-            materials.AsSpan(0, triangleCount).Fill(materialId);
+            materials.AsSpan(0, triangleCount).Clear();
             flags.AsSpan(0, triangleCount).Clear();
             return (materials, flags);
         }
