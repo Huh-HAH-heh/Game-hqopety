@@ -3412,7 +3412,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         return total;
     }
 
-    private static ulong ComputeMeshHash(VoxelMeshData[] meshes)
+    internal static ulong ComputeMeshHash(VoxelMeshData[] meshes)
     {
         const ulong offset = 14695981039346656037UL;
         ulong hash = offset;
