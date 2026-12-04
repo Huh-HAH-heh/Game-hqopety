@@ -1,3 +1,5 @@
+> **Status note:** the byte-accounting principles and test observations below remain useful, but the packet layout, source-grid pitch, page dimensions and worker/cache budgets must be revalidated against [surface-intermediate-spec.md](surface-intermediate-spec.md). This file describes the prior 10 cm Raylib implementation and is not, by itself, the final implementation contract.
+
 # Terrain performance and buffer contract
 
 This is the hard resource contract for the target implementation. The first values are conservative starting budgets for profiling, not claims that the current renderer already meets them.
