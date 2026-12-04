@@ -274,6 +274,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         public required int RequestRevision { get; init; }
         public required long Generation { get; init; }
         public required int PaletteVersion { get; init; }
+        public required long SourceVersion { get; init; }
         public required long BaseVersion { get; init; }
         public required bool BuildSurface { get; init; }
         public required bool BuildCutCap { get; init; }
@@ -1659,6 +1660,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
 
         long generation = Interlocked.Increment(ref _cutSurfaceGeneration);
         long revision = Interlocked.Read(ref _cutSurfaceRevision);
+        long sourceVersion = field.Version;
         long baseVersion = field.BaseVersion;
         int paletteVersion = _paletteVersion;
         IVoxelFieldSource snapshot = GetWorldBuildSnapshot(field);
@@ -1689,8 +1691,9 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                     layer,
                     MinimumDetailStep,
                     token,
-                    revision,
-                    baseVersion);
+                    sourceVersion,
+                    baseVersion,
+                    revision);
                 try
                 {
                     meshes = VoxelChunkMesher.AdaptSurfacePackets(packets, palette, token);
@@ -2683,6 +2686,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         CancellationTokenSource? cancellation = null;
         try
         {
+            long sourceVersion = field.Version;
             IVoxelFieldSource source = GetWorldBuildSnapshot(field);
             cancellation = new CancellationTokenSource();
 
@@ -2693,6 +2697,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                 RequestRevision = entry.RequestRevision,
                 Generation = ++entry.BuildGeneration,
                 PaletteVersion = _paletteVersion,
+                SourceVersion = sourceVersion,
                 BaseVersion = field.BaseVersion,
                 BuildSurface = buildSurface,
                 BuildCutCap = buildCutCap,
@@ -2834,8 +2839,9 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                 request.Key.X, request.Key.Y, request.Key.Z,
                 request.Key.Step,
                 ChunkCells,
-                request.RequestRevision,
-                request.BaseVersion);
+                request.SourceVersion,
+                request.BaseVersion,
+                request.RequestRevision);
 
             long captureStarted = Stopwatch.GetTimestamp();
             input.CaptureAll(token);
