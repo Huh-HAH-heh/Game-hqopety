@@ -101,11 +101,11 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 | Neighbour dependencies and seam handling | Recommended: overlapping input halo with disjoint output ownership; exact halo/mesher open |
 | Empty pages and page removal | Open |
 | Camera visibility and prioritization | Confirmed architecture: view-only; camera movement/zoom does not invalidate valid surface geometry |
-| Cutaway clipping and section caps | Proposed: shader clips the ordinary mesh; separate cap geometry is derived/cached independently |
+| Cutaway clipping and section caps | Proposed: shader clips the ordinary mesh; optional cap is separately derived/cached; cap requirements open |
 | Fog of war | Proposed: separate world-anchored visibility mask, not a mesh rebuild trigger |
 | Material visualization | Open; proposed initial material-ID-to-palette rendering, with full texturing deferred |
-| Cutaway/section caps | Open |
-| Collision/navigation consumers | Open; renderer packet is not automatically the authoritative collision representation |
+| Surface collision/raycasting | Surface triangles are intended as factual boundary geometry; collision integration and tests remain open |
+| Interior occupancy / volumetric queries | Continue using authoritative volumetric source |
 | Persistence | Open; derived surface cache is presumed rebuildable unless explicitly decided otherwise |
 | Validation and profiling acceptance criteria | Confirmed: final tests must measure edit-to-visible latency; numeric target thresholds and scenario set to be established |
 
@@ -258,7 +258,7 @@ The following are risks to investigate and design around. They are not proof tha
 
 **Flags:** discrete flags should also be per triangle when they describe the triangle (for example, surface class, section-cap marker, special rendering mode). Dynamic visibility/fog state remains outside the immutable surface packet.
 
-**Open question:** confirm per-triangle MaterialId + per-triangle flags as the CPU packet contract. Smoothly blended multi-material boundaries would require a separate design.
+**Awaiting confirmation:** per-triangle `MaterialId` + per-triangle flags as the CPU packet contract. Smoothly blended multi-material boundaries would require a separate design.
 
 ### R5. Surface mesh versus volumetric source
 
@@ -376,3 +376,4 @@ An alternative is to intersect the existing 3D surface triangles with the cut pl
 | 2026-12-04 | Recommended seam handling: neighbouring source samples overlap via a halo, while output triangle ownership remains disjoint to prevent duplicate geometry. |
 | 2026-12-04 | Recommended per-triangle MaterialId and per-triangle discrete flags; proposed GPU material ranges over a shared vertex buffer as the initial implementation. Awaiting confirmation. |
 | 2026-12-04 | Expanded the cutaway explanation: shader clipping exposes the cut but leaves an opening; an optional independent cap mesh closes the cross-section, preferably generated from a 2D density slice. |
+| 2026-12-04 | Clarified that the surface mesh is the actual triangle boundary geometry for rendering/surface queries, while the volumetric source remains responsible for the hidden interior and CSG. Clarified that page halos overlap input samples only; output triangles must have disjoint ownership. |
