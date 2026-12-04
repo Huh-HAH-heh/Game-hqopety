@@ -362,6 +362,18 @@ An alternative is to intersect the existing 3D surface triangles with the cut pl
 
 
 
+## Local validation commands
+
+GitHub Actions are intentionally not used to run this branch's terrain tests. Run these commands from the repository root on the development PC:
+
+```powershell
+dotnet run --project Render.Terrain.Tests/Render.Terrain.Tests.csproj --configuration Release
+dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release
+dotnet build App/App.csproj --configuration Release
+```
+
+The first project validates renderer-neutral packets, halo/seam behavior, material assignment and 16-bit MaterialId. The second validates the Raylib material-group adapter and compatibility path. The App build is a separate compile check; it does not replace a live target-GPU run.
+
 ## 10. Full implementation plan
 
 **Execution branch:** `feature/terrain-render-data-baseline`. Do not implement this work directly on `main` or overwrite the preserved historical Stride branch. Reuse current Raylib code only after checking it against the new contracts; old renderer paths that violate them can be replaced rather than carried forward.
@@ -571,3 +583,4 @@ After every phase:
 | 2026-12-04 | Implemented renderer-neutral `SurfacePacket` with shared positions/normals/indices and per-triangle `ushort MaterialId`/`ushort Flags`; widened material sampling to 16 bits and preserved attributes through packet combine and cut-cap paths. Renderer-neutral tests verified the 2-material boundary (4,700 and 8,352 triangles); Raylib CPU regressions and App build also passed in run `47427993475`. |
 | 2026-12-04 | Removed legacy vertex RGBA and CPU palette coloring from `Render.Terrain.SurfacePacket`, making material IDs/flags the sole discrete per-triangle surface attributes. Updated packet CPU byte accounting and test calls. CI rerun pending; Raylib renderer adapter is not yet wired to this packet. |
 | 2026-12-04 | Wired Raylib worker builds to `Render.Terrain.VoxelChunkMesher` and added a material-group adapter for the existing Raylib GPU page path. Added a local-only Raylib test for two material groups, index validity and triangle-count preservation. GitHub test workflows are disabled for this branch; run the test projects locally. |
+| 2026-12-04 | Added a renderer-neutral regression for a material ID above 255 (`513`) to prove the new packet does not truncate the 16-bit ID. No remote test execution performed. |
