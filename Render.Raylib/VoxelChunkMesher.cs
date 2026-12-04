@@ -505,10 +505,12 @@ internal static class VoxelChunkMesher
     /// </summary>
     public static VoxelMeshData[] AdaptSurfacePackets(
         IReadOnlyList<SurfacePacket> packets,
-        TerrainPalette palette)
+        TerrainPalette palette,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(packets);
         ArgumentNullException.ThrowIfNull(palette);
+        cancellationToken.ThrowIfCancellationRequested();
         if (packets.Count == 0)
             return Array.Empty<VoxelMeshData>();
 
@@ -521,6 +523,7 @@ internal static class VoxelChunkMesher
         {
             for (int packetIndex = 0; packetIndex < packets.Count; packetIndex++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 SurfacePacket source = packets[packetIndex];
                 int triangleCount = source.TriangleCount;
                 if (triangleCount == 0)
@@ -548,6 +551,7 @@ internal static class VoxelChunkMesher
 
                 while (groupStart < triangleCount)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     ushort materialId = materialKeys[groupStart];
                     int groupEnd = groupStart + 1;
                     while (groupEnd < triangleCount &&
@@ -559,27 +563,6 @@ internal static class VoxelChunkMesher
                     Array.Fill(vertexMap, -1, 0, source.VertexCount);
                     int vertexCount = 0;
 
-                    for (int sorted = groupStart; sorted < groupEnd; sorted++)
-                    {
-                        int triangle = triangleOrder[sorted];
-                        int indexOffset = triangle * 3;
-                        for (int corner = 0; corner < 3; corner++)
-                        {
-                            int sourceIndex = sourceIndices[indexOffset + corner] - source.IndexBase;
-                            if ((uint)sourceIndex >= (uint)source.VertexCount)
-                                throw new InvalidOperationException(
-                                    "Surface packet index is outside its vertex range.");
-
-                            if (vertexMap[sourceIndex] < 0)
-                                vertexMap[sourceIndex] = vertexCount++;
-                        }
-                    }
-
-                    if (vertexCount > MaximumVerticesPerMesh ||
-                        groupIndexCount > MaximumIndicesPerMesh)
-                        throw new InvalidOperationException(
-                            "Material group exceeds Raylib mesh page limits.");
-
                     Vector3[]? vertices = null;
                     Vector3[]? normals = null;
                     byte[]? colors = null;
@@ -587,30 +570,56 @@ internal static class VoxelChunkMesher
 
                     try
                     {
-                        vertices = ArrayPool<Vector3>.Shared.Rent(vertexCount);
-                        normals = ArrayPool<Vector3>.Shared.Rent(vertexCount);
-                        colors = ArrayPool<byte>.Shared.Rent(checked(vertexCount * 4));
+                        vertices = ArrayPool<Vector3>.Shared.Rent(source.VertexCount);
+                        normals = ArrayPool<Vector3>.Shared.Rent(source.VertexCount);
+                        colors = ArrayPool<byte>.Shared.Rent(checked(source.VertexCount * 4));
                         indices = ArrayPool<ushort>.Shared.Rent(groupIndexCount);
 
                         Color color = GetMaterialColor(palette, materialId);
-                        for (int sourceIndex = 0; sourceIndex < source.VertexCount; sourceIndex++)
+                        for (int sorted = groupStart; sorted < groupEnd; sorted++)
                         {
-                            int destination = vertexMap[sourceIndex];
-                            if (destination < 0)
-                                continue;
+                            if (((sorted - groupStart) & 255) == 0)
+                                cancellationToken.ThrowIfCancellationRequested();
 
-                            vertices[destination] = sourceVertices[sourceIndex];
-                            normals[destination] = sourceNormals[sourceIndex];
-                            int colorOffset = destination * 4;
-                            colors[colorOffset] = color.R;
-                            colors[colorOffset + 1] = color.G;
-                            colors[colorOffset + 2] = color.B;
-                            colors[colorOffset + 3] = color.A;
+                            int triangle = triangleOrder[sorted];
+                            int indexOffset = triangle * 3;
+                            for (int corner = 0; corner < 3; corner++)
+                            {
+                                int sourceIndex = sourceIndices[indexOffset + corner] - source.IndexBase;
+                                if ((uint)sourceIndex >= (uint)source.VertexCount)
+                                    throw new InvalidOperationException(
+                                        "Surface packet index is outside its vertex range.");
+
+                                if (vertexMap[sourceIndex] >= 0)
+                                    continue;
+
+                                int destination = vertexCount++;
+                                vertexMap[sourceIndex] = destination;
+                                vertices[destination] = sourceVertices[sourceIndex];
+                                normals[destination] = sourceNormals[sourceIndex];
+                                int colorOffset = destination * 4;
+                                colors[colorOffset] = color.R;
+                                colors[colorOffset + 1] = color.G;
+                                colors[colorOffset + 2] = color.B;
+                                colors[colorOffset + 3] = color.A;
+                            }
                         }
+
+                    if (vertexCount > MaximumVerticesPerMesh ||
+                        groupIndexCount > MaximumIndicesPerMesh)
+                        throw new InvalidOperationException(
+                            "Material group exceeds Raylib mesh page limits.");
+
+                    if (vertexCount > MaximumVerticesPerMesh ||
+                        groupIndexCount > MaximumIndicesPerMesh)
+                        throw new InvalidOperationException(
+                            "Material group exceeds Raylib mesh page limits.");
 
                         int writeIndex = 0;
                         for (int sorted = groupStart; sorted < groupEnd; sorted++)
                         {
+                            if (((sorted - groupStart) & 255) == 0)
+                                cancellationToken.ThrowIfCancellationRequested();
                             int triangle = triangleOrder[sorted];
                             int indexOffset = triangle * 3;
                             for (int corner = 0; corner < 3; corner++)
