@@ -809,6 +809,9 @@ internal static class VoxelChunkMesher
         byte[]? c = null;
         ushort[]? ix = null;
         ushort[]? tm = null, tf = null;
+        SurfacePacketMetadata pageMetadata = default;
+        bool pageMetadataInitialized = false;
+        bool pageMetadataMixed = false;
         int vc = 0, ic = 0, tc = 0, pageIndex = 0;
 
         void Rent()
@@ -825,9 +828,16 @@ internal static class VoxelChunkMesher
         void Flush()
         {
             if (vc == 0) return;
-            output.Add(new VoxelMeshData(v!, n!, c!, ix!, tm!, tf!, vc, ic));
+            SurfacePacketMetadata metadata =
+                pageMetadataInitialized && !pageMetadataMixed
+                    ? pageMetadata
+                    : default;
+            output.Add(new VoxelMeshData(v!, n!, c!, ix!, tm!, tf!, vc, ic, metadata));
             v = null; n = null; c = null; ix = null; tm = null; tf = null;
             vc = 0; ic = 0; tc = 0; pageIndex++;
+            pageMetadata = default;
+            pageMetadataInitialized = false;
+            pageMetadataMixed = false;
         }
 
         try
@@ -846,6 +856,16 @@ internal static class VoxelChunkMesher
                     Flush();
 
                 Rent();
+                if (!pageMetadataInitialized)
+                {
+                    pageMetadata = source.Metadata;
+                    pageMetadataInitialized = true;
+                }
+                else if (pageMetadata != source.Metadata)
+                {
+                    pageMetadataMixed = true;
+                }
+
                 int owner = owners[s];
                 if ((uint)owner >= (uint)regionCount)
                     throw new ArgumentOutOfRangeException(nameof(owners));
