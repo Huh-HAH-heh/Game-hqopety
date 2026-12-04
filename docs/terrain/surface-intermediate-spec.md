@@ -66,7 +66,9 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 | Meshing algorithm | Open |
 | Sampling resolution | Open |
 | Position/normal/index formats | Open |
-| Material representation and material-only updates | Open |
+| Material representation | Confirmed: material data is embedded in the intermediate surface packet |
+| Material-only updates | Update affected packet attributes; reuse unchanged geometry |
+| Surface flags | Required in packet; exact semantics and granularity open |
 | CPU surface cache lifetime and memory budget | Open |
 | GPU mesh cache, upload and replacement policy | Open |
 | Worker model, queue bounds and cancellation | Open |
@@ -80,11 +82,16 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 
 ## 5. Interview log
 
-### Q1 — What counts as a source change?
+### Q1 — Where do material data and flags live?
 
-**Question:** When only a surface material/paint changes but density and shape remain identical, should that change invalidate the complete surface mesh, update only material data, or use a separate material buffer that can be refreshed without rebuilding geometry?
+**Decision:** the intermediate surface representation carries material data and surface flags together with its geometry. The renderer receives one self-contained surface packet rather than looking up materials from a separate terrain source.
 
-**Answer:** pending.
+**Consequences:**
+- A paint/material edit updates the material attribute in the affected intermediate packet.
+- If the shape and topology did not change, positions, normals and indices remain reusable; the geometry extraction stage should not need to run again merely because a material changed.
+- The packet schema must define the scope and meaning of flags (per vertex, per triangle, per surface/page, or a combination). This detail remains open.
+
+**Question:** Which flags do you expect to store? For example: per-face material/surface type, transparency, draw/collision behaviour, or something else?
 
 ## 6. Implementation constraints to preserve
 
@@ -103,3 +110,4 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 | Date | Change |
 |---|---|
 | 2026-12-04 | Created the specification and recorded the initial source-of-truth, renderer-boundary and source-change-only reuse decisions. |
+| 2026-12-04 | Confirmed that material data and flags belong in the intermediate surface representation; geometry can be reused for material-only edits. |
