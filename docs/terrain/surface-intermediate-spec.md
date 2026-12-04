@@ -195,7 +195,7 @@ Therefore, do not change the constant in isolation. A resolution change requires
 3. a new save-format version that records the voxel spacing (or an explicit migration rule for old saves);
 4. tests for CSG dimensions, ray hits, character support, navigation surfaces, cave/tunnel minimum size and save/load coordinate parity.
 
-**Status:** 20 cm is a proposed starting value, not yet approved. Keep 10 cm as the current implementation until the resolution and compatibility decisions are confirmed.
+**Status:** 20 cm remains a candidate pending comparative geometry results. The active storage is still 10 cm. Do not modify the source-grid constant or save format until the comparison is reviewed and the migration path is ready.
 
 ## 8. Architecture risks and failure modes
 
@@ -387,7 +387,8 @@ Before changing runtime code, close the decisions that affect data layout:
 Inspect all uses of the source spacing and logical world coordinates. The current code has hard-coded 10 cm assumptions in `SparseVoxelField`, `WorldMap`, world generation, edits/CSG, ray queries, surface queries, collision/support and save/load.
 
 Tasks:
-1. First run a controlled 10 cm versus 20 cm comparison on identical shapes (hills, slopes, arches, thin walls, tunnels, small openings and deformation brushes). Quantify feature loss, surface triangle count, source capture cost, edit cost and memory.
+1. **Started:** a headless comparison test now builds the same 6.4 m physical region from the current 10 cm field at Step=1 (64³ cells) and Step=2 (32³ cells, equivalent 20 cm sampling). It records capture/mesh time, sample count, vertices, triangles, CPU payload/capacity and verifies a broad tunnel survives while a deliberately one-cell-thin air slot is lost at 20 cm. CI execution is pending. This is a sampling comparison over a synthetic 10 cm source; it does not yet change authoritative storage or validate save migration.
+2. Expand the controlled 10 cm versus 20 cm matrix to slopes, arches, wall thicknesses, tunnel diameters, small openings and deformation brushes. Quantify feature loss, surface triangle count, source capture cost, edit cost and memory.
 2. Introduce one explicit source-grid spacing definition and central coordinate conversion helpers. Avoid scattered literal `0.1f` values.
 3. Keep physical world bounds and gameplay metre coordinates stable while defining how logical vertical layers map to the selected source grid.
 4. If 20 cm is approved, resample procedural base values and edited source data onto the new isotropic lattice. Do not merely divide indices or change one constant.
@@ -555,3 +556,4 @@ After every phase:
 | 2026-12-04 | Clarified that the surface mesh is the actual triangle boundary geometry for rendering/surface queries, while the volumetric source remains responsible for the hidden interior and CSG. Clarified that page halos overlap input samples only; output triangles must have disjoint ownership. |
 | 2026-12-04 | Added a phased end-to-end implementation plan covering design closure, source resolution migration, CPU mesher validation, packet format, page seams, invalidation, scheduler, CPU/GPU caches, view effects, gameplay integration and final target-PC acceptance. |
 | 2026-12-04 | Clarified that 10 cm versus 20 cm must be compared on identical geometry before changing the source grid; added reconciliation of older terrain roadmap/performance documents to Phase 0. |
+| 2026-12-04 | Started Phase 1 with a CPU comparison test for equal 6.4 m regions at 10 cm and 20 cm sampling, including broad-tunnel preservation, deliberate thin-feature loss, mesh counts, capture/build timings and CPU memory metrics. The test is committed; CI execution is pending. |
