@@ -299,7 +299,7 @@ internal static class Program
             depth: 64,
             baseDensity: static (_, y, _) =>
                 (30.5f - (y + 0.5f)) * SparseVoxelField.VoxelSizeMeters,
-            baseMaterial: static (x, _, _) => x < 32 ? (ushort)2 : (ushort)3);
+            baseMaterial: static (x, _, _) => x < 21 ? (ushort)2 : x < 42 ? (ushort)3 : (ushort)513);
 
         using TerrainBuildInput input = new(
             field,
@@ -320,6 +320,7 @@ internal static class Program
             int triangles = 0;
             bool material2 = false;
             bool material3 = false;
+            bool material513 = false;
             int invalidIndices = 0;
             int invalidColorGroups = 0;
 
@@ -356,6 +357,7 @@ internal static class Program
                     r == 112 && g == 91 && b == 68 && a == 255;
                 material3 |= mesh.MaterialId == 3 &&
                     r == 82 && g == 112 && b == 136 && a == 255;
+                material513 |= mesh.MaterialId == 513;
             }
 
             int sourceTriangles = 0;
@@ -364,9 +366,10 @@ internal static class Program
 
             bool passed =
                 neutral.Length > 0 &&
-                raylib.Length == 2 &&
+                raylib.Length == 3 &&
                 material2 &&
                 material3 &&
+                material513 &&
                 triangles == sourceTriangles &&
                 vertices > 0 &&
                 invalidIndices == 0 &&
@@ -376,7 +379,7 @@ internal static class Program
                 passed,
                 $"neutralPackets={neutral.Length} materialGroups={raylib.Length} " +
                 $"triangles={triangles}/{sourceTriangles} vertices={vertices} " +
-                $"material2={material2} material3={material3} " +
+                $"material2={material2} material3={material3} material513={material513} " +
                 $"invalidIndices={invalidIndices} nonUniformGroups={invalidColorGroups}");
         }
         finally
