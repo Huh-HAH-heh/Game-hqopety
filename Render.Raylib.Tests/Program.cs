@@ -1679,6 +1679,88 @@ internal static class Program
         return count > 0;
     }
 
+    private static bool IsCutSurfaceCovered(
+        SurfacePacket[] meshes,
+        float x,
+        float z)
+    {
+        foreach (SurfacePacket mesh in meshes)
+        {
+            ReadOnlySpan<Vector3> vertices = mesh.Vertices;
+            ReadOnlySpan<ushort> indices = mesh.Indices;
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                int ia = indices[i] - mesh.IndexBase;
+                int ib = indices[i + 1] - mesh.IndexBase;
+                int ic = indices[i + 2] - mesh.IndexBase;
+                if ((uint)ia >= (uint)vertices.Length ||
+                    (uint)ib >= (uint)vertices.Length ||
+                    (uint)ic >= (uint)vertices.Length)
+                    continue;
+
+                if (PointInTriangleXZ(x, z, vertices[ia], vertices[ib], vertices[ic]))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasUpwardSurfaceAtHeight(SurfacePacket[] meshes, float height)
+    {
+        foreach (SurfacePacket mesh in meshes)
+        {
+            ReadOnlySpan<Vector3> positions = mesh.Vertices;
+            ReadOnlySpan<Vector3> normals = mesh.Normals;
+            for (int i = 0; i < positions.Length; i++)
+                if (MathF.Abs(positions[i].Y - height) <= 0.001f &&
+                    normals[i].Y > 0.9f)
+                    return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasVertexNear(
+        SurfacePacket[] meshes, Vector3 point, float radius)
+    {
+        float radiusSquared = radius * radius;
+        foreach (SurfacePacket mesh in meshes)
+        foreach (Vector3 vertex in mesh.Vertices)
+            if (Vector3.DistanceSquared(vertex, point) <= radiusSquared)
+                return true;
+
+        return false;
+    }
+
+    private static bool AllVerticesAtHeight(SurfacePacket[] meshes, float height)
+    {
+        int count = 0;
+        foreach (SurfacePacket mesh in meshes)
+        foreach (Vector3 vertex in mesh.Vertices)
+        {
+            count++;
+            if (!float.IsFinite(vertex.Y) || MathF.Abs(vertex.Y - height) > 0.001f)
+                return false;
+        }
+
+        return count > 0;
+    }
+
+    private static bool AllNormalsPointUp(SurfacePacket[] meshes)
+    {
+        int count = 0;
+        foreach (SurfacePacket mesh in meshes)
+        foreach (Vector3 normal in mesh.Normals)
+        {
+            count++;
+            if (normal.Y < 0.9f)
+                return false;
+        }
+
+        return count > 0;
+    }
+
     private static bool TryGetGeometryBounds(
         VoxelMeshData[] meshes,
         out Vector3 minimum,
@@ -1931,11 +2013,9 @@ internal static class Program
         const float terrainHeightMeters = 8f;
         SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 80);
 
-        using VoxelChunkBuildInput input = new(
-            field, 1, 1, 1, cellsPerAxis: 64);
-        input.CaptureAll(field);
-
-        VoxelMeshData[] meshes = VoxelChunkMesher.BuildSurfaceData(input, new TerrainPalette());
+        using TerrainBuildInput input = new(field, 1, 1, 1);
+        input.CaptureAll();
+        SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
         try
         {
             bool originalSurfaceRemains = AllVerticesAtHeight(meshes, terrainHeightMeters);
@@ -1948,7 +2028,7 @@ internal static class Program
         }
         finally
         {
-            ReturnMeshData(meshes);
+            ReturnSurfacePackets(meshes);
         }
     }
 
@@ -1959,8 +2039,8 @@ internal static class Program
             256, 256, 256,
             surfaceHeight: 80,
             sectionTunnel: true);
-        VoxelMeshData[] meshes = VoxelChunkMesher.BuildCutSurfaceData(
-            field, cutLayer, new TerrainPalette(), step: 4);
+        SurfacePacket[] meshes = TerrainSurfaceMesher.BuildCutSurfaceData(
+            field, cutLayer, step: 4);
 
         try
         {
@@ -1971,26 +2051,26 @@ internal static class Program
 
             return (
                 solidCovered && tunnelOpen && upward && triangles > 0,
-                $"meshes={meshes.Length} triangles={triangles} " +
+                $"packets={meshes.Length} triangles={triangles} " +
                 $"solidCovered={solidCovered} tunnelOpen={tunnelOpen} upward={upward}");
         }
         finally
         {
-            ReturnMeshData(meshes);
+            ReturnSurfacePackets(meshes);
         }
     }
 
     private static (bool Passed, string Detail) TestCutSurfaceInterpolation()
     {
         LinearCutField field = new(128, 64, 128);
-        VoxelMeshData[] meshes = VoxelChunkMesher.BuildCutSurfaceData(
-            field, layer: 32, palette: new TerrainPalette(), step: 4);
+        SurfacePacket[] meshes = TerrainSurfaceMesher.BuildCutSurfaceData(
+            field, layer: 32, step: 4);
 
         try
         {
             const float expectedX = 5.025f;
             bool interpolated = false;
-            foreach (VoxelMeshData mesh in meshes)
+            foreach (SurfacePacket mesh in meshes)
             foreach (Vector3 vertex in mesh.Vertices)
             {
                 if (MathF.Abs(vertex.X - expectedX) <= 0.001f)
@@ -2003,11 +2083,11 @@ internal static class Program
             return (
                 interpolated && CountTriangles(meshes) > 0,
                 $"expectedContourX={expectedX:0.000} interpolated={interpolated} " +
-                $"meshes={meshes.Length} triangles={CountTriangles(meshes)}");
+                $"packets={meshes.Length} triangles={CountTriangles(meshes)}");
         }
         finally
         {
-            ReturnMeshData(meshes);
+            ReturnSurfacePackets(meshes);
         }
     }
 
@@ -2065,25 +2145,27 @@ internal static class Program
     private static (bool Passed, string Detail) TestEnclosedSolid()
     {
         SyntheticDensityField field = new(256, 256, 256, solidAll: true);
-        using VoxelChunkBuildInput input = Capture(field, 1, 1, 1);
-        VoxelMeshData[] meshes = VoxelChunkMesher.BuildSurfaceData(input, new TerrainPalette());
+        using TerrainBuildInput input = new(field, 1, 1, 1);
+        input.CaptureAll();
+        SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
 
         try
         {
             bool noSurface = !input.HasPotentialSurface && meshes.Length == 0;
-            return (noSurface, $"potential={input.HasPotentialSurface} meshes={meshes.Length}");
+            return (noSurface, $"potential={input.HasPotentialSurface} packets={meshes.Length}");
         }
         finally
         {
-            ReturnMeshData(meshes);
+            ReturnSurfacePackets(meshes);
         }
     }
 
     private static (bool Passed, string Detail) TestTunnelSurface()
     {
         SyntheticDensityField field = new(256, 256, 256, solidAll: true, tunnel: true);
-        using VoxelChunkBuildInput input = Capture(field, 1, 1, 1);
-        VoxelMeshData[] meshes = VoxelChunkMesher.BuildSurfaceData(input, new TerrainPalette());
+        using TerrainBuildInput input = new(field, 1, 1, 1);
+        input.CaptureAll();
+        SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
 
         try
         {
@@ -2095,24 +2177,25 @@ internal static class Program
         }
         finally
         {
-            ReturnMeshData(meshes);
+            ReturnSurfacePackets(meshes);
         }
     }
 
     private static (bool Passed, string Detail) TestEmptyField()
     {
         SyntheticDensityField field = new(256, 256, 256, empty: true);
-        using VoxelChunkBuildInput input = Capture(field, 1, 1, 1);
-        VoxelMeshData[] meshes = VoxelChunkMesher.BuildSurfaceData(input, new TerrainPalette());
+        using TerrainBuildInput input = new(field, 1, 1, 1);
+        input.CaptureAll();
+        SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
 
         try
         {
             bool empty = !input.HasPotentialSurface && meshes.Length == 0;
-            return (empty, $"potential={input.HasPotentialSurface} meshes={meshes.Length}");
+            return (empty, $"potential={input.HasPotentialSurface} packets={meshes.Length}");
         }
         finally
         {
-            ReturnMeshData(meshes);
+            ReturnSurfacePackets(meshes);
         }
     }
 
@@ -2138,34 +2221,36 @@ internal static class Program
     private static (bool Passed, string Detail) TestMesherCancellation()
     {
         SyntheticDensityField field = new(96, 96, 96, surfaceHeight: 16);
-        using VoxelChunkBuildInput input = Capture(
+        using TerrainBuildInput input = new(
             field, 0, 0, 0, cellsPerAxis: 32);
+        input.CaptureAll();
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
         try
         {
-            VoxelMeshData[] meshes = VoxelChunkMesher.BuildNaiveSurfaceData(
-                input, new TerrainPalette(), out _, cancellation.Token);
-            ReturnMeshData(meshes);
-            return (false, "mesher ignored a pre-cancelled token");
+            SurfacePacket[] packets = TerrainSurfaceMesher.BuildSurfaceData(
+                input, cancellation.Token);
+            ReturnSurfacePackets(packets);
+            return (false, "active Surface Nets ignored a pre-cancelled token");
         }
         catch (OperationCanceledException)
         {
-            return (true, "mesher stopped before emitting geometry");
+            return (true, "active Surface Nets stopped before emitting geometry");
         }
     }
 
     private static (bool Passed, string Detail) TestNormalQuality()
     {
         SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 80);
-        using VoxelChunkBuildInput input = Capture(field, 1, 1, 1);
-        VoxelMeshData[] meshes = VoxelChunkMesher.BuildSurfaceData(input, new TerrainPalette());
+        using TerrainBuildInput input = new(field, 1, 1, 1);
+        input.CaptureAll();
+        SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
 
         try
         {
             int count = 0;
-            foreach (VoxelMeshData mesh in meshes)
+            foreach (SurfacePacket mesh in meshes)
             foreach (Vector3 normal in mesh.Normals)
             {
                 count++;
@@ -2182,7 +2267,7 @@ internal static class Program
         }
         finally
         {
-            ReturnMeshData(meshes);
+            ReturnSurfacePackets(meshes);
         }
     }
 
