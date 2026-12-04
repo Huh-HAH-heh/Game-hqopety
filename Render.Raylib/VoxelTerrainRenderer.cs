@@ -1659,6 +1659,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
 
         long generation = Interlocked.Increment(ref _cutSurfaceGeneration);
         long revision = Interlocked.Read(ref _cutSurfaceRevision);
+        long baseVersion = field.BaseVersion;
         int paletteVersion = _paletteVersion;
         IVoxelFieldSource snapshot = GetWorldBuildSnapshot(field);
         TerrainPalette palette = _palette;
@@ -1687,7 +1688,9 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                     snapshot,
                     layer,
                     MinimumDetailStep,
-                    token);
+                    token,
+                    revision,
+                    baseVersion);
                 try
                 {
                     meshes = VoxelChunkMesher.AdaptSurfacePackets(packets, palette, token);
@@ -2829,7 +2832,10 @@ internal sealed class VoxelTerrainRenderer : IDisposable
             input = new TerrainBuildInput(
                 request.Source,
                 request.Key.X, request.Key.Y, request.Key.Z,
-                request.Key.Step, ChunkCells);
+                request.Key.Step,
+                ChunkCells,
+                request.RequestRevision,
+                request.BaseVersion);
 
             long captureStarted = Stopwatch.GetTimestamp();
             input.CaptureAll(token);
