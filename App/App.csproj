@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -9,22 +9,22 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="..\\Core\\AI\\Behaviac\\BehaviacData\\**\\*.xml"
-             Link="BehaviacData\\%(RecursiveDir)%(Filename)%(Extension)"
+    <Content Include="../Core/AI/Behaviac/BehaviacData/**/*.xml"
+             Link="BehaviacData/%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="..\\Core\\AI\\Behaviac\\BehaviacData\\meta\\README.txt"
-             Link="BehaviacData\\meta\\README.txt"
+    <Content Include="../Core/AI/Behaviac/BehaviacData/meta/README.txt"
+             Link="BehaviacData/meta/README.txt"
              CopyToOutputDirectory="PreserveNewest"
              CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\\Core\\Core.csproj" />
-    <ProjectReference Include="..\\Render\\Render.csproj" />
-    <ProjectReference Include="..\\Render.Raylib\\Render.Raylib.csproj" />
-    <ProjectReference Include="..\\Units\\Test.csproj" />
-    <ProjectReference Include="..\\World\\World.csproj" />
+    <ProjectReference Include="../Core/Core.csproj" />
+    <ProjectReference Include="../Render/Render.csproj" />
+    <ProjectReference Include="../Render.Raylib/Render.Raylib.csproj" />
+    <ProjectReference Include="../Units/Test.csproj" />
+    <ProjectReference Include="../World/World.csproj" />
   </ItemGroup>
 
 </Project>
