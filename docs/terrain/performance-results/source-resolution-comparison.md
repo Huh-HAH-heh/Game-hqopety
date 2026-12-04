@@ -61,6 +61,26 @@ This is an initial controlled benchmark, not final acceptance:
 
 ## Results
 
+
+### Expanded tunnel-width / grid-phase CI run — 2026-12-04
+
+GitHub Actions run: [47427032292](https://github.com/Huh-HAH-heh/Game-hqopety/actions/runs/47427032292)
+
+The expanded matrix passed all 14 cases:
+- square tunnel cross-section widths: 0.1, 0.2, 0.3, 0.4, 0.6, 0.8 and 1.0 m;
+- each width tested at an even-aligned phase and at a 10 cm offset phase;
+- each tunnel extends along X through the same 6.4 m build region;
+- 10 cm source sampling detected all 14 cases;
+- 20 cm sampling detected the 0.1 m aligned case and all cases 0.2–1.0 m in both tested phases;
+- 20 cm sampling missed only the 0.1 m tunnel shifted between coarse sample planes.
+
+The same run reported:
+- 10 cm: 300,763 samples; capture 6.540 ms; meshing 150.096 ms; 223 vertices / 442 triangles;
+- 20 cm candidate: 42,875 samples; capture 0.869 ms; meshing 15.442 ms; 59 vertices / 114 triangles;
+- sample count -85.7%; mesh payload -73.7%.
+
+**Important interpretation:** the test proves that the mesher detects a tunnel-sized air region at both phases. It does not prove that a 0.2 m opening has a sufficiently accurate shape or enough physical clearance for a character. At 20 cm, an opening can be represented by only one coarse sample across its width. Follow-up tests must measure reconstructed contour dimensions and character capsule clearance against the original 10 cm reference. The minimum *gameplay-safe* tunnel diameter is therefore still undetermined.
+
 ### First CI run — 2026-12-04
 
 GitHub Actions run: [47426439184](https://github.com/Huh-HAH-heh/Game-hqopety/actions/runs/47426439184)
@@ -91,7 +111,8 @@ The result supports continuing the 20 cm prototype; it does **not** authorize ch
 
 | Run | Status | Notes |
 |---|---|---|
-| Terrain-specific CI | **PASS** | `47426439184`; Raylib CPU tests including resolution comparison, renderer-neutral terrain tests and App build all succeeded |
+| Terrain-specific CI, initial | **PASS** | `47426439184`; initial 10 cm/20 cm comparison and all other terrain CPU tests succeeded |
+| Terrain-specific CI, expanded matrix | **PASS** | `47427032292`; 14 tunnel width/phase cases, remaining Raylib CPU tests, renderer-neutral terrain tests and App build succeeded |
 | Standard .NET workflow | **PARTIAL / FAILED OUT-OF-SCOPE TESTS** | `47426438949`; solution build, publish, GLSL, and Raylib terrain tests passed; simulation self-tests (20 failures) and Behaviac decision tests failed. No terrain test failed. |
 | Target PC | Not run | Required before final resolution decision |
 
