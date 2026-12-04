@@ -90,7 +90,7 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 | Dirty-region granularity | Open |
 | Surface page dimensions | Open |
 | Meshing algorithm | Open |
-| Sampling resolution | Candidate 20 cm passed an expanded 14-case synthetic tunnel-width/phase matrix. 0.1 m features are phase-dependent; 0.2–1.0 m square channels are detected at both tested phases. Geometric error, wall orientation, gameplay clearance and target-PC measurements remain pending before changing authoritative storage |
+| Sampling resolution | Historical 20 cm matrix passed on the previous Raylib mesher; the active renderer now uses `Render.Terrain` Surface Nets and the 10/20 cm comparison has been migrated to that builder. New local result is pending. Do not change authoritative storage based on the historical numbers |
 | Position/normal/index formats | Open |
 | Material representation | Confirmed and implemented in the CPU packet: one `ushort MaterialId` per triangle; no baked vertex RGBA in the neutral packet |
 | Material-only updates | Update affected packet attributes; reuse unchanged geometry |
@@ -447,9 +447,9 @@ Tasks:
 2. **Done:** removed legacy per-vertex RGBA and palette coloring from neutral packets.
 3. **Done for the first Raylib bridge:** triangle index groups are sorted by `MaterialId`; vertex data is reused within each material group.
 4. Replace the compatibility vertex-color bridge with a native GPU material-ID path when the shader/material buffer is ready; keep flags available for that path.
-3. Split packets before index format or byte limits are exceeded. Every index must address a vertex in its own packet.
-4. Keep CPU data independent of Raylib `Mesh` and GPU handles.
-5. Define ownership and disposal/pool-return rules explicitly to avoid leaks and double returns. `SurfacePacket.ReturnCpuArrays()` currently returns each rented array exactly once; packet-view offset handling includes triangle-aligned attribute offsets.
+5. Split packets before index format or byte limits are exceeded. Every index must address a vertex in its own packet.
+6. Keep CPU data independent of Raylib `Mesh` and GPU handles.
+7. Define ownership and disposal/pool-return rules explicitly to avoid leaks and double returns. `SurfacePacket.ReturnCpuArrays()` currently returns each rented array exactly once; packet-view offset handling includes triangle-aligned attribute offsets.
 
 **Gate:** packet validation proves index safety, material-to-triangle correspondence, flag correspondence, bounds correctness and measured physical memory. Existing neutral tests cover shared chunk halos, packet/index/normal checks and the 2-material boundary; a new Raylib regression verifies that adaptation preserves triangle counts, creates two uniform material groups and emits valid indices. These tests are committed for local execution and have not been run after the adapter change. Page metadata/source revisions and final memory accounting remain to be added.
 
@@ -584,3 +584,4 @@ After every phase:
 | 2026-12-04 | Removed legacy vertex RGBA and CPU palette coloring from `Render.Terrain.SurfacePacket`, making material IDs/flags the sole discrete per-triangle surface attributes. Updated packet CPU byte accounting and test calls. CI rerun pending; Raylib renderer adapter is not yet wired to this packet. |
 | 2026-12-04 | Wired Raylib worker builds to `Render.Terrain.VoxelChunkMesher` and added a material-group adapter for the existing Raylib GPU page path. Added a local-only Raylib test for two material groups, index validity and triangle-count preservation. GitHub test workflows are disabled for this branch; run the test projects locally. |
 | 2026-12-04 | Added a renderer-neutral regression for a material ID above 255 (`513`) to prove the new packet does not truncate the 16-bit ID. No remote test execution performed. |
+| 2026-12-04 | Added neutral adjacent-chunk tests for two shared halo planes and duplicate triangles across neighbouring packets. Migrated the 10 cm/20 cm sampling comparison and tunnel phase matrix to the active `Render.Terrain` Surface Nets builder. The old Raylib comparator CI results are now historical only; current tests are for local execution. |
