@@ -90,7 +90,7 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 | Dirty-region granularity | Open |
 | Surface page dimensions | Open |
 | Meshing algorithm | Open |
-| Sampling resolution | Open |
+| Sampling resolution | Open; proposed to reduce authoritative field pitch from 10 cm to 20 cm (isotropic), pending confirmation |
 | Position/normal/index formats | Open |
 | Material representation | Confirmed: material data is embedded in the intermediate surface packet |
 | Material-only updates | Update affected packet attributes; reuse unchanged geometry |
@@ -161,7 +161,41 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 - Worker synchronization must not use frame-loop sleeps or blocking locks.
 
 
-## 8. Architecture risks and failure modes
+
+## 8. Authoritative source resolution — under decision
+
+**User direction:** consider reducing precision in the authoritative terrain data itself, rather than storing a 10 cm field and only simplifying the derived surface.
+
+**Candidate for the first implementation:** isotropic 20 cm spacing on X/Y/Z.
+
+For the same physical world volume, changing from 10 cm to 20 cm spacing produces 1/8 as many 3D cells/samples:
+- X/Z: 23040 -> 11520 samples for 2304 m.
+- Y: 500 -> 250 samples for 50 m.
+- Theoretical lattice count: approximately 265.4 billion -> 33.2 billion.
+- A 16³ storage brick would span 3.2 m per side instead of 1.6 m.
+
+These are coordinate-space counts, not a proposal to allocate a dense array. The sparse procedural/edit storage remains sparse; the reduction applies to edited/captured sample counts and work over equal physical volumes.
+
+**Expected trade-off:** features only one or two cells thick become unreliable. At 20 cm, thin walls, narrow tunnels and small protrusions around 0.2–0.4 m may disappear, change shape or become unstable depending on their alignment to the grid. A safer minimum feature size may need to be around 0.4–0.6 m; tests must establish the actual limit.
+
+### Existing implementation coupling
+
+The current code is not resolution-agnostic:
+- `SparseVoxelField.VoxelSizeMeters` is a hard-coded 0.1 m constant.
+- Cell-to-world conversion, CSG brushes, ray queries, surface queries and collision/support queries repeatedly use this constant.
+- `WorldMap` compatibility APIs describe vertical layers in 0.1 m increments and translate them into the 0.1 m voxel lattice.
+- Storage uses 16³ bricks; changing the spacing also changes each brick's physical dimensions.
+- The current save header stores format version, dimensions and world signature, but does not explicitly serialize the physical voxel spacing. The current loader accepts formats 2 and 3. Simply changing 0.1 to 0.2 would risk interpreting old saves with the wrong physical scale.
+
+Therefore, do not change the constant in isolation. A resolution change requires:
+1. an explicit authoritative voxel-spacing definition used consistently by storage, generation, edits, queries, physics/support and meshing;
+2. a decision whether legacy gameplay vertical layers remain 0.1 m or are also moved to the new terrain spacing;
+3. a new save-format version that records the voxel spacing (or an explicit migration rule for old saves);
+4. tests for CSG dimensions, ray hits, character support, navigation surfaces, cave/tunnel minimum size and save/load coordinate parity.
+
+**Status:** 20 cm is a proposed starting value, not yet approved. Keep 10 cm as the current implementation until the resolution and compatibility decisions are confirmed.
+
+## 9. Architecture risks and failure modes
 
 The following are risks to investigate and design around. They are not proof that the architecture is unsuitable. Mitigations listed here are proposals until explicitly accepted.
 
@@ -312,7 +346,7 @@ The following are risks to investigate and design around. They are not proof tha
 **Open question:** what should be the initial visible/prefetch radius and memory budget?
 
 
-## 9. Change history
+## 10. Change history
 
 | Date | Change |
 |---|---|
@@ -321,3 +355,4 @@ The following are risks to investigate and design around. They are not proof tha
 | 2026-12-04 | Added proposals for shader-based cutaway, separately generated section caps, world-anchored fog-of-war and palette-based material visualization. These proposals are awaiting user decisions. |
 | 2026-12-04 | Clarified the architecture as three core terrain systems (storage, surface builder, renderer) plus independent view effects. Cutaway clipping is non-destructive shader state; a filled section cap is separate derived geometry. |
 | 2026-12-04 | Added an architecture risk register covering memory duplication, rebuild latency, page seams, material attribute granularity, feature loss from sampling, cap generation, fog dimensionality, asynchronous work, GPU uploads, over-abstraction and visibility-driven streaming. Mitigations are proposals, not approved decisions. |
+| 2026-12-04 | Recorded the proposal to lower the authoritative terrain grid itself from 10 cm to 20 cm. Documented estimated 8x fewer 3D cells and the current hard-coded 10 cm dependencies and save compatibility risks. 20 cm remains unapproved. |
