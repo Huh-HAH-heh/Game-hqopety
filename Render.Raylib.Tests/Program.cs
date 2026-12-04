@@ -20,6 +20,7 @@ internal static class Program
         Run("Packed sparse edit atlas round-trips overrides and hash slots", TestPackedSparseEditAtlas, ref failures);
         Run("GPU base-field formula matches the authoritative 10 cm density samples", TestBaseDensityParity, ref failures);
         Run("Adjacent chunks sample the same shared halo plane", TestSharedHalo, ref failures);
+        Run("10 cm and 20 cm source grids compare geometry cost and feature loss", TestSourceResolutionComparison, ref failures);
         Run("Flat procedural density produces a continuous horizontal surface", TestFlatSurface, ref failures);
         Run("Naive face mesher emits only exposed cubes for a flat surface", TestNaiveFlatSurface, ref failures);
         Run("Arbitrary arch field preserves its opening and 3D geometry", TestArbitraryArchSurface, ref failures);
@@ -77,6 +78,149 @@ internal static class Program
         return (
             correct,
             $"cells={input.CellsPerAxis}^3 samples={input.SampleSide}^3 total={input.TotalSamples} potential={input.HasPotentialSurface}");
+    }
+
+    private static (bool Passed, string Detail) TestSourceResolutionComparison()
+    {
+        // Both captures cover the same 6.4 m cube in the same source world.
+        // Step=1 samples the existing 10 cm lattice; Step=2 samples every
+        // second source point, producing the candidate 20 cm lattice.
+        SyntheticDensityField broadField = new(
+            256, 256, 256,
+            solidAll: true,
+            tunnel: true);
+
+        using VoxelChunkBuildInput fineInput = new(
+            broadField, chunkX: 1, chunkY: 1, chunkZ: 1,
+            step: 1, cellsPerAxis: 64);
+        using VoxelChunkBuildInput coarseInput = new(
+            broadField, chunkX: 1, chunkY: 1, chunkZ: 1,
+            step: 2, cellsPerAxis: 32);
+
+        long fineCaptureStart = Stopwatch.GetTimestamp();
+        fineInput.CaptureAll(broadField);
+        double fineCaptureMs = Stopwatch.GetElapsedTime(fineCaptureStart).TotalMilliseconds;
+
+        long coarseCaptureStart = Stopwatch.GetTimestamp();
+        coarseInput.CaptureAll(broadField);
+        double coarseCaptureMs = Stopwatch.GetElapsedTime(coarseCaptureStart).TotalMilliseconds;
+
+        long fineMeshStart = Stopwatch.GetTimestamp();
+        VoxelMeshData[] fineMeshes = VoxelChunkMesher.BuildSurfaceData(
+            fineInput, new TerrainPalette());
+        double fineMeshMs = Stopwatch.GetElapsedTime(fineMeshStart).TotalMilliseconds;
+
+        long coarseMeshStart = Stopwatch.GetTimestamp();
+        VoxelMeshData[] coarseMeshes = VoxelChunkMesher.BuildSurfaceData(
+            coarseInput, new TerrainPalette());
+        double coarseMeshMs = Stopwatch.GetElapsedTime(coarseMeshStart).TotalMilliseconds;
+
+        try
+        {
+            long finePayloadBytes = 0;
+            long fineCapacityBytes = 0;
+            long coarsePayloadBytes = 0;
+            long coarseCapacityBytes = 0;
+
+            foreach (VoxelMeshData mesh in fineMeshes)
+            {
+                finePayloadBytes += mesh.CpuPayloadBytes;
+                fineCapacityBytes += mesh.CpuArrayCapacityBytes;
+            }
+
+            foreach (VoxelMeshData mesh in coarseMeshes)
+            {
+                coarsePayloadBytes += mesh.CpuPayloadBytes;
+                coarseCapacityBytes += mesh.CpuArrayCapacityBytes;
+            }
+
+            bool fineTunnelPresent =
+                fineInput.HasPotentialSurface &&
+                CountTriangles(fineMeshes) > 0;
+            bool coarseTunnelPresent =
+                coarseInput.HasPotentialSurface &&
+                CountTriangles(coarseMeshes) > 0;
+
+            // A one-source-cell-wide air slot is intentionally placed between
+            // the 20 cm sample positions. 10 cm must detect it; 20 cm is
+            // expected to miss it. This makes the resolution trade-off explicit.
+            DelegateDensityField thinFeatureField = new(
+                256, 256, 256,
+                static (x, y, z) =>
+                    x == 91 && y >= 90 && y < 96 && z >= 90 && z < 98
+                        ? -1f
+                        : 1f);
+
+            using VoxelChunkBuildInput thinFineInput = new(
+                thinFeatureField, chunkX: 1, chunkY: 1, chunkZ: 1,
+                step: 1, cellsPerAxis: 64);
+            using VoxelChunkBuildInput thinCoarseInput = new(
+                thinFeatureField, chunkX: 1, chunkY: 1, chunkZ: 1,
+                step: 2, cellsPerAxis: 32);
+
+            thinFineInput.CaptureAll(thinFeatureField);
+            thinCoarseInput.CaptureAll(thinFeatureField);
+
+            VoxelMeshData[] thinFineMeshes = VoxelChunkMesher.BuildSurfaceData(
+                thinFineInput, new TerrainPalette());
+            VoxelMeshData[] thinCoarseMeshes = VoxelChunkMesher.BuildSurfaceData(
+                thinCoarseInput, new TerrainPalette());
+
+            try
+            {
+                bool thinFeatureDetectedAt10cm =
+                    thinFineInput.HasPotentialSurface &&
+                    CountTriangles(thinFineMeshes) > 0;
+                bool thinFeatureLostAt20cm =
+                    !thinCoarseInput.HasPotentialSurface &&
+                    thinCoarseMeshes.Length == 0;
+
+                bool passed =
+                    fineInput.TotalSamples == 300_763 &&
+                    coarseInput.TotalSamples == 42_875 &&
+                    fineTunnelPresent &&
+                    coarseTunnelPresent &&
+                    thinFeatureDetectedAt10cm &&
+                    thinFeatureLostAt20cm &&
+                    ValidateMeshPackets(fineMeshes, out int fineInvalidIndices, out int fineInvalidNormals) &&
+                    ValidateMeshPackets(coarseMeshes, out int coarseInvalidIndices, out int coarseInvalidNormals) &&
+                    fineInvalidIndices == 0 &&
+                    fineInvalidNormals == 0 &&
+                    coarseInvalidIndices == 0 &&
+                    coarseInvalidNormals == 0;
+
+                double sampleReduction = 1d -
+                    (double)coarseInput.TotalSamples / fineInput.TotalSamples;
+                double payloadReduction = finePayloadBytes > 0
+                    ? 1d - (double)coarsePayloadBytes / finePayloadBytes
+                    : 0d;
+
+                return (
+                    passed,
+                    $"sameRegion=6.4m^3 " +
+                    $"10cm samples={fineInput.TotalSamples} capture={fineCaptureMs:0.000}ms " +
+                    $"mesh={fineMeshMs:0.000}ms vertices={CountVertices(fineMeshes)} " +
+                    $"triangles={CountTriangles(fineMeshes)} payload={finePayloadBytes / 1048576d:0.000}MiB " +
+                    $"capacity={fineCapacityBytes / 1048576d:0.000}MiB " +
+                    $"20cm samples={coarseInput.TotalSamples} capture={coarseCaptureMs:0.000}ms " +
+                    $"mesh={coarseMeshMs:0.000}ms vertices={CountVertices(coarseMeshes)} " +
+                    $"triangles={CountTriangles(coarseMeshes)} payload={coarsePayloadBytes / 1048576d:0.000}MiB " +
+                    $"capacity={coarseCapacityBytes / 1048576d:0.000}MiB " +
+                    $"sampleReduction={sampleReduction:P1} meshPayloadReduction={payloadReduction:P1} " +
+                    $"broadTunnel=10cm:{fineTunnelPresent}/20cm:{coarseTunnelPresent} " +
+                    $"thinFeature=10cm:{thinFeatureDetectedAt10cm}/20cm-lost:{thinFeatureLostAt20cm}");
+            }
+            finally
+            {
+                ReturnMeshData(thinFineMeshes);
+                ReturnMeshData(thinCoarseMeshes);
+            }
+        }
+        finally
+        {
+            ReturnMeshData(fineMeshes);
+            ReturnMeshData(coarseMeshes);
+        }
     }
 
     private static (bool Passed, string Detail) TestBaseSurfaceCopy()
