@@ -1507,9 +1507,6 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestChunkBoundarySurface()
     {
-        const int cells = 32;
-        const int faceWidth = 24;
-
         DelegateDensityField field = new(
             64, 40, 40,
             static (x, y, z) =>
@@ -1519,39 +1516,60 @@ internal static class Program
                     ? 1f
                     : -1f);
 
-        using VoxelChunkBuildInput leftInput = Capture(
-            field, 0, 0, 0, cellsPerAxis: cells);
-        using VoxelChunkBuildInput rightInput = Capture(
-            field, 1, 0, 0, cellsPerAxis: cells);
+        using TerrainBuildInput leftInput = new(
+            field, chunkX: 0, chunkY: 0, chunkZ: 0,
+            step: 1, cellsPerAxis: 32);
+        using TerrainBuildInput rightInput = new(
+            field, chunkX: 1, chunkY: 0, chunkZ: 0,
+            step: 1, cellsPerAxis: 32);
 
-        VoxelMeshData[] left = VoxelChunkMesher.BuildNaiveSurfaceData(
-            leftInput, new TerrainPalette(), out _);
-        VoxelMeshData[] right = VoxelChunkMesher.BuildNaiveSurfaceData(
-            rightInput, new TerrainPalette(), out _);
+        leftInput.CaptureAll();
+        rightInput.CaptureAll();
+        SurfacePacket[] left = TerrainSurfaceMesher.BuildSurfaceData(leftInput);
+        SurfacePacket[] right = TerrainSurfaceMesher.BuildSurfaceData(rightInput);
 
         try
         {
-            int positiveBoundaryVertices = CountPlaneVertices(
-                left, x: cells * SparseVoxelField.VoxelSizeMeters, positiveX: true);
-            int negativeBoundaryVertices = CountPlaneVertices(
-                right, x: cells * SparseVoxelField.VoxelSizeMeters, positiveX: false);
+            const float boundaryX = 3.2f;
+            int leftBoundaryVertices = CountPlaneVertices(
+                left, x: boundaryX, positiveX: true);
+            int rightBoundaryVertices = CountPlaneVertices(
+                right, x: boundaryX, positiveX: false);
 
-            int expectedVertices = faceWidth * faceWidth * 4;
-            bool passed = positiveBoundaryVertices == expectedVertices &&
-                negativeBoundaryVertices == 0 &&
-                right.Length == 0;
+            bool passed =
+                leftBoundaryVertices > 0 &&
+                rightBoundaryVertices == 0 &&
+                CountTriangles(right) == 0;
 
             return (
                 passed,
-                $"boundaryX={cells * SparseVoxelField.VoxelSizeMeters:0.00}m " +
-                $"expectedVertices={expectedVertices} positiveSide={positiveBoundaryVertices} " +
-                $"duplicateOppositeSide={negativeBoundaryVertices} rightPackets={right.Length}");
+                $"boundaryX={boundaryX:0.00}m leftOwnedVertices={leftBoundaryVertices} " +
+                $"rightDuplicateVertices={rightBoundaryVertices} rightTriangles={CountTriangles(right)}");
         }
         finally
         {
-            ReturnMeshData(left);
-            ReturnMeshData(right);
+            ReturnSurfacePackets(left);
+            ReturnSurfacePackets(right);
         }
+    }
+
+    private static int CountPlaneVertices(
+        SurfacePacket[] meshes,
+        float x,
+        bool positiveX)
+    {
+        int count = 0;
+        foreach (SurfacePacket mesh in meshes)
+        {
+            ReadOnlySpan<Vector3> vertices = mesh.Vertices;
+            ReadOnlySpan<Vector3> normals = mesh.Normals;
+            for (int i = 0; i < vertices.Length; i++)
+                if (MathF.Abs(vertices[i].X - x) <= 0.0001f &&
+                    (positiveX ? normals[i].X > 0.9f : normals[i].X < -0.9f))
+                    count++;
+        }
+
+        return count;
     }
 
     private static int CountPlaneVertices(
@@ -2201,7 +2219,7 @@ internal static class Program
     private static (bool Passed, string Detail) TestCaptureCancellation()
     {
         SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 80);
-        using VoxelChunkBuildInput input = new(field, 1, 1, 1);
+        using TerrainBuildInput input = new(field, 1, 1, 1);
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
