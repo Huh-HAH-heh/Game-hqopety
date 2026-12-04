@@ -17,6 +17,7 @@ internal static class Program
             ValidateTriangleMaterialBoundary();
             ValidateWideMaterialId();
             ValidateZeroMaterialId();
+            ValidatePacketViewOffsets();
 
             SurfacePacket[] cut = VoxelChunkMesher.BuildCutSurfaceData(
                 field,
@@ -480,6 +481,78 @@ internal static class Program
         finally
         {
             Return(packets);
+        }
+    }
+
+    private static void ValidatePacketViewOffsets()
+    {
+        Vector3[] vertices = ArrayPool<Vector3>.Shared.Rent(6);
+        Vector3[] normals = ArrayPool<Vector3>.Shared.Rent(6);
+        ushort[] indices = ArrayPool<ushort>.Shared.Rent(6);
+        ushort[] materials = ArrayPool<ushort>.Shared.Rent(2);
+        ushort[] flags = ArrayPool<ushort>.Shared.Rent(2);
+
+        for (int i = 0; i < 6; i++)
+        {
+            vertices[i] = new Vector3(i, 0f, 0f);
+            normals[i] = Vector3.UnitY;
+            indices[i] = (ushort)i;
+        }
+        materials[0] = 11;
+        materials[1] = 29;
+        flags[0] = 0x0002;
+        flags[1] = 0x0040;
+
+        SurfacePacketMetadata metadata = new(
+            ChunkX: 3,
+            ChunkY: 2,
+            ChunkZ: 1,
+            OriginX: 96,
+            OriginY: 64,
+            OriginZ: 32,
+            Step: 4,
+            CellsPerAxis: 16,
+            SourceVersion: 31,
+            BaseVersion: 37,
+            RequestRevision: 41,
+            MesherVersion: VoxelChunkMesher.MesherVersion,
+            CutLayer: -1);
+
+        SurfacePacket packet = new(
+            vertices, normals, indices, materials, flags,
+            vertexCount: 6, indexCount: 6,
+            metadata: metadata);
+        try
+        {
+            SurfacePacket view = packet.CreateView(
+                vertexOffset: 3,
+                vertexCount: 3,
+                indexOffset: 3,
+                indexCount: 3);
+            try
+            {
+                Require(view.VertexCount == 3 && view.TriangleCount == 1,
+                    "Packet view has incorrect geometry counts.");
+                Require(view.IndexBase == 3 &&
+                        view.Indices[0] == 3 &&
+                        view.Indices[1] == 4 &&
+                        view.Indices[2] == 5,
+                    "Packet view did not preserve absolute index base.");
+                Require(view.TriangleMaterials.Length == 1 &&
+                        view.TriangleMaterials[0] == 29 &&
+                        view.TriangleFlags[0] == 0x0040,
+                    "Packet view did not offset triangle metadata with its index range.");
+                Require(view.Metadata == metadata,
+                    "Packet view did not preserve source metadata.");
+            }
+            finally
+            {
+                view.ReturnCpuArrays();
+            }
+        }
+        finally
+        {
+            packet.ReturnCpuArrays();
         }
     }
 
