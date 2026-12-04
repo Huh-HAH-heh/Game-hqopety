@@ -21,7 +21,7 @@ public readonly record struct SurfacePacketMetadata(
     int MesherVersion,
     int CutLayer)
 {
-    public bool IsCutSurface => CutLayer >= 0;
+    public bool IsCutSurface => MesherVersion > 0 && CutLayer >= 0;
 }
 
 public sealed class SurfacePacket
