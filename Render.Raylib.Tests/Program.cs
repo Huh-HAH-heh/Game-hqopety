@@ -314,6 +314,24 @@ internal static class Program
         VoxelMeshData[] raylib = Array.Empty<VoxelMeshData>();
         try
         {
+            using (CancellationTokenSource cancelled = new())
+            {
+                cancelled.Cancel();
+                bool cancellationObserved = false;
+                try
+                {
+                    VoxelChunkMesher.AdaptSurfacePackets(
+                        neutral, new TerrainPalette(), cancelled.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    cancellationObserved = true;
+                }
+
+                if (!cancellationObserved)
+                    return (false, "Raylib adapter ignored a pre-cancelled token.");
+            }
+
             raylib = VoxelChunkMesher.AdaptSurfacePackets(neutral, new TerrainPalette());
 
             int vertices = 0;
