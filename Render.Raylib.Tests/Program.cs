@@ -1533,7 +1533,9 @@ internal static class Program
 
         try
         {
-            const float boundaryX = 3.2f;
+            // The sign-changing source edge is between x=31 and x=32,
+            // so Surface Nets places the interpolated boundary at x=31.5 cells.
+            const float boundaryX = 3.15f;
             int leftBoundaryVertices = CountPlaneVertices(
                 left, x: boundaryX, positiveX: true);
             int rightBoundaryVertices = CountPlaneVertices(
