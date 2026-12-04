@@ -44,7 +44,7 @@ dotnet build App/App.csproj --configuration Release
 
 This is an initial controlled benchmark, not final acceptance:
 - it uses synthetic scalar fields rather than the full procedural base and real edit-brick mix;
-- it measures one internal tunnel and one deliberately sub-grid feature, not the complete range of hills, slopes, arches, caves, narrow walls and brush operations;
+- it now sweeps square tunnel cross-sections from 0.1 m to 1.0 m at two grid phases, but still does not cover the complete range of hills, slopes, arches, arbitrary caves, thin wall orientations and brush operations;
 - CI timing is diagnostic only; target-PC measurements are required;
 - it does not test serialization migration, navigation, collision/support queries or the physical coordinate migration;
 - it does not yet compare the 3D output against an independent high-resolution geometric reference.
@@ -53,8 +53,8 @@ This is an initial controlled benchmark, not final acceptance:
 
 1. smooth terrain with low- and high-frequency height variation;
 2. arch and overhang with different lintel/thickness sizes;
-3. tunnel diameters 0.2, 0.4, 0.6, 0.8 and 1.0 m at several grid alignments;
-4. thin walls and openings placed both on and between coarse sample planes;
+3. **Added to the harness:** square tunnel cross-sections 0.1–1.0 m (source-cell widths 1, 2, 3, 4, 6, 8, 10) at aligned and half-step-offset Y/Z phases;
+4. thin walls and openings placed in multiple orientations and both on and between coarse sample planes;
 5. small spheres, capsules, boxes and ramps as CSG edits;
 6. material boundaries and paint-only changes;
 7. save/load and gameplay query parity after a real 20 cm source-grid prototype.
@@ -95,4 +95,4 @@ The result supports continuing the 20 cm prototype; it does **not** authorize ch
 | Standard .NET workflow | **PARTIAL / FAILED OUT-OF-SCOPE TESTS** | `47426438949`; solution build, publish, GLSL, and Raylib terrain tests passed; simulation self-tests (20 failures) and Behaviac decision tests failed. No terrain test failed. |
 | Target PC | Not run | Required before final resolution decision |
 
-Do not declare 20 cm accepted solely from the current single test. Choose the coarsest spacing that preserves the agreed minimum terrain feature and gameplay correctness.
+Do not declare 20 cm accepted solely from the current test matrix. Choose the coarsest spacing that preserves the agreed minimum terrain feature and gameplay correctness.
