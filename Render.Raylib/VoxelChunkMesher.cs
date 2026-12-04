@@ -17,8 +17,11 @@ internal sealed class VoxelMeshData
     private readonly Vector3[] _normals;
     private readonly byte[] _colors;
     private readonly ushort[] _indices;
+    private readonly ushort[] _triangleMaterials;
+    private readonly ushort[] _triangleFlags;
     private readonly int _vertexOffset;
     private readonly int _indexOffset;
+    private readonly int _triangleOffset;
     private readonly int _indexBase;
     private readonly bool _ownsArrays;
 
@@ -26,61 +29,125 @@ internal sealed class VoxelMeshData
     public ReadOnlySpan<Vector3> Normals => _normals.AsSpan(_vertexOffset, VertexCount);
     public ReadOnlySpan<byte> Colors => _colors.AsSpan(_vertexOffset * 4, VertexCount * 4);
     public ReadOnlySpan<ushort> Indices => _indices.AsSpan(_indexOffset, IndexCount);
+    public ReadOnlySpan<ushort> TriangleMaterials =>
+        _triangleMaterials.AsSpan(_triangleOffset, TriangleCount);
+    public ReadOnlySpan<ushort> TriangleFlags =>
+        _triangleFlags.AsSpan(_triangleOffset, TriangleCount);
     internal int IndexBase => _indexBase;
 
     public int VertexCount { get; }
     public int IndexCount { get; }
     public int TriangleCount => IndexCount / 3;
-    public ushort MaterialId { get; }
 
-    // Payload counts live geometry; capacity counts the actual ArrayPool rentals.
-    internal long CpuPayloadBytes => (long)VertexCount * 28L + (long)IndexCount * sizeof(ushort);
+    internal long CpuPayloadBytes =>
+        (long)VertexCount * 28L +
+        (long)IndexCount * sizeof(ushort) +
+        (long)TriangleCount * sizeof(ushort) * 2L;
     internal long CpuArrayCapacityBytes =>
         (long)_vertices.Length * 12L +
         (long)_normals.Length * 12L +
         _colors.Length +
-        (long)_indices.Length * sizeof(ushort);
+        (long)_indices.Length * sizeof(ushort) +
+        (long)_triangleMaterials.Length * sizeof(ushort) +
+        (long)_triangleFlags.Length * sizeof(ushort);
 
     public VoxelMeshData(
         Vector3[] vertices, Vector3[] normals, byte[] colors, ushort[] indices,
         int vertexCount, int indexCount, ushort materialId = 0)
-        : this(vertices, normals, colors, indices, 0, vertexCount, 0, indexCount, 0, materialId, true)
+        : this(
+            vertices, normals, colors, indices,
+            RentTriangleAttributes(indexCount / 3, materialId),
+            vertexCount, indexCount)
     {
     }
 
     private VoxelMeshData(
         Vector3[] vertices, Vector3[] normals, byte[] colors, ushort[] indices,
-        int vertexOffset, int vertexCount, int indexOffset, int indexCount,
-        int indexBase, ushort materialId, bool ownsArrays)
+        (ushort[] Materials, ushort[] Flags) attributes,
+        int vertexCount, int indexCount)
+        : this(
+            vertices, normals, colors, indices,
+            attributes.Materials, attributes.Flags,
+            0, vertexCount, 0, indexCount, 0, 0, true)
     {
-        if (vertexCount <= 0 || indexCount <= 0 ||
-            vertexOffset < 0 || indexOffset < 0 ||
+    }
+
+    public VoxelMeshData(
+        Vector3[] vertices, Vector3[] normals, byte[] colors, ushort[] indices,
+        ushort[] triangleMaterials, ushort[] triangleFlags,
+        int vertexCount, int indexCount)
+        : this(
+            vertices, normals, colors, indices, triangleMaterials, triangleFlags,
+            0, vertexCount, 0, indexCount, 0, 0, true)
+    {
+    }
+
+    private VoxelMeshData(
+        Vector3[] vertices, Vector3[] normals, byte[] colors, ushort[] indices,
+        ushort[] triangleMaterials, ushort[] triangleFlags,
+        int vertexOffset, int vertexCount, int indexOffset, int indexCount,
+        int triangleOffset, int indexBase, bool ownsArrays)
+    {
+        if (vertexCount <= 0 || indexCount <= 0 || indexCount % 3 != 0 ||
+            vertexOffset < 0 || indexOffset < 0 || triangleOffset < 0 ||
             vertexOffset + vertexCount > vertices.Length ||
             vertexOffset + vertexCount > normals.Length ||
             (vertexOffset + vertexCount) * 4 > colors.Length ||
-            indexOffset + indexCount > indices.Length)
+            indexOffset + indexCount > indices.Length ||
+            triangleOffset + indexCount / 3 > triangleMaterials.Length ||
+            triangleOffset + indexCount / 3 > triangleFlags.Length)
             throw new ArgumentOutOfRangeException(nameof(vertexCount));
 
         _vertices = vertices;
         _normals = normals;
         _colors = colors;
         _indices = indices;
+        _triangleMaterials = triangleMaterials;
+        _triangleFlags = triangleFlags;
         _vertexOffset = vertexOffset;
         _indexOffset = indexOffset;
+        _triangleOffset = triangleOffset;
         _indexBase = indexBase;
-        MaterialId = materialId;
         _ownsArrays = ownsArrays;
         VertexCount = vertexCount;
         IndexCount = indexCount;
     }
 
+    private static (ushort[] Materials, ushort[] Flags) RentTriangleAttributes(
+        int triangleCount,
+        ushort materialId)
+    {
+        if (triangleCount <= 0)
+            throw new ArgumentOutOfRangeException(nameof(triangleCount));
+
+        ushort[] materials = ArrayPool<ushort>.Shared.Rent(triangleCount);
+        try
+        {
+            ushort[] flags = ArrayPool<ushort>.Shared.Rent(triangleCount);
+            materials.AsSpan(0, triangleCount).Fill(materialId);
+            flags.AsSpan(0, triangleCount).Clear();
+            return (materials, flags);
+        }
+        catch
+        {
+            ArrayPool<ushort>.Shared.Return(materials, clearArray: false);
+            throw;
+        }
+    }
+
     internal VoxelMeshData CreateView(
-        int vertexOffset, int vertexCount, int indexOffset, int indexCount) =>
-        new(
-            _vertices, _normals, _colors, _indices,
+        int vertexOffset, int vertexCount, int indexOffset, int indexCount)
+    {
+        if (indexOffset % 3 != 0 || indexCount % 3 != 0)
+            throw new ArgumentOutOfRangeException(nameof(indexOffset));
+
+        return new VoxelMeshData(
+            _vertices, _normals, _colors, _indices, _triangleMaterials, _triangleFlags,
             _vertexOffset + vertexOffset, vertexCount,
             _indexOffset + indexOffset, indexCount,
-            _indexBase + vertexOffset, MaterialId, false);
+            _triangleOffset + indexOffset / 3,
+            _indexBase + vertexOffset, false);
+    }
 
     public void ReturnCpuArrays()
     {
@@ -91,6 +158,8 @@ internal sealed class VoxelMeshData
         ArrayPool<Vector3>.Shared.Return(_normals);
         ArrayPool<byte>.Shared.Return(_colors);
         ArrayPool<ushort>.Shared.Return(_indices);
+        ArrayPool<ushort>.Shared.Return(_triangleMaterials);
+        ArrayPool<ushort>.Shared.Return(_triangleFlags);
     }
 }
 
