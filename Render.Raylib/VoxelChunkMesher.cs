@@ -547,6 +547,7 @@ internal static class VoxelChunkMesher
                 // Sorting only the temporary key/index pair makes each material's
                 // triangles contiguous without changing the immutable source packet.
                 Array.Sort(materialKeys, triangleOrder, 0, triangleCount);
+                cancellationToken.ThrowIfCancellationRequested();
                 int groupStart = 0;
 
                 while (groupStart < triangleCount)
@@ -604,11 +605,6 @@ internal static class VoxelChunkMesher
                                 colors[colorOffset + 3] = color.A;
                             }
                         }
-
-                    if (vertexCount > MaximumVerticesPerMesh ||
-                        groupIndexCount > MaximumIndicesPerMesh)
-                        throw new InvalidOperationException(
-                            "Material group exceeds Raylib mesh page limits.");
 
                     if (vertexCount > MaximumVerticesPerMesh ||
                         groupIndexCount > MaximumIndicesPerMesh)
