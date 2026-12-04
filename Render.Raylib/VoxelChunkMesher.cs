@@ -637,6 +637,7 @@ internal static class VoxelChunkMesher
                 triangleOrder = ArrayPool<int>.Shared.Rent(triangleCount);
                 vertexMap = ArrayPool<int>.Shared.Rent(source.VertexCount);
                 usedVertexIds = ArrayPool<int>.Shared.Rent(source.VertexCount);
+                Array.Fill(vertexMap, -1, 0, source.VertexCount);
 
                 for (int triangle = 0; triangle < triangleCount; triangle++)
                 {
@@ -661,7 +662,6 @@ internal static class VoxelChunkMesher
 
                     int groupTriangleCount = groupEnd - groupStart;
                     int groupIndexCount = checked(groupTriangleCount * 3);
-                    Array.Fill(vertexMap, -1, 0, source.VertexCount);
                     int vertexCount = 0;
 
                     // Discover only vertices used by this material group.
@@ -762,6 +762,15 @@ internal static class VoxelChunkMesher
                         if (indices != null) ArrayPool<ushort>.Shared.Return(indices);
                         if (triangleMaterials != null) ArrayPool<ushort>.Shared.Return(triangleMaterials);
                         if (triangleFlags != null) ArrayPool<ushort>.Shared.Return(triangleFlags);
+                    }
+
+                    // Clear only the touched vertices; a full source-sized fill per
+                    // material group scales poorly when the field has many materials.
+                    for (int used = 0; used < vertexCount; used++)
+                    {
+                        if ((used & 1023) == 0)
+                            cancellationToken.ThrowIfCancellationRequested();
+                        vertexMap[usedVertexIds[used]] = -1;
                     }
 
                     groupStart = groupEnd;
