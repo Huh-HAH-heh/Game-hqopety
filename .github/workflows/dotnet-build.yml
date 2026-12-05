@@ -10,7 +10,6 @@ on:
       - feature/prone-crawl-silhouette
       - feature/rimworld-like-ai
       - feature/raylib-terrain-renderer
-      - experiment/terrain-storage-region-brick-pool
   pull_request:
     branches:
       - main
@@ -71,9 +70,6 @@ jobs:
 
       - name: Run voxel terrain LOD tests and CPU benchmark
         run: dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release --no-build
-
-      - name: Run region-indexed terrain storage prototype
-        run: dotnet run --project Experiments/TerrainStorageBench/TerrainStorageBench.csproj --configuration Release
 
       - name: Run simulation self-tests
         run: dotnet run --project App/App.csproj --configuration Release --no-build -- --self-test
