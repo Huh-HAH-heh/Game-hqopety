@@ -17,6 +17,10 @@ It does not replace `SparseVoxelField`, change save files, or connect to the act
 - Read and edit timing over the same deterministic edit set and 250,000 deterministic sample probes.
 - Render-owner sizing arithmetic: 2025 full-world render chunks at 0.4 m versus 144 logical 192 m base-surface owners. It also verifies that a 1 m base heightfield region mesh fits current Raylib's 60,000-vertex / 270,000-index packet limits.
 
+## CI
+
+The isolated benchmark runs from `.github/workflows/terrain-storage-bench.yml` on pushes to this experiment branch.
+
 ## Run
 
 ```powershell
