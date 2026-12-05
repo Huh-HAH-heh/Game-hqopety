@@ -12,11 +12,21 @@ using SurfacePacketMetadata = RimClone.Render.Terrain.SurfacePacketMetadata;
 
 internal static class Program
 {
-    private static int Main()
+    private static int Main(string[] args)
     {
         int failures = 0;
         Console.WriteLine("=== RimClone voxel terrain geometry and packet tests ===");
         Console.WriteLine($"Runtime: {Environment.Version} | CPU: {Environment.ProcessorCount}");
+
+        if (Array.Exists(args, static arg =>
+            string.Equals(arg, "--column-index-only", StringComparison.Ordinal)))
+        {
+            Run("Adjacent spatial cells share cardinal and diagonal halo samples", TestSharedHalo, ref failures);
+            Run("6.4 m spatial index groups vertical edits and captures local snapshots", TestSpatialCellIndex, ref failures);
+            Console.WriteLine();
+            Console.WriteLine($"COLUMN INDEX RESULT: {(failures == 0 ? "PASS" : "FAIL")} | failed={failures}");
+            return failures == 0 ? 0 : 1;
+        }
 
         Run("Chunk input captures a flat 67^3 density window", TestDensityCapture, ref failures);
         Run("Base surface snapshot copies exact height and material anchors", TestBaseSurfaceCopy, ref failures);
