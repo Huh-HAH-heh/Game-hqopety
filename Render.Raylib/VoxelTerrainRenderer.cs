@@ -728,8 +728,8 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         CancelUnseenBuilds();
         SignalBuildWorkers();
 
-        FrustumCandidatesLastFrame = 0;
-        MacroFrustumTestsLastFrame = 0;
+        FrustumCandidatesLastFrame = frustumTests;
+        MacroFrustumTestsLastFrame = macroFrustumTests;
         VisibleMacroRegionsLastFrame = visibleMacroRegions;
         CandidateOverflowLastFrame = 0;
         Step4ChunksLastFrame = _candidateScratch.Count;
@@ -2955,7 +2955,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
                 Generation = ++entry.BuildGeneration,
                 PaletteVersion = _paletteVersion,
                 SourceVersion = sourceVersion,
-                BaseVersion = _worldBuildSnapshotBaseVersion,
+                BaseVersion = field.BaseVersion,
                 BuildSurface = buildSurface,
                 BuildCutCap = buildCutCap,
                 CutLayer = cutLayer,
