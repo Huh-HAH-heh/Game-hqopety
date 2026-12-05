@@ -922,7 +922,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     private readonly ConcurrentDictionary<ChunkCoordinate, Chunk> _chunks = new();
     private readonly HashSet<(int X, int Z)> _editedChunkColumns = new();
     private readonly Dictionary<(int X, int Z), ulong> _editedChunkYMasks = new();
-    private readonly Dictionary<(int X, int Z), HashSet<int>> _editedHighChunkYs = new();
+    private readonly Dictionary<(int X, int Z), HashSet<int>> _editedHighSpatialYs = new();
     private readonly Func<int, int, int, int, (int Min, int Max)>? _baseSurfaceRange;
     // The renderer asks for the same XZ macro columns every frame. Cache their
     // coarse height range until the procedural base terrain changes.
@@ -1857,8 +1857,8 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         for (int z = firstMacroZ; z < firstMacroZ + childCount; z++)
         for (int x = firstMacroX; x < firstMacroX + childCount; x++)
         {
-            if (_editedHighChunkYs.TryGetValue((x, z), out HashSet<int>? edited) &&
-                edited.Contains(chunkY))
+            if (_editedHighSpatialYs.TryGetValue((x, z), out HashSet<int>? edited) &&
+                edited.Contains(chunkY / SpatialMacroChunkCount))
                 return true;
         }
 
@@ -1993,7 +1993,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         for (int x = firstMacroX; x < firstMacroX + childCount; x++)
         {
             if (_editedChunkYMasks.ContainsKey((x, z)) ||
-                _editedHighChunkYs.ContainsKey((x, z)))
+                _editedHighSpatialYs.ContainsKey((x, z)))
                 return true;
         }
 
@@ -2195,7 +2195,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
             return false;
 
         return _editedChunkYMasks.ContainsKey((macroX, macroZ)) ||
-            _editedHighChunkYs.ContainsKey((macroX, macroZ));
+            _editedHighSpatialYs.ContainsKey((macroX, macroZ));
     }
 
     public void CopyEditedMacroColumns(List<(int X, int Z)> destination)
@@ -2206,7 +2206,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         foreach (var key in _editedChunkYMasks.Keys)
             destination.Add(key);
 
-        foreach (var key in _editedHighChunkYs.Keys)
+        foreach (var key in _editedHighSpatialYs.Keys)
             if (!_editedChunkYMasks.ContainsKey(key))
                 destination.Add(key);
     }
@@ -2408,7 +2408,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         _chunks.Clear();
         _editedChunkColumns.Clear();
         _editedChunkYMasks.Clear();
-        _editedHighChunkYs.Clear();
+        _editedHighSpatialYs.Clear();
         Version++;
         VoxelBounds bounds = new(0, 0, 0, Width, Height, Depth);
         IncludeHistoryBounds(bounds);
@@ -3745,13 +3745,14 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         int chunkY = key.Y;
         if (chunkY >= 64)
         {
-            if (!_editedHighChunkYs.TryGetValue((macroX, macroZ), out HashSet<int>? highChunks))
+            if (!_editedHighSpatialYs.TryGetValue((macroX, macroZ), out HashSet<int>? highChunks))
             {
                 highChunks = new HashSet<int>();
-                _editedHighChunkYs.Add((macroX, macroZ), highChunks);
+                _editedHighSpatialYs.Add((macroX, macroZ), highChunks);
             }
 
-            highChunks.Add(chunkY);
+            // The high-Y index is grouped at the 6.4 m spatial-cell level.
+            highChunks.Add(chunkY / SpatialMacroChunkCount);
             return;
         }
 
@@ -3763,7 +3764,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     {
         _editedChunkColumns.Clear();
         _editedChunkYMasks.Clear();
-        _editedHighChunkYs.Clear();
+        _editedHighSpatialYs.Clear();
         foreach (ChunkCoordinate key in _chunks.Keys)
             MarkEditedChunk(key);
     }
