@@ -1874,6 +1874,67 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         int lastChunkY = Math.Max(firstChunkY, (maxSurface + ProceduralOverhangHeightVoxels + 1) / ChunkSize);
         return chunkY == 0 || (chunkY >= firstChunkY && chunkY <= lastChunkY);
     }
+    /// <summary>
+    /// Returns potential 6.4 m vertical cells for one 6.4 m horizontal column.
+    /// The first 16 spatial levels are packed into the returned ulong. Each bit
+    /// groups four existing 16-sample edit-brick bands (4 x 1.6 m = 6.4 m).
+    /// Higher levels are queried with HasPotentialVerticalSpatialCell.
+    /// </summary>
+    public ulong GetPotentialVerticalSpatialCellMask(int macroX, int macroZ)
+    {
+        const int storageBandsPerCell = SpatialMacroSize / ChunkSize;
+        const int packedSpatialLevels = 64 / storageBandsPerCell;
+
+        ulong storageMask = GetPotentialVerticalChunkMask(
+            macroX, macroZ, SpatialMacroSize);
+        ulong spatialMask = 0;
+
+        for (int spatialY = 0; spatialY < packedSpatialLevels; spatialY++)
+        {
+            int firstStorageBand = spatialY * storageBandsPerCell;
+            ulong bandMask = (storageMask >> firstStorageBand) &
+                ((1UL << storageBandsPerCell) - 1UL);
+            if (bandMask != 0)
+                spatialMask |= 1UL << spatialY;
+        }
+
+        return spatialMask;
+    }
+
+    /// <summary>
+    /// Checks one 6.4 m vertical spatial cell, including levels above the
+    /// 64-band packed mask. No per-cell storage is allocated.
+    /// </summary>
+    public bool HasPotentialVerticalSpatialCell(int macroX, int macroZ, int spatialY)
+    {
+        if (macroX < 0 || macroZ < 0 || spatialY < 0)
+            return false;
+
+        const int storageBandsPerCell = SpatialMacroSize / ChunkSize;
+        int firstStorageBand = checked(spatialY * storageBandsPerCell);
+
+        if (firstStorageBand < 64)
+        {
+            ulong storageMask = GetPotentialVerticalChunkMask(
+                macroX, macroZ, SpatialMacroSize);
+            int availableBits = Math.Min(storageBandsPerCell, 64 - firstStorageBand);
+            ulong bandMask = (storageMask >> firstStorageBand) &
+                ((1UL << availableBits) - 1UL);
+            if (bandMask != 0)
+                return true;
+        }
+
+        for (int offset = 0; offset < storageBandsPerCell; offset++)
+        {
+            int storageY = firstStorageBand + offset;
+            if (storageY >= 64 &&
+                HasPotentialVerticalChunk(macroX, macroZ, storageY, SpatialMacroSize))
+                return true;
+        }
+
+        return false;
+    }
+
     public ulong GetPotentialVerticalChunkMask(int macroX, int macroZ, int macroCells)
     {
         if (macroX < 0 || macroZ < 0)
