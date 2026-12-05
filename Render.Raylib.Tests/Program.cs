@@ -1704,6 +1704,7 @@ internal static class Program
             static (_, _, _, _) => (-1, -1));
 
         field.CarveSphere(new Vector3(1f, 7f, 1f), 0.35f);
+        field.CarveSphere(new Vector3(20f, 7f, 20f), 0.35f);
         ulong packedMask = field.GetPotentialVerticalSpatialCellMask(0, 0);
         bool lowLevelIndexed =
             (packedMask & (1UL << 1)) != 0 &&
@@ -1711,8 +1712,8 @@ internal static class Program
 
         IVoxelFieldSource localSnapshot =
             field.CreateChunkSnapshot(0, 1, 0, step: 4, cellsPerAxis: 16);
-        bool localEditPresent = localSnapshot.GetDensity(10, 70, 10) < 0f;
-        bool distantEditExcluded = localSnapshot.GetDensity(201, 70, 201) > 0f;
+        bool localEditPresent = localSnapshot.GetDensity(9, 69, 9) < 0f;
+        bool distantEditExcluded = localSnapshot.GetDensity(199, 69, 199) > 0f;
 
         field.ExpandTo(256, 1400, 256);
         field.CarveSphere(new Vector3(1f, 110f, 1f), 0.35f);
