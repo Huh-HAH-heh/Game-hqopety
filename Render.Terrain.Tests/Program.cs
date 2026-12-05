@@ -166,6 +166,10 @@ internal static class Program
 
     private static void ValidateCutSectionPreservesTunnel(SurfacePacket[] packets)
     {
+        // Cut rectangles are greedily merged, so triangle centroids may be far
+        // from a covered point. Test geometric coverage instead of centroid location.
+        Vector3 solidProbe = new(3.2f, 0f, 3.0f);
+        Vector3 tunnelProbe = new(3.2f, 0f, 1.6f);
         bool hasSolidCap = false;
         bool filledTunnelInterior = false;
 
@@ -179,22 +183,35 @@ internal static class Program
                 Vector3 a = vertices[indices[i] - packet.IndexBase];
                 Vector3 b = vertices[indices[i + 1] - packet.IndexBase];
                 Vector3 c = vertices[indices[i + 2] - packet.IndexBase];
-                Vector3 center = (a + b + c) / 3f;
 
-                if (center.X is > 3.0f and < 3.4f &&
-                    center.Z is > 2.8f and < 3.2f)
-                    hasSolidCap = true;
-
-                if (center.X is > 3.0f and < 3.4f &&
-                    center.Z is > 1.3f and < 1.9f)
-                    filledTunnelInterior = true;
+                hasSolidCap |= TriangleContainsPointXZ(solidProbe, a, b, c);
+                filledTunnelInterior |= TriangleContainsPointXZ(tunnelProbe, a, b, c);
             }
         }
 
         Require(hasSolidCap,
-            "The neutral cut builder did not cap solid terrain outside the tunnel.");
+            "The neutral cut builder did not cover solid terrain outside the tunnel.");
         Require(!filledTunnelInterior,
             "The neutral cut builder filled the tunnel opening.");
+    }
+
+    private static bool TriangleContainsPointXZ(
+        Vector3 point,
+        Vector3 a,
+        Vector3 b,
+        Vector3 c)
+    {
+        static float Cross(Vector3 from, Vector3 to, Vector3 point) =>
+            (to.X - from.X) * (point.Z - from.Z) -
+            (to.Z - from.Z) * (point.X - from.X);
+
+        const float epsilon = 1e-5f;
+        float ab = Cross(a, b, point);
+        float bc = Cross(b, c, point);
+        float ca = Cross(c, a, point);
+
+        return (ab >= -epsilon && bc >= -epsilon && ca >= -epsilon) ||
+               (ab <= epsilon && bc <= epsilon && ca <= epsilon);
     }
 
     private static void ValidateSharedHalo(SparseVoxelField field)
