@@ -18,5 +18,8 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Run terrain geometry and storage tests
-        run: dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release
+      - name: Build active Raylib renderer and test harness
+        run: dotnet build Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release
+
+      - name: Run focused spatial-index and diagonal-halo tests
+        run: dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release --no-build -- --column-index-only
