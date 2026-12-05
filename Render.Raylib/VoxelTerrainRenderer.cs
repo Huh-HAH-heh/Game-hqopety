@@ -16,13 +16,12 @@ using SurfacePacket = RimClone.Render.Terrain.SurfacePacket;
 namespace RimClone.Render.Raylib;
 
 /// <summary>
-/// Signed-density volumetric renderer. Temporary acceptance mode builds the
-/// complete field at one fixed sampling step and reuses indexed GPU pages.
-/// Cutaway and adaptive LOD are bypassed until full-world coverage is verified.
+/// Camera-local volumetric renderer. It walks 6.4 m XZ columns, selects dynamic
+/// vertical cells, prepares a 26-cell neighbour halo and builds local 0.4 m
+/// Surface Nets meshes. The GPU page cache retains unchanged geometry.
 /// </summary>
 internal sealed class VoxelTerrainRenderer : IDisposable
 {
-    // Keep mesh ownership local, but dispatch the full visible set as one build batch.
     // One render cell spans one 6.4 m spatial cell at the fixed 0.4 m sample step.
     private const int ChunkCells = SparseVoxelField.SpatialMacroSize / MinimumDetailStep;
     // Requests now hold metadata + one shared immutable field snapshot; density arrays
@@ -369,8 +368,8 @@ internal sealed class VoxelTerrainRenderer : IDisposable
     private readonly List<(GpuPageKey Key, GpuMeshPage Page)> _coarseVisiblePages = new();
     private readonly HashSet<ChunkKey> _coarseCandidateKeys = new();
     private readonly List<GpuPageKey> _inactiveLodPageScratch = new();
-    // One immutable snapshot represents the entire sparse voxel field and is reused
-    // until the field version changes. Per-chunk density buffers are created by workers.
+    // Whole-world snapshot is retained only for the separate cut-surface path.
+    // Ordinary surface builds capture only the requested spatial cell and its halo.
     private IVoxelFieldSource? _worldBuildSnapshot;
     private SparseVoxelField? _snapshotField;
     private long _worldBuildSnapshotVersion = long.MinValue;
@@ -737,8 +736,8 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         EvictInactiveLodChunks();
         CollectCompletedBuilds(field);
 
-        // Only the fixed-step terrain page is uploaded. No fallback, parent,
-        // child or transition LOD meshes participate in this render path.
+        // Only visible spatial cells contribute draw ranges. The 26-neighbour halo
+        // is prepared separately and remains cached without being drawn out of view.
         UploadReadyMeshes();
         RetryPendingGpuUploads();
         UploadDirtyGpuPages();
@@ -2926,8 +2925,8 @@ internal sealed class VoxelTerrainRenderer : IDisposable
             _totalDuplicateRequestAttempts++;
             return;
         }
-        // Queue every visible region before the single batch wake-up. The requests
-        // contain no density buffers; workers allocate only their active inputs.
+        // Queue each visible spatial cell before the single batch wake-up.
+        // Requests retain only a local immutable field snapshot; workers rent density buffers on demand.
         if (_buildQueue.Count >= MaximumPendingMeshJobs)
         {
             // Count one deferred revision, not every per-frame retry while the queue stays full.
