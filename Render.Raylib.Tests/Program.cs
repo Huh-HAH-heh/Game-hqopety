@@ -27,7 +27,8 @@ internal static class Program
         Run("Sparse edit bricks export exact values and presence masks", TestSparseEditBrickExport, ref failures);
         Run("Packed sparse edit atlas round-trips overrides and hash slots", TestPackedSparseEditAtlas, ref failures);
         Run("GPU base-field formula matches the authoritative 10 cm density samples", TestBaseDensityParity, ref failures);
-        Run("Adjacent chunks sample the same shared halo plane", TestSharedHalo, ref failures);
+        Run("Adjacent chunks sample the same shared halo plane, including diagonals", TestSharedHalo, ref failures);
+        Run("6.4 m spatial index groups vertical edit bands and snapshots locally", TestSpatialCellIndex, ref failures);
         Run("10 cm and 20 cm source grids compare geometry cost and feature loss", TestSourceResolutionComparison, ref failures);
         Run("Flat procedural density produces a continuous horizontal surface", TestFlatSurface, ref failures);
         Run("Legacy naive-face baseline emits only exposed cubes", TestNaiveFlatSurface, ref failures);
@@ -741,10 +742,10 @@ internal static class Program
                     continue;
 
                 ushort material = mesh.TriangleMaterials[0];
-                ushort flags = mesh.TriangleFlags[0];
+                ushort surfaceFlags = mesh.TriangleFlags[0];
                 groupsValid &= material is >= 1 and <= groupCount;
                 for (int vertex = 0; vertex < mesh.VertexCount; vertex++)
-                    groupsValid &= mesh.TexCoords2[vertex] == new Vector2(material, flags);
+                    groupsValid &= mesh.TexCoords2[vertex] == new Vector2(material, surfaceFlags);
                 groupsValid &= mesh.Indices.Length == 3 &&
                     mesh.Indices[0] == 0 &&
                     mesh.Indices[1] == 1 &&
@@ -1638,38 +1639,93 @@ internal static class Program
         using TerrainBuildInput xNeighbor = new(field, 2, 1, 1);
         using TerrainBuildInput yNeighbor = new(field, 1, 2, 1);
         using TerrainBuildInput zNeighbor = new(field, 1, 1, 2);
+        using TerrainBuildInput xyNeighbor = new(field, 2, 2, 1);
+        using TerrainBuildInput xzNeighbor = new(field, 2, 1, 2);
+        using TerrainBuildInput yzNeighbor = new(field, 1, 2, 2);
+        using TerrainBuildInput xyzNeighbor = new(field, 2, 2, 2);
         center.CaptureAll();
         xNeighbor.CaptureAll();
         yNeighbor.CaptureAll();
         zNeighbor.CaptureAll();
+        xyNeighbor.CaptureAll();
+        xzNeighbor.CaptureAll();
+        yzNeighbor.CaptureAll();
+        xyzNeighbor.CaptureAll();
 
         int xMismatches = 0;
         int yMismatches = 0;
         int zMismatches = 0;
+        int diagonalMismatches = 0;
 
         for (int b = -1; b <= 65; b++)
         for (int a = -1; a <= 65; a++)
         {
-            if (MathF.Abs(
-                center.GetDensity(64, a, b) -
+            if (MathF.Abs(center.GetDensity(64, a, b) -
                 xNeighbor.GetDensity(0, a, b)) > 1e-6f)
                 xMismatches++;
 
-            if (MathF.Abs(
-                center.GetDensity(a, 64, b) -
+            if (MathF.Abs(center.GetDensity(a, 64, b) -
                 yNeighbor.GetDensity(a, 0, b)) > 1e-6f)
                 yMismatches++;
 
-            if (MathF.Abs(
-                center.GetDensity(a, b, 64) -
+            if (MathF.Abs(center.GetDensity(a, b, 64) -
                 zNeighbor.GetDensity(a, b, 0)) > 1e-6f)
                 zMismatches++;
+
+            if (MathF.Abs(center.GetDensity(64, 64, b) -
+                xyNeighbor.GetDensity(0, 0, b)) > 1e-6f)
+                diagonalMismatches++;
+
+            if (MathF.Abs(center.GetDensity(64, a, 64) -
+                xzNeighbor.GetDensity(0, a, 0)) > 1e-6f)
+                diagonalMismatches++;
+
+            if (MathF.Abs(center.GetDensity(a, 64, 64) -
+                yzNeighbor.GetDensity(a, 0, 0)) > 1e-6f)
+                diagonalMismatches++;
         }
 
-        int mismatches = xMismatches + yMismatches + zMismatches;
+        if (MathF.Abs(center.GetDensity(64, 64, 64) -
+            xyzNeighbor.GetDensity(0, 0, 0)) > 1e-6f)
+            diagonalMismatches++;
+
+        int mismatches = xMismatches + yMismatches + zMismatches + diagonalMismatches;
         return (
             mismatches == 0,
-            $"shared halo mismatches X={xMismatches} Y={yMismatches} Z={zMismatches}");
+            $"halo mismatches X={xMismatches} Y={yMismatches} Z={zMismatches} diagonal={diagonalMismatches}");
+    }
+
+    private static (bool Passed, string Detail) TestSpatialCellIndex()
+    {
+        SparseVoxelField field = new(
+            256, 256, 256,
+            static (_, _, _) => 1f,
+            static (_, _, _) => (ushort)1,
+            static (_, _, _, _) => (-1, -1));
+
+        field.CarveSphere(new Vector3(1f, 7f, 1f), 0.35f);
+        ulong packedMask = field.GetPotentialVerticalSpatialCellMask(0, 0);
+        bool lowLevelIndexed =
+            (packedMask & (1UL << 1)) != 0 &&
+            (packedMask & 1UL) == 0;
+
+        IVoxelFieldSource localSnapshot =
+            field.CreateChunkSnapshot(0, 1, 0, step: 4, cellsPerAxis: 16);
+        bool localEditPresent = localSnapshot.GetDensity(10, 70, 10) < 0f;
+        bool distantEditExcluded = localSnapshot.GetDensity(201, 70, 201) > 0f;
+
+        field.ExpandTo(256, 1400, 256);
+        field.CarveSphere(new Vector3(1f, 110f, 1f), 0.35f);
+        bool highLevelIndexed =
+            field.HasPotentialVerticalSpatialCell(0, 0, 17) &&
+            !field.HasPotentialVerticalSpatialCell(0, 0, 16);
+
+        bool passed = lowLevelIndexed && localEditPresent &&
+            distantEditExcluded && highLevelIndexed;
+        return (
+            passed,
+            $"lowMask=0x{packedMask:X} localEdit={localEditPresent} " +
+            $"distantExcluded={distantEditExcluded} highY={highLevelIndexed}");
     }
 
     private static (bool Passed, string Detail) TestFlatSurface()
