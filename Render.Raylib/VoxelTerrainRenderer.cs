@@ -23,7 +23,8 @@ namespace RimClone.Render.Raylib;
 internal sealed class VoxelTerrainRenderer : IDisposable
 {
     // Keep mesh ownership local, but dispatch the full visible set as one build batch.
-    private const int ChunkCells = VoxelChunkBuildInput.DefaultCellsPerAxis * 2;
+    // One render cell spans one 6.4 m spatial cell at the fixed 0.4 m sample step.
+    private const int ChunkCells = SparseVoxelField.SpatialMacroSize / MinimumDetailStep;
     // Requests now hold metadata + one shared immutable field snapshot; density arrays
     // are rented only by active workers, so the queue can cover the whole visible set.
     private const int MaximumPendingMeshJobs = 4096;
@@ -403,6 +404,9 @@ internal sealed class VoxelTerrainRenderer : IDisposable
     private long[] _detailCoverageVolumes = new long[256];
     private bool[] _detailCoverageReady = new bool[256];
     private readonly List<(Candidate Candidate, ChunkEntry Entry)> _candidateEntriesScratch = new();
+    private readonly List<Candidate> _neighborCandidateScratch = new();
+    private readonly List<(Candidate Candidate, ChunkEntry Entry)> _neighborEntriesScratch = new();
+    private readonly HashSet<ChunkKey> _neighborCandidateKeys = new();
     private readonly List<Candidate> _transitionCandidateScratch = new();
     private readonly List<(Candidate Candidate, ChunkEntry Entry)> _transitionEntriesScratch = new();
     private readonly HashSet<ChunkKey> _transitionCandidateKeys = new();
@@ -640,13 +644,9 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         ArgumentNullException.ThrowIfNull(field);
         EnsureFieldSubscription(field);
 
-        // Cutaway and adaptive LOD are intentionally disabled while validating
-        // full-world coverage. Every field chunk uses the same fixed sampling step.
+        // Fixed 0.4 m density sampling; candidate discovery is camera-local.
         _ = cutEnabled;
         _ = cutHeightMeters;
-        _ = viewportWidth;
-        _ = viewportHeight;
-        _ = maximumViewDistanceMeters;
 
         _displayStep = FixedRenderStep;
         _renderStep = FixedRenderStep;
@@ -685,12 +685,16 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         int macroFrustumTests = 0;
         int visibleMacroRegions = 0;
 
-        // CollectVisibleCandidates enumerates the complete field bounds. Camera
-        // distance is used only to prioritize nearby builds, never to cull chunks.
+        // Walk only horizontal cells intersecting the camera frustum, then
+        // inspect their dynamic vertical index. Visible cells are kept separate
+        // from their one-cell 26-neighbour preparation halo.
         _candidateScratch.Clear();
         CollectVisibleCandidates(
             field,
             camera,
+            viewportWidth,
+            viewportHeight,
+            maximumViewDistanceMeters,
             FixedRenderStep,
             _candidateScratch,
             ref frustumTests,
@@ -699,18 +703,34 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         _candidateScratch.Sort(static (a, b) =>
             a.DistanceSquared.CompareTo(b.DistanceSquared));
 
+        _visibleCandidateKeys.Clear();
         PrepareCandidateEntries(
             field,
             _candidateScratch,
             _candidateEntriesScratch,
             _visibleCandidateKeys);
 
+        CollectNeighborCandidates(
+            field,
+            _candidateScratch,
+            FixedRenderStep,
+            _neighborCandidateScratch,
+            _neighborCandidateKeys,
+            _visibleCandidateKeys);
+        _neighborCandidateScratch.Sort(static (a, b) =>
+            a.DistanceSquared.CompareTo(b.DistanceSquared));
+        PrepareCandidateEntries(
+            field,
+            _neighborCandidateScratch,
+            _neighborEntriesScratch,
+            keys: null);
+
         CancelUnseenBuilds();
         SignalBuildWorkers();
 
         FrustumCandidatesLastFrame = 0;
         MacroFrustumTestsLastFrame = 0;
-        VisibleMacroRegionsLastFrame = _candidateScratch.Count;
+        VisibleMacroRegionsLastFrame = visibleMacroRegions;
         CandidateOverflowLastFrame = 0;
         Step4ChunksLastFrame = _candidateScratch.Count;
 
@@ -755,8 +775,9 @@ internal sealed class VoxelTerrainRenderer : IDisposable
             long gpuPhysicalBytes = EstimateGpuPayloadBytes(gpuPhysicalVertices, gpuPhysicalIndices);
             long gpuFreeBytes = EstimateGpuPayloadBytes(freeVertices, freeIndices);
             string summary =
-                $"mode=fixed step={FixedRenderStep} candidates={_candidateScratch.Count} " +
-                $"cached={_chunks.Count} pending={_buildQueue.Count} " +
+                $"mode=column-grid cell={SparseVoxelField.SpatialMacroSize * SparseVoxelField.VoxelSizeMeters:0.0}m step={FixedRenderStep} " +
+                $"visibleCells={_candidateScratch.Count} neighborCells={_neighborCandidateScratch.Count} " +
+                $"columns={macroFrustumTests} frustumTests={frustumTests} cached={_chunks.Count} pending={_buildQueue.Count} " +
                 $"gpuVReserved={gpuLiveVertices / 1_000_000d:0.0}/{gpuPhysicalVertices / 1_000_000d:0.0}M " +
                 $"gpuVFree={freeVertices / 1_000_000d:0.0}M largest={largestFreeVertexRange / 1_000_000d:0.000}M ranges={vertexFreeRanges} " +
                 $"gpuIReserved={gpuLiveIndices / 1_000_000d:0.0}/{gpuPhysicalIndices / 1_000_000d:0.0}M " +
@@ -832,8 +853,8 @@ internal sealed class VoxelTerrainRenderer : IDisposable
             long physicalGpuBytes = EstimateGpuPayloadBytes(physicalVertices, physicalIndices);
             _logger.Write(RenderLogMode.FrameSummary, "VOXEL_FRAME",
                 $"elapsedMs={Stopwatch.GetElapsedTime(frameStarted).TotalMilliseconds:0.000} " +
-                $"mode=fixed step={FixedRenderStep} " +
-                $"candidates={_candidateScratch.Count} visible={VisibleChunksLastFrame} " +
+                $"mode=column-grid cell={SparseVoxelField.SpatialMacroSize * SparseVoxelField.VoxelSizeMeters:0.0}m step={FixedRenderStep} " +
+                $"visibleCells={_candidateScratch.Count} neighbors={_neighborCandidateScratch.Count} visible={VisibleChunksLastFrame} " +
                 $"draws={DrawCallsLastFrame} cache={_chunks.Count} " +
                 $"rebuilt={RebuiltChunks} uploadsFrame={GpuUploadsLastFrame} buildQueue={PendingMeshJobs} " +
                 $"gpuVertices={actualVertices}/{reservedVertices}/{physicalVertices} " +
@@ -2391,6 +2412,9 @@ internal sealed class VoxelTerrainRenderer : IDisposable
     private void CollectVisibleCandidates(
         SparseVoxelField field,
         Camera3D camera,
+        int viewportWidth,
+        int viewportHeight,
+        float maximumViewDistanceMeters,
         int renderStep,
         List<Candidate> candidates,
         ref int frustumTests,
@@ -2398,46 +2422,256 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         ref int visibleMacroRegions)
     {
         candidates.Clear();
-        int chunkSpan = ChunkCells * renderStep;
-        float voxelSize = SparseVoxelField.VoxelSizeMeters;
-        Vector3 cameraPosition = camera.Position;
-
-        int chunksX = DivideRoundUp(field.Width, chunkSpan);
-        int chunksY = DivideRoundUp(field.Height, chunkSpan);
-        int chunksZ = DivideRoundUp(field.Depth, chunkSpan);
-        if (chunksX <= 0 || chunksY <= 0 || chunksZ <= 0)
-            return;
-
-        for (int y = 0; y < chunksY; y++)
-        for (int z = 0; z < chunksZ; z++)
-        for (int x = 0; x < chunksX; x++)
-        {
-            int originX = x * chunkSpan;
-            int originY = y * chunkSpan;
-            int originZ = z * chunkSpan;
-            int sizeX = Math.Min(chunkSpan, field.Width - originX);
-            int sizeY = Math.Min(chunkSpan, field.Height - originY);
-            int sizeZ = Math.Min(chunkSpan, field.Depth - originZ);
-
-            Vector3 center = new(
-                (originX + sizeX * 0.5f) * voxelSize,
-                (originY + sizeY * 0.5f) * voxelSize,
-                (originZ + sizeZ * 0.5f) * voxelSize);
-            float halfX = sizeX * voxelSize * 0.5f;
-            float halfY = sizeY * voxelSize * 0.5f;
-            float halfZ = sizeZ * voxelSize * 0.5f;
-            float radius = MathF.Sqrt(
-                halfX * halfX + halfY * halfY + halfZ * halfZ);
-
-            candidates.Add(new Candidate(
-                new ChunkKey(x, y, z, renderStep),
-                center, radius,
-                Vector3.DistanceSquared(center, cameraPosition)));
-        }
-
-        visibleMacroRegions = candidates.Count;
         frustumTests = 0;
         macroFrustumTests = 0;
+        visibleMacroRegions = 0;
+
+        int cellSpan = checked(ChunkCells * renderStep);
+        float cellMeters = cellSpan * SparseVoxelField.VoxelSizeMeters;
+        int cellsX = DivideRoundUp(field.Width, cellSpan);
+        int cellsY = DivideRoundUp(field.Height, cellSpan);
+        int cellsZ = DivideRoundUp(field.Depth, cellSpan);
+        if (cellsX <= 0 || cellsY <= 0 || cellsZ <= 0)
+            return;
+
+        Vector3 forward = camera.Target - camera.Position;
+        if (forward.LengthSquared() < 0.000001f)
+            forward = -Vector3.UnitY;
+        else
+            forward = Vector3.Normalize(forward);
+
+        Vector3 cameraUp = camera.Up;
+        if (cameraUp.LengthSquared() < 0.000001f)
+            cameraUp = Vector3.UnitY;
+        else
+            cameraUp = Vector3.Normalize(cameraUp);
+
+        Vector3 right = Vector3.Cross(forward, cameraUp);
+        if (right.LengthSquared() < 0.000001f)
+            right = Vector3.UnitX;
+        else
+            right = Vector3.Normalize(right);
+        Vector3 up = Vector3.Normalize(Vector3.Cross(right, forward));
+
+        float fovY = float.IsFinite(camera.FovY)
+            ? Math.Clamp(camera.FovY, 1f, 175f)
+            : 45f;
+        float tanVertical = MathF.Tan(fovY * (MathF.PI / 360f));
+        float aspect = Math.Max(1, viewportWidth) / (float)Math.Max(1, viewportHeight);
+        float tanHorizontal = tanVertical * aspect;
+
+        float worldWidth = field.Width * SparseVoxelField.VoxelSizeMeters;
+        float worldHeight = field.Height * SparseVoxelField.VoxelSizeMeters;
+        float worldDepth = field.Depth * SparseVoxelField.VoxelSizeMeters;
+        float worldDiagonal = MathF.Sqrt(
+            worldWidth * worldWidth +
+            worldHeight * worldHeight +
+            worldDepth * worldDepth);
+        float maxDistance = float.IsFinite(maximumViewDistanceMeters) &&
+            maximumViewDistanceMeters > 0f
+                ? MathF.Min(maximumViewDistanceMeters, worldDiagonal)
+                : worldDiagonal;
+        maxDistance = MathF.Max(maxDistance, cellMeters);
+
+        // Project the far plane into XZ. The camera position plus its four far
+        // corners conservatively bound the horizontal footprint of the frustum.
+        Vector3 farCenter = camera.Position + forward * maxDistance;
+        float farHalfWidth = maxDistance * tanHorizontal;
+        float farHalfHeight = maxDistance * tanVertical;
+        Vector3 c0 = farCenter - right * farHalfWidth - up * farHalfHeight;
+        Vector3 c1 = farCenter + right * farHalfWidth - up * farHalfHeight;
+        Vector3 c2 = farCenter - right * farHalfWidth + up * farHalfHeight;
+        Vector3 c3 = farCenter + right * farHalfWidth + up * farHalfHeight;
+
+        float minWorldX = MathF.Min(camera.Position.X,
+            MathF.Min(MathF.Min(c0.X, c1.X), MathF.Min(c2.X, c3.X))) - cellMeters;
+        float maxWorldX = MathF.Max(camera.Position.X,
+            MathF.Max(MathF.Max(c0.X, c1.X), MathF.Max(c2.X, c3.X))) + cellMeters;
+        float minWorldZ = MathF.Min(camera.Position.Z,
+            MathF.Min(MathF.Min(c0.Z, c1.Z), MathF.Min(c2.Z, c3.Z))) - cellMeters;
+        float maxWorldZ = MathF.Max(camera.Position.Z,
+            MathF.Max(MathF.Max(c0.Z, c1.Z), MathF.Max(c2.Z, c3.Z))) + cellMeters;
+
+        int minCellX = Math.Clamp((int)MathF.Floor(minWorldX / cellMeters), 0, cellsX - 1);
+        int maxCellX = Math.Clamp((int)MathF.Floor(maxWorldX / cellMeters), 0, cellsX - 1);
+        int minCellZ = Math.Clamp((int)MathF.Floor(minWorldZ / cellMeters), 0, cellsZ - 1);
+        int maxCellZ = Math.Clamp((int)MathF.Floor(maxWorldZ / cellMeters), 0, cellsZ - 1);
+        if (maxCellX < minCellX || maxCellZ < minCellZ)
+            return;
+
+        float halfCell = cellMeters * 0.5f;
+        float radius = MathF.Sqrt(3f) * halfCell;
+        float radiusVertical = radius * MathF.Sqrt(1f + tanVertical * tanVertical);
+        float radiusHorizontal = radius * MathF.Sqrt(1f + tanHorizontal * tanHorizontal);
+        float nearDistance = 0.05f;
+
+        for (int z = minCellZ; z <= maxCellZ; z++)
+        for (int x = minCellX; x <= maxCellX; x++)
+        {
+            macroFrustumTests++;
+            ulong verticalMask = field.GetPotentialVerticalSpatialCellMask(x, z);
+            bool columnAdded = false;
+
+            for (int y = 0; y < Math.Min(cellsY, 16); y++)
+            {
+                if ((verticalMask & (1UL << y)) == 0)
+                    continue;
+
+                frustumTests++;
+                if (!TryAddVisibleSpatialCell(
+                    field, camera.Position, forward, right, up,
+                    tanVertical, tanHorizontal, nearDistance, maxDistance,
+                    radiusVertical, radiusHorizontal,
+                    x, y, z, renderStep, cellSpan, halfCell, radius, candidates))
+                    continue;
+
+                columnAdded = true;
+            }
+
+            for (int y = 16; y < cellsY; y++)
+            {
+                if (!field.HasPotentialVerticalSpatialCell(x, z, y))
+                    continue;
+
+                frustumTests++;
+                if (!TryAddVisibleSpatialCell(
+                    field, camera.Position, forward, right, up,
+                    tanVertical, tanHorizontal, nearDistance, maxDistance,
+                    radiusVertical, radiusHorizontal,
+                    x, y, z, renderStep, cellSpan, halfCell, radius, candidates))
+                    continue;
+
+                columnAdded = true;
+            }
+
+            if (columnAdded)
+                visibleMacroRegions++;
+        }
+    }
+
+    private static bool TryAddVisibleSpatialCell(
+        SparseVoxelField field,
+        Vector3 cameraPosition,
+        Vector3 forward,
+        Vector3 right,
+        Vector3 up,
+        float tanVertical,
+        float tanHorizontal,
+        float nearDistance,
+        float maxDistance,
+        float radiusVertical,
+        float radiusHorizontal,
+        int cellX,
+        int cellY,
+        int cellZ,
+        int renderStep,
+        int cellSpan,
+        float halfCell,
+        float radius,
+        List<Candidate> candidates)
+    {
+        int originX = cellX * cellSpan;
+        int originY = cellY * cellSpan;
+        int originZ = cellZ * cellSpan;
+        if (originX >= field.Width || originY >= field.Height || originZ >= field.Depth)
+            return false;
+
+        int sizeX = Math.Min(cellSpan, field.Width - originX);
+        int sizeY = Math.Min(cellSpan, field.Height - originY);
+        int sizeZ = Math.Min(cellSpan, field.Depth - originZ);
+        Vector3 center = new(
+            (originX + sizeX * 0.5f) * SparseVoxelField.VoxelSizeMeters,
+            (originY + sizeY * 0.5f) * SparseVoxelField.VoxelSizeMeters,
+            (originZ + sizeZ * 0.5f) * SparseVoxelField.VoxelSizeMeters);
+
+        Vector3 relative = center - cameraPosition;
+        float depth = Vector3.Dot(relative, forward);
+        if (depth + radius < nearDistance || depth - radius > maxDistance)
+            return false;
+
+        float vertical = MathF.Abs(Vector3.Dot(relative, up));
+        if (vertical > MathF.Max(0f, depth) * tanVertical + radiusVertical)
+            return false;
+
+        float horizontal = MathF.Abs(Vector3.Dot(relative, right));
+        if (horizontal > MathF.Max(0f, depth) * tanHorizontal + radiusHorizontal)
+            return false;
+
+        float halfX = sizeX * SparseVoxelField.VoxelSizeMeters * 0.5f;
+        float halfY = sizeY * SparseVoxelField.VoxelSizeMeters * 0.5f;
+        float halfZ = sizeZ * SparseVoxelField.VoxelSizeMeters * 0.5f;
+        float boundsRadius = MathF.Sqrt(halfX * halfX + halfY * halfY + halfZ * halfZ);
+
+        candidates.Add(new Candidate(
+            new ChunkKey(cellX, cellY, cellZ, renderStep),
+            center,
+            boundsRadius,
+            Vector3.DistanceSquared(center, cameraPosition)));
+        return true;
+    }
+
+    private void CollectNeighborCandidates(
+        SparseVoxelField field,
+        List<Candidate> visible,
+        int renderStep,
+        List<Candidate> neighbors,
+        HashSet<ChunkKey> neighborKeys,
+        HashSet<ChunkKey> visibleKeys)
+    {
+        neighbors.Clear();
+        neighborKeys.Clear();
+
+        int cellSpan = checked(ChunkCells * renderStep);
+        int cellsX = DivideRoundUp(field.Width, cellSpan);
+        int cellsY = DivideRoundUp(field.Height, cellSpan);
+        int cellsZ = DivideRoundUp(field.Depth, cellSpan);
+
+        foreach (Candidate source in visible)
+        {
+            ChunkKey origin = source.Key;
+            for (int dy = -1; dy <= 1; dy++)
+            for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                if ((dx | dy | dz) == 0)
+                    continue;
+
+                int x = origin.X + dx;
+                int y = origin.Y + dy;
+                int z = origin.Z + dz;
+                if ((uint)x >= (uint)cellsX ||
+                    (uint)y >= (uint)cellsY ||
+                    (uint)z >= (uint)cellsZ)
+                    continue;
+
+                ChunkKey key = new(x, y, z, renderStep);
+                if (visibleKeys.Contains(key) || !neighborKeys.Add(key))
+                    continue;
+                if (!field.HasPotentialVerticalSpatialCell(x, z, y))
+                    continue;
+
+                int originX = x * cellSpan;
+                int originY = y * cellSpan;
+                int originZ = z * cellSpan;
+                int sizeX = Math.Min(cellSpan, field.Width - originX);
+                int sizeY = Math.Min(cellSpan, field.Height - originY);
+                int sizeZ = Math.Min(cellSpan, field.Depth - originZ);
+                Vector3 center = new(
+                    (originX + sizeX * 0.5f) * SparseVoxelField.VoxelSizeMeters,
+                    (originY + sizeY * 0.5f) * SparseVoxelField.VoxelSizeMeters,
+                    (originZ + sizeZ * 0.5f) * SparseVoxelField.VoxelSizeMeters);
+
+                float halfX = sizeX * SparseVoxelField.VoxelSizeMeters * 0.5f;
+                float halfY = sizeY * SparseVoxelField.VoxelSizeMeters * 0.5f;
+                float halfZ = sizeZ * SparseVoxelField.VoxelSizeMeters * 0.5f;
+                float radius = MathF.Sqrt(
+                    halfX * halfX + halfY * halfY + halfZ * halfZ);
+
+                neighbors.Add(new Candidate(
+                    key, center, radius,
+                    Vector3.DistanceSquared(center, source.Center)));
+            }
+        }
     }
 
     private void UpdateRenderStep(SparseVoxelField field, Camera3D camera, int viewportHeight)
@@ -2708,8 +2942,9 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         CancellationTokenSource? cancellation = null;
         try
         {
-            IVoxelFieldSource source = GetWorldBuildSnapshot(field);
-            long sourceVersion = _worldBuildSnapshotVersion;
+            IVoxelFieldSource source = field.CreateChunkSnapshot(
+                key.X, key.Y, key.Z, key.Step, ChunkCells);
+            long sourceVersion = field.Version;
             cancellation = new CancellationTokenSource();
 
             BuildRequest request = new()
@@ -2737,7 +2972,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
             _totalBuildRequests++;
             if (_logger.IsEnabled(RenderLogMode.Detailed))
                 _logger.Write(RenderLogMode.Detailed, "MESH_BUILD_REQUEST",
-                    $"chunk=({key.X},{key.Y},{key.Z}) snapshot=world step={key.Step} generation={request.Generation} revision={request.RequestRevision} source={request.SourceVersion} base={request.BaseVersion} palette={request.PaletteVersion} cut={cutLayer} queued={_buildQueue.Count}");
+                    $"cell=({key.X},{key.Y},{key.Z}) snapshot=local step={key.Step} generation={request.Generation} revision={request.RequestRevision} source={request.SourceVersion} base={request.BaseVersion} palette={request.PaletteVersion} cut={cutLayer} queued={_buildQueue.Count}");
         }
         catch (Exception exception)
         {
