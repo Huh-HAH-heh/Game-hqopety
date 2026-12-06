@@ -28,6 +28,21 @@ internal static class Program
             return failures == 0 ? 0 : 1;
         }
 
+        if (Array.Exists(args, static arg =>
+            string.Equals(arg, "--resolution-contract-only", StringComparison.Ordinal)))
+        {
+            Run("World, render, storage and navigation resolutions are consistent", TestNativeResolutionContract, ref failures);
+            Run("Detached fragments use native source sampling and preserve 16-bit materials", TestDetachedFragmentMeshing, ref failures);
+            Run("Adjacent spatial cells share cardinal and diagonal halo samples", TestSharedHalo, ref failures);
+            Run("6.4 m spatial index groups vertical edits and captures local snapshots", TestSpatialCellIndex, ref failures);
+            Run("Source-resolution comparison retains thin feature checks", TestSourceResolutionComparison, ref failures);
+            Console.WriteLine();
+            Console.WriteLine($"RESOLUTION CONTRACT RESULT: {(failures == 0 ? "PASS" : "FAIL")} | failed={failures}");
+            return failures == 0 ? 0 : 1;
+        }
+
+        Run("World, render, storage and navigation resolutions are consistent", TestNativeResolutionContract, ref failures);
+        Run("Detached fragments use native source sampling and preserve 16-bit materials", TestDetachedFragmentMeshing, ref failures);
         Run("Chunk input captures a flat 67^3 density window", TestDensityCapture, ref failures);
         Run("Base surface snapshot copies exact height and material anchors", TestBaseSurfaceCopy, ref failures);
         Run("Neutral material packets adapt into shared-vertex Raylib material groups", TestSurfacePacketMaterialAdapter, ref failures);
@@ -77,6 +92,117 @@ internal static class Program
         {
             failures++;
             Console.WriteLine($"[FAIL] {name}: {exception}");
+        }
+    }
+
+    private static (bool Passed, string Detail) TestNativeResolutionContract()
+    {
+        using WorldMap world = new(regionsX: 1, regionsY: 1, layerCount: 20);
+
+        bool pitchMatches =
+            SparseVoxelField.SamplesPerMeter == 10 &&
+            MathF.Abs(SparseVoxelField.VoxelSizeMeters - 0.1f) < 0.000001f &&
+            WorldMap.HeightUnitsPerMeter == SparseVoxelField.SamplesPerMeter &&
+            WorldMap.LayerHeightUnits == 1;
+
+        bool worldDimensionsMatch =
+            world.Voxels.Width == world.TileWidth * SparseVoxelField.SamplesPerMeter &&
+            world.Voxels.Depth == world.TileHeight * SparseVoxelField.SamplesPerMeter &&
+            world.Voxels.Height == world.LayerCount;
+
+        bool rendererMatchesSource =
+            VoxelTerrainRenderer.FixedRenderStep == 1 &&
+            VoxelTerrainRenderer.ChunkCells == SparseVoxelField.SpatialMacroSize &&
+            VoxelTerrainRenderer.ChunkCells * VoxelTerrainRenderer.FixedRenderStep ==
+                SparseVoxelField.SpatialMacroSize;
+
+        bool navigationIsDerived =
+            VoxelNavigationSystem.CellsPerMeter == 2 &&
+            MathF.Abs(VoxelNavigationSystem.CellSizeMeters - 0.5f) < 0.000001f &&
+            MathF.Abs(
+                VoxelNavigationSystem.CellSizeMeters /
+                SparseVoxelField.VoxelSizeMeters - 5f) < 0.000001f;
+
+        return (
+            pitchMatches && worldDimensionsMatch && rendererMatchesSource && navigationIsDerived,
+            $"source={SparseVoxelField.VoxelSizeMeters:0.000}m samplesPerMeter={SparseVoxelField.SamplesPerMeter} " +
+            $"baseAnchor=1m nav={VoxelNavigationSystem.CellSizeMeters:0.000}m " +
+            $"renderStep={VoxelTerrainRenderer.FixedRenderStep} " +
+            $"renderCell={VoxelTerrainRenderer.ChunkCells * VoxelTerrainRenderer.FixedRenderStep * SparseVoxelField.VoxelSizeMeters:0.0}m " +
+            $"world={world.Voxels.Width}x{world.Voxels.Height}x{world.Voxels.Depth}");
+    }
+
+    private static (bool Passed, string Detail) TestDetachedFragmentMeshing()
+    {
+        DelegateDensityField field = new(
+            32, 16, 16,
+            static (x, y, z) =>
+                x >= 4 && x < 28 &&
+                y >= 2 && y < 14 &&
+                z >= 2 && z < 14
+                    ? 1f
+                    : -1f,
+            materialId: 513);
+
+        VoxelMeshData[] meshes = DynamicVoxelFragmentRenderer.BuildFragmentMeshes(
+            field, new TerrainPalette());
+        try
+        {
+            bool firstChunk = false;
+            bool secondChunk = false;
+            bool validMetadata = meshes.Length > 0;
+            bool validMaterials = meshes.Length > 0;
+            bool validGeometry = meshes.Length > 0;
+
+            foreach (VoxelMeshData mesh in meshes)
+            {
+                SurfacePacketMetadata metadata = mesh.Metadata;
+                firstChunk |= metadata.OriginX == 0;
+                secondChunk |= metadata.OriginX == 16;
+                validMetadata &=
+                    metadata.Step == 1 &&
+                    metadata.CellsPerAxis == SparseVoxelField.ChunkSize &&
+                    metadata.OriginX == metadata.ChunkX * SparseVoxelField.ChunkSize &&
+                    metadata.OriginY == metadata.ChunkY * SparseVoxelField.ChunkSize &&
+                    metadata.OriginZ == metadata.ChunkZ * SparseVoxelField.ChunkSize;
+
+                ReadOnlySpan<ushort> materials = mesh.TriangleMaterials;
+                ReadOnlySpan<ushort> indices = mesh.Indices;
+                ReadOnlySpan<Vector3> vertices = mesh.Vertices;
+                ReadOnlySpan<Vector3> normals = mesh.Normals;
+                validMaterials &= materials.Length == mesh.TriangleCount;
+                for (int i = 0; i < materials.Length; i++)
+                    validMaterials &= materials[i] == 513;
+
+                validGeometry &=
+                    indices.Length == mesh.IndexCount &&
+                    vertices.Length == mesh.VertexCount &&
+                    normals.Length == mesh.VertexCount;
+                for (int i = 0; i < indices.Length; i++)
+                    validGeometry &= indices[i] < vertices.Length;
+                for (int i = 0; i < vertices.Length; i++)
+                {
+                    validGeometry &= float.IsFinite(vertices[i].X) &&
+                        float.IsFinite(vertices[i].Y) &&
+                        float.IsFinite(vertices[i].Z) &&
+                        float.IsFinite(normals[i].X) &&
+                        float.IsFinite(normals[i].Y) &&
+                        float.IsFinite(normals[i].Z);
+                }
+            }
+
+            bool passed =
+                firstChunk && secondChunk &&
+                validMetadata && validMaterials && validGeometry;
+            return (
+                passed,
+                $"meshGroups={meshes.Length} chunks=0/16 " +
+                $"step=1 cellsPerAxis={SparseVoxelField.ChunkSize} " +
+                $"material513={validMaterials} metadata={validMetadata} geometry={validGeometry}");
+        }
+        finally
+        {
+            ReturnMeshData(meshes);
         }
     }
 
@@ -2871,6 +2997,7 @@ internal static class Program
     private sealed class DelegateDensityField : IVoxelFieldSource
     {
         private readonly Func<int, int, int, float> _density;
+        private readonly ushort _materialId;
 
         public int Width { get; }
         public int Height { get; }
@@ -2880,12 +3007,14 @@ internal static class Program
             int width,
             int height,
             int depth,
-            Func<int, int, int, float> density)
+            Func<int, int, int, float> density,
+            ushort materialId = 1)
         {
             Width = width;
             Height = height;
             Depth = depth;
             _density = density;
+            _materialId = materialId;
         }
 
         public float GetDensity(int x, int y, int z)
@@ -2899,7 +3028,7 @@ internal static class Program
         }
 
         public ushort GetMaterialId(int x, int y, int z) =>
-            GetDensity(x, y, z) > 0f ? (ushort)1 : (ushort)0;
+            GetDensity(x, y, z) > 0f ? _materialId : (ushort)0;
     }
 
     private sealed class LinearCutField : IVoxelFieldSource
