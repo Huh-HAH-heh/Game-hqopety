@@ -32,7 +32,10 @@ internal static class Program
             string.Equals(arg, "--resolution-contract-only", StringComparison.Ordinal)))
         {
             Run("World, render, storage and navigation resolutions are consistent", TestNativeResolutionContract, ref failures);
+            Run("Chunk input captures all 10 cm samples with a one-sample halo", TestDensityCapture, ref failures);
+            Run("GPU base-field formula matches the authoritative 10 cm density samples", TestBaseDensityParity, ref failures);
             Run("Detached fragments use native source sampling and preserve 16-bit materials", TestDetachedFragmentMeshing, ref failures);
+            Run("Surface Nets assigns the native shared chunk boundary once", TestChunkBoundarySurface, ref failures);
             Run("Adjacent spatial cells share cardinal and diagonal halo samples", TestSharedHalo, ref failures);
             Run("6.4 m spatial index groups vertical edits and captures local snapshots", TestSpatialCellIndex, ref failures);
             Run("Source-resolution comparison retains thin feature checks", TestSourceResolutionComparison, ref failures);
