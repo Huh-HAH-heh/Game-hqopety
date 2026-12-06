@@ -1,57 +1,50 @@
-# Raylib flat voxel terrain
+# Raylib volumetric terrain renderer
 
-The default application entry point opens the isolated Raylib terrain viewer. The legacy SFML gameplay renderer remains available with \`--legacy-sfml\`.
+The default application entry point opens the Raylib terrain viewer. The legacy SFML gameplay renderer remains available with `--legacy-sfml`.
 
-## Authoritative voxel field
+## Source data and render resolution
 
-\`WorldMap.Voxels\` is the authoritative editable 3D terrain field.
+`WorldMap.Voxels` is the authoritative editable three-dimensional scalar field.
 
-- Native voxel spacing: **0.1 × 0.1 × 0.1 m**.
-- Sparse storage dimensions: **16 × 16 × 16 samples** per edited storage chunk.
-- Fixed render chunk dimensions: **64 × 64 × 64 voxels** (6.4 m per side), all sampled at Step=1.
-- Density: signed distance sampled at voxel centres; positive is solid, negative is air.
-- Material: a separate 16-bit MaterialId per cubic voxel cell. Material zero is air.
-- Storage: sparse edited chunks over a procedural base sampler. The world is not allocated as one dense 3D array.
+- Source density spacing: **0.1 m** on X, Y and Z.
+- Edited storage: sparse adaptive **16³** bricks (1.6 m per side).
+- Procedural base terrain: **1 m horizontal height anchors**, with height stored in decimetre units and interpolated between anchors.
+- Current fixed render sampling: **Step=4**, therefore **0.4 m** between mesh samples on all axes.
+- One render cell: **6.4 m**, represented by 16 intervals per axis at the current step.
+- Cell capture includes a one-sample halo: **19³** density samples.
+- Material IDs are a separate 16-bit channel.
 
-All static terrain chunks use the same **Step=1** sampling resolution. The renderer has no Step=2/4/8/16 tiers, parent/child chunk grid, LOD prewarm or scale-transition stitching. Camera distance changes only which fixed-size chunks are requested and rendered.
+These resolutions are not interchangeable. The source field can store 10 cm edits, but the current surface mesh only evaluates every fourth source sample. Features narrower than roughly 40 cm can disappear or become disconnected after this downsampling. There is currently no low-pass filter before mesh sampling, so aliasing is a known limitation to investigate around narrow cavities, thin walls and exposed terrain edges.
 
-## Greedy surface meshing
+## Surface extraction
 
-\`VoxelChunkMesher\` converts the binary occupancy boundary (\`density > 0\`) into axis-aligned voxel faces.
+The active mesher is **Surface Nets**, not Greedy Meshing.
 
-For each of the three axes it sweeps the 17 boundary planes of a 16³ chunk, builds a 16×16 face mask, and greedily merges adjacent faces when both material ID and normal direction match. A merged rectangle is emitted as one indexed quad: **4 vertices and 6 indices**. Mesh packets are split before reaching the 16-bit index limit.
+It samples the signed density field (`density > 0` is solid), places one interpolated vertex in each mixed-sign sample cell, then connects the four incident cell vertices around sign-changing lattice edges. The result is a smooth triangle surface rather than axis-aligned voxel faces.
 
-A one-sample density halo is captured on every side of each 64³ render region. The render snapshot copies only the sparse 16³ storage chunks touched by that region and its halo. The face-ownership rule assigns a boundary face to the render chunk containing the solid sample, so adjacent render chunks do not duplicate or omit the same face. Greedy geometry is intentionally block-aligned voxel geometry; it is not a smooth interpolated Surface Nets surface. The reduction in triangle count depends on how many coplanar faces can actually merge, so no fixed 10–50× reduction is assumed for every terrain shape.
+Each 6.4 m render cell is built independently with a one-sample halo. The halo supplies neighbouring cell vertices at cell boundaries; a grid-edge ownership rule assigns each quad to one render cell to avoid duplicate or omitted boundary geometry. The focused tests cover shared source samples across face, edge and corner neighbours. They do not prove every possible Surface Nets configuration is watertight.
 
-The mesher is shared by static chunks and detached voxel fragments; both use Step=1 and the same 64³ render-region size.
+## Spatial traversal and worker pipeline
 
-## Flat streaming and worker pipeline
+`VoxelTerrainRenderer` uses a 6.4 m spatial address grid. The renderer:
 
-\`VoxelTerrainRenderer\` uses a single key: \`ChunkKey(X,Y,Z)\`. A chunk is 16³ samples everywhere.
+1. Projects the camera's visible range into a conservative X/Z column rectangle.
+2. Uses the vertical potential-cell index to skip empty columns and levels.
+3. Tests candidate cell bounds against the camera frustum and view distance.
+4. Keeps visible draw candidates separate from the 26-cell neighbour preparation halo.
+5. Captures only the local edit bricks needed by the requested cell and its one-sample halo.
+6. Builds CPU Surface Nets packets on persistent background workers. Workers do not call Raylib/OpenGL.
+7. Accepts completed packets and updates GPU buffers on the render thread.
 
-1. The render thread discovers chunk AABBs intersecting the camera's view radius and frustum.
-2. It copies a small immutable snapshot from the sparse voxel field and enqueues a build request.
-3. Persistent worker threads wait on \`SemaphoreSlim\`, consume \`ConcurrentQueue\` requests and run Greedy Meshing. Workers never call Raylib/OpenGL.
-4. Workers publish CPU mesh packets through a completion queue.
-5. The render thread uploads packets with \`UploadMesh\` and draws the resident GPU meshes.
+This branch uses a fixed 0.4 m render step. Adaptive LOD and cutaway rendering are disabled in this path. The 6.4 m address cell is a spatial/indexing unit, not a requirement to allocate a dense 6.4 m volume.
 
-The queue is bounded to 128 pending jobs. The pool uses 2–6 persistent workers based on the available processor count. GPU uploads remain round-robin, with a 4-mesh / 3 ms per-frame budget shared with detached-fragment meshes. A generation token protects CPU completions; a separate upload generation protects queued GPU packets.
+## Terrain edits and GPU cache
 
-Chunks whose bounds move completely outside the configured view radius are removed from the cache and their GPU meshes are unloaded. Chunks that remain in range are not regenerated merely because the camera moves. Mesh hashes prevent an identical replacement from causing another GPU upload.
+The scalar field remains authoritative for CSG edits, material painting, raycasts and navigation queries. The available edit tools include sphere/capsule/box carve and add, paint, smooth, ramp and plane flattening.
 
-## CUT plane
+When terrain changes, cached render cells whose bounds intersect the edit plus the mesher halo are marked dirty. Unchanged cells keep their GPU mesh. When rebuilt geometry fits the existing indexed GPU ranges, its buffers are updated in place. When topology or capacity changes, only the affected cell's GPU ranges are replaced. This is not yet sub-cell mesh rebuilding: a small edit can still rebuild the affected 6.4 m render cell on the CPU.
 
-The base terrain uses the same GPU clip plane as before. The horizontal cap is now generated at Step=1 and greedily merges adjacent solid cut cells of the same material into flat +Y quads. The cap is offset by 0.006 m to avoid z-fighting. The cut cap is a separate mesh product, so changing the slice does not require rebuilding an unchanged base surface.
-
-The cut plane waits for 8 stable frames before requesting a new cap, avoiding one rebuild for every intermediate slider/key step. CUT cap geometry is generated from the same immutable chunk snapshot and is uploaded only on the render thread.
-
-## Editing and detached fragments
-
-The same authoritative density field backs voxel CSG edits, material painting, raycasts and navigation queries. Available edits include sphere/capsule/box carve and add, paint, smooth, ramp and plane flattening.
-
-Detached components use a bounded pool of at most 16 rigid fragments, 64 Step=1 mesh chunks per body and 32 MiB of fragment snapshots. Fragment bodies receive gravity, angular motion, approximate terrain support and body-to-body contacts. Settled fragments are incrementally merged into the master voxel field; they remain visible until the affected static terrain is current.
-
-This is a bounded first implementation, not a complete rigid-body fracture solver. Stress-based breakage, wall/edge collision and debris cascades are not implemented. Dynamic fragment state is not saved until it has merged into the master field.
+GPU pages keep indexed buffers and retain unchanged geometry. Mesh workers never upload or unload GPU resources.
 
 ## Viewer controls
 
@@ -67,32 +60,49 @@ This is a bounded first implementation, not a complete rigid-body fracture solve
 - **F1 / F2 / C**: focus the lower passage, upper passage or surface cutaway.
 - **Q / E**, **PageUp / PageDown**: move the horizontal cut plane.
 
-The separate Heightmap fallback remains available from the terrain settings. The Voxel mode uses the flat Step=1 renderer directly.
+The separate Heightmap fallback remains available from the terrain settings.
 
 ## Persistence
 
-The Raylib viewer restores edited voxel chunks at startup and autosaves after a short idle period, with a final save on exit. Default file: \`%LOCALAPPDATA%\\RimClone\\voxel-terrain.rvx\`. Override it with \`RIMCLONE_VOXEL_SAVE_PATH\`. The file stores sparse edit chunks and is versioned against a fingerprint of the generated base terrain.
+The Raylib viewer restores edited voxel chunks at startup and autosaves after a short idle period, with a final save on exit. Default file: `%LOCALAPPDATA%\RimClone\voxel-terrain.rvx`. Override it with `RIMCLONE_VOXEL_SAVE_PATH`. The file stores sparse edit chunks and is versioned against a fingerprint of the generated base terrain.
 
-## Diagnostics and tests
+## Diagnostics and logs
 
-The terrain pipeline log is written to \`%LOCALAPPDATA%\\RimClone\\logs\\terrain-pipeline.log\`. Frame summaries report fixed resolution, candidate/visible/cache counts, snapshot and worker time, queue wait, completion delivery, GPU upload time and cumulative upload/unload counts.
+When render logging is enabled, every application run receives its own directory:
 
-Run the CPU mesher checks locally:
+`logs/<timestamp>-p<process>-<id>/`
 
-\`\`\`powershell
-dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj -c Release
-\`\`\`
+The directory contains separate text logs:
 
-The test executable checks shared Step=1 halo samples, Greedy rectangle reduction, material boundaries, flat CUT caps, exact adjacent-chunk surface boundaries and empty-chunk material-capture avoidance.
+- `session.log` — startup, shutdown and configuration.
+- `performance.log` — frame summaries and render-pass timings.
+- `world.log` — world synchronization, visibility and terrain state.
+- `mesh.log` — CPU mesh requests, builds and results.
+- `gpu.log` — GPU uploads, updates, evictions and releases.
+- `errors.log` — errors and their stack traces.
 
-These code-path changes have not yet been benchmarked on target hardware. Triangle reduction and frame rate must be measured using the actual edited terrain and configured view radius; the configured upload budget is not a measured FPS result.
+The default logging mode is `FrameSummary`; `Detailed` and `Trace` remain available when deeper investigation is needed. Detailed categories are rate-limited to avoid flooding the files with repeated events. Logging remains opt-in through the viewer settings.
+
+## Local checks
+
+Focused spatial-index and shared-halo checks:
+
+```powershell
+dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release -- --column-index-only
+```
+
+Full local renderer test harness:
+
+```powershell
+dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release
+```
+
+The branch still has known failures in broader pre-existing adapter-metadata and Surface Nets boundary tests. Passing the focused index/halo tests is not a claim that the full harness passes, nor a replacement for a live GPU visual check on the target machine.
 
 ## Build
 
-From the repository root:
-
-\`\`\`powershell
-dotnet restore .\\RimClone.sln
-dotnet build .\\RimClone.sln --configuration Release
-dotnet run --project .\\App\\App.csproj --configuration Release
-\`\`\`
+```powershell
+dotnet restore .\RimClone.sln
+dotnet build .\RimClone.sln --configuration Release
+dotnet run --project .\App\App.csproj --configuration Release
+```
