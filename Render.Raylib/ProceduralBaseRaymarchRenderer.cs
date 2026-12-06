@@ -535,8 +535,8 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
                     0.02,
                     8.0);
 
-                if (previousBaseDistance > 24.0 &&
-                    previousBaseDistance < 128.0)
+                if (previousBaseDistance > 2.4 * uSamplesPerMeter &&
+                    previousBaseDistance < 12.8 * uSamplesPerMeter)
                 {
                     stepLength = min(stepLength, 1.0 / uSamplesPerMeter);
                 }
