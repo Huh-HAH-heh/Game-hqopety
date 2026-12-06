@@ -1365,7 +1365,13 @@ internal static class Program
                 world.Voxels.Width, world.Voxels.Height, world.Voxels.Depth,
                 worldX, worldY, worldZ);
 
-            float sourceDensity = world.Voxels.GetDensity(x, y, z);
+            // Compare the continuous trilinear field at the exact same world position.
+            // Multiplying a 20 cm centre by 5 samples/m can round a few ulps either
+            // side of the integer lattice coordinate, especially at the far edge.
+            float sourceDensity = world.Voxels.SampleDensity(
+                worldX * SparseVoxelField.SamplesPerMeter - 0.5f,
+                worldY * SparseVoxelField.SamplesPerMeter - 0.5f,
+                worldZ * SparseVoxelField.SamplesPerMeter - 0.5f);
             float error = MathF.Abs(shaderDensity - sourceDensity);
             maximumError = MathF.Max(maximumError, error);
             compared++;
