@@ -1948,9 +1948,9 @@ internal static class Program
             40, 40, 40,
             static (x, y, z) =>
             {
-                float px = (x + 0.5f) * 0.5f;
-                float py = (y + 0.5f) * 0.5f;
-                float pz = (z + 0.5f) * 0.5f;
+                float px = x + 0.5f;
+                float py = y + 0.5f;
+                float pz = z + 0.5f;
 
                 float leftPillar = PositiveBoxSdf(
                     px, py, pz,
