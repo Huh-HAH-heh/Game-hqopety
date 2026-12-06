@@ -29,6 +29,7 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
         uniform vec3 uEditChunkGridSize;
         uniform vec2 uResolution;
         uniform vec3 uWorldSize;
+        uniform float uSamplesPerMeter;
         uniform vec3 uCameraPosition;
         uniform vec3 uCameraTarget;
         uniform vec3 uCameraUp;
@@ -98,7 +99,7 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
                 any(lessThan(voxel, ivec3(0))) ||
                 any(greaterThanEqual(
                     voxel,
-                    ivec3(round(uWorldSize * 10.0)))))
+                    ivec3(round(uWorldSize * uSamplesPerMeter)))))
                 return false;
 
             ivec3 chunk = voxel / 16;
@@ -207,13 +208,13 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
 
         uint SampleMaterialId(vec3 worldPosition)
         {
-            ivec3 voxel = ivec3(floor(worldPosition * 10.0));
+            ivec3 voxel = ivec3(floor(worldPosition * uSamplesPerMeter));
             uint materialId;
             if (TryGetEditedMaterial(voxel, materialId))
                 return materialId;
 
             ivec2 tile = clamp(
-                voxel.xz / 10,
+                voxel.xz / int(uSamplesPerMeter),
                 ivec2(0),
                 textureSize(uBaseSurface, 0) - ivec2(1));
             vec4 packed = texelFetch(uBaseSurface, tile, 0);
@@ -281,7 +282,7 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
 
             float derivativeX = mix(h10 - h00, h11 - h01, blend.y);
             float derivativeZ = mix(h01 - h00, h11 - h10, blend.x);
-            slope = vec2(derivativeX, derivativeZ) * 0.1;
+            slope = vec2(derivativeX, derivativeZ) / uSamplesPerMeter;
         }
 
         float BaseVoxelDensity(
@@ -290,7 +291,7 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             vec2 slope,
             out float baseDistance)
         {
-            ivec3 sampleSize = ivec3(round(uWorldSize * 10.0));
+            ivec3 sampleSize = ivec3(round(uWorldSize * uSamplesPerMeter));
             if (any(lessThan(voxel, ivec3(0))) ||
                 any(greaterThanEqual(voxel, sampleSize)))
             {
@@ -429,8 +430,8 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             if (uCutEnabled != 0 && worldPosition.y > uCutHeight)
                 return -1.0;
 
-            vec3 voxel = worldPosition * 10.0 - vec3(0.5);
-            vec3 sampleSize = uWorldSize * 10.0;
+            vec3 voxel = worldPosition * uSamplesPerMeter - vec3(0.5);
+            vec3 sampleSize = uWorldSize * uSamplesPerMeter;
             if (any(lessThan(voxel, vec3(-1.0))) ||
                 any(greaterThanEqual(voxel, sampleSize)))
                 return -1.0;
@@ -643,6 +644,7 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
     private readonly int _editChunkGridSizeLocation;
     private readonly int _resolutionLocation;
     private readonly int _worldSizeLocation;
+    private readonly int _samplesPerMeterLocation;
     private readonly int _cameraPositionLocation;
     private readonly int _cameraTargetLocation;
     private readonly int _cameraUpLocation;
@@ -681,6 +683,7 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
         _editChunkGridSizeLocation = GetShaderLocation(_shader, "uEditChunkGridSize");
         _resolutionLocation = GetShaderLocation(_shader, "uResolution");
         _worldSizeLocation = GetShaderLocation(_shader, "uWorldSize");
+        _samplesPerMeterLocation = GetShaderLocation(_shader, "uSamplesPerMeter");
         _cameraPositionLocation = GetShaderLocation(_shader, "uCameraPosition");
         _cameraTargetLocation = GetShaderLocation(_shader, "uCameraTarget");
         _cameraUpLocation = GetShaderLocation(_shader, "uCameraUp");
@@ -706,6 +709,7 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             _editChunkGridSizeLocation < 0 ||
             _resolutionLocation < 0 ||
             _worldSizeLocation < 0 ||
+            _samplesPerMeterLocation < 0 ||
             _cameraPositionLocation < 0 ||
             _cameraTargetLocation < 0 ||
             _cameraUpLocation < 0 ||
@@ -813,6 +817,10 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
                 worldMap.Voxels.Height * SparseVoxelField.VoxelSizeMeters,
                 worldMap.TileHeight),
             ShaderUniformDataType.Vec3);
+        SetShaderValue(
+            _shader, _samplesPerMeterLocation,
+            (float)SparseVoxelField.SamplesPerMeter,
+            ShaderUniformDataType.Float);
         SetShaderValue(
             _shader, _editEnabledLocation,
             _editAtlas!.ChunkCount > 0 ? 1 : 0,
