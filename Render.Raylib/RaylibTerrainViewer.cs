@@ -117,7 +117,7 @@ public static class RaylibTerrainViewer
         float maximumCutHeight = Math.Max(
             0f,
             terrain.VerticalWorldExtentMeters -
-            WorldMap.LayerHeightUnits * 0.1f);
+            WorldMap.LayerHeightUnits * SparseVoxelField.VoxelSizeMeters);
         settings.CutawayHeightMeters = Math.Clamp(
             settings.CutawayHeightMeters,
             0f,
@@ -362,7 +362,7 @@ public static class RaylibTerrainViewer
 
                         if (IsKeyPressed(KeyboardKey.F5))
                             voxelBrushRadiusMeters = Math.Max(
-                                0.1f, voxelBrushRadiusMeters - 0.25f);
+                                SparseVoxelField.VoxelSizeMeters, voxelBrushRadiusMeters - 0.25f);
 
                         if (IsKeyPressed(KeyboardKey.F6))
                             voxelBrushRadiusMeters = Math.Min(
@@ -1010,7 +1010,7 @@ public static class RaylibTerrainViewer
                     13f,
                     Color.LightGray));
                 lines.Add((
-                    $"LAST MESH STEP {renderer.VoxelLastBuildStep} ({renderer.VoxelLastBuildStep * 0.1f:0.00} m) | VERTICES {renderer.VoxelLastBuildVertices} | TRIANGLES {renderer.VoxelLastBuildTriangles} | BUILD {renderer.VoxelLastWorkerBuildMilliseconds:0.00} ms | QUEUE {renderer.VoxelLastQueueWaitMilliseconds:0.00} ms | DELIVERY {renderer.VoxelLastResultDeliveryMilliseconds:0.00} ms",
+                    $"LAST MESH STEP {renderer.VoxelLastBuildStep} ({renderer.VoxelLastBuildStep * SparseVoxelField.VoxelSizeMeters:0.00} m) | VERTICES {renderer.VoxelLastBuildVertices} | TRIANGLES {renderer.VoxelLastBuildTriangles} | BUILD {renderer.VoxelLastWorkerBuildMilliseconds:0.00} ms | QUEUE {renderer.VoxelLastQueueWaitMilliseconds:0.00} ms | DELIVERY {renderer.VoxelLastResultDeliveryMilliseconds:0.00} ms",
                     13f,
                     Color.LightGray));
                 lines.Add((
