@@ -14,7 +14,8 @@ namespace Core.Unit;
 public sealed class VoxelNavigationSystem
 {
     public const int CellsPerMeter = 2;
-    public const float CellSizeMeters = 1f / CellsPerMeter;
+    public const int SourceSamplesPerCell = SparseVoxelField.SamplesPerMeter / CellsPerMeter;
+    public const float CellSizeMeters = SourceSamplesPerCell * SparseVoxelField.VoxelSizeMeters;
 
     private const int RegionSizeMeters = 128;
     private const int CellsPerRegion = RegionSizeMeters * CellsPerMeter;
@@ -234,11 +235,11 @@ public sealed class VoxelNavigationSystem
         // already incremented NavigationVersion for this bounded edit.
         _observedNavigationVersion = map.NavigationVersion;
 
-        float minimumX = Math.Max(0, bounds.MinX - 5) * SparseVoxelField.VoxelSizeMeters;
-        float maximumX = Math.Min(map.Voxels.Width, bounds.MaxX + 5) *
+        float minimumX = Math.Max(0, bounds.MinX - SourceSamplesPerCell) * SparseVoxelField.VoxelSizeMeters;
+        float maximumX = Math.Min(map.Voxels.Width, bounds.MaxX + SourceSamplesPerCell) *
             SparseVoxelField.VoxelSizeMeters;
-        float minimumY = Math.Max(0, bounds.MinZ - 5) * SparseVoxelField.VoxelSizeMeters;
-        float maximumY = Math.Min(map.Voxels.Depth, bounds.MaxZ + 5) *
+        float minimumY = Math.Max(0, bounds.MinZ - SourceSamplesPerCell) * SparseVoxelField.VoxelSizeMeters;
+        float maximumY = Math.Min(map.Voxels.Depth, bounds.MaxZ + SourceSamplesPerCell) *
             SparseVoxelField.VoxelSizeMeters;
 
         bool IntersectsEditedArea(RegionKey key)
@@ -500,10 +501,10 @@ public sealed class VoxelNavigationSystem
 
     private static bool RegionHasVoxelEdits(WorldMap map, RegionKey key)
     {
-        int minX = key.X * RegionSizeMeters * 10;
-        int minY = key.Y * RegionSizeMeters * 10;
-        int maxX = Math.Min(map.Voxels.Width, (key.X + 1) * RegionSizeMeters * 10);
-        int maxY = Math.Min(map.Voxels.Depth, (key.Y + 1) * RegionSizeMeters * 10);
+        int minX = key.X * RegionSizeMeters * SparseVoxelField.SamplesPerMeter;
+        int minY = key.Y * RegionSizeMeters * SparseVoxelField.SamplesPerMeter;
+        int maxX = Math.Min(map.Voxels.Width, (key.X + 1) * RegionSizeMeters * SparseVoxelField.SamplesPerMeter);
+        int maxY = Math.Min(map.Voxels.Depth, (key.Y + 1) * RegionSizeMeters * SparseVoxelField.SamplesPerMeter);
         return minX < maxX && minY < maxY &&
             map.Voxels.HasEditsInArea(minX, maxX - 1, minY, maxY - 1);
     }
