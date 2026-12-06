@@ -26,3 +26,9 @@ jobs:
 
       - name: Run complete Raylib CPU geometry suite
         run: dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release --no-build
+
+      - name: Build complete game application
+        run: dotnet build App/App.csproj --configuration Release
+
+      - name: Run neutral terrain core tests
+        run: dotnet run --project Render.Terrain.Tests/Render.Terrain.Tests.csproj --configuration Release
