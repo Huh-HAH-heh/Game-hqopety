@@ -46,7 +46,7 @@ public sealed class TerrainRenderSnapshot
 
     public int CutawayLayer { get; private set; } = -1;
     public float CutawayHeightMeters =>
-        CutawayLayer * WorldMap.LayerHeightUnits * 0.1f;
+        CutawayLayer * WorldMap.LayerHeightUnits * SparseVoxelField.VoxelSizeMeters;
     public bool CutawayEnabled { get; private set; }
 
     internal long[] SourceRegionVersions => _sourceRegionVersions;
@@ -67,7 +67,7 @@ public sealed class TerrainRenderSnapshot
         StorageRegionSize = TerrainRegion.TilesPerSide;
         LayerCount = worldMap.LayerCount;
         VerticalWorldExtentMeters =
-            LayerCount * WorldMap.LayerHeightUnits * 0.1f;
+            LayerCount * WorldMap.LayerHeightUnits * SparseVoxelField.VoxelSizeMeters;
 
         if (StorageRegionSize % RegionSize != 0)
         {
@@ -276,7 +276,7 @@ public sealed class TerrainRenderSnapshot
                 int topLayer = Math.Clamp(
                     (int)MathF.Round(
                         _heightsMeters[snapshotIndex] /
-                            (WorldMap.LayerHeightUnits * 0.1f),
+                            (WorldMap.LayerHeightUnits * SparseVoxelField.VoxelSizeMeters),
                         MidpointRounding.AwayFromZero),
                     0,
                     LayerCount);
@@ -339,7 +339,7 @@ public sealed class TerrainRenderSnapshot
         int filledLayers = Math.Clamp(
             (int)MathF.Round(
                 _heightsMeters[index] /
-                (WorldMap.LayerHeightUnits * 0.1f)),
+                (WorldMap.LayerHeightUnits * SparseVoxelField.VoxelSizeMeters)),
             0,
             LayerCount);
         ushort materialId = _materialIds[index];
@@ -404,7 +404,7 @@ public sealed class TerrainRenderSnapshot
             int topLayer = Math.Clamp(
                 (int)MathF.Round(
                     _heightsMeters[index] /
-                    (WorldMap.LayerHeightUnits * 0.1f),
+                    (WorldMap.LayerHeightUnits * SparseVoxelField.VoxelSizeMeters),
                     MidpointRounding.AwayFromZero),
                 0,
                 LayerCount);
@@ -496,7 +496,7 @@ public sealed class TerrainRenderSnapshot
             region.RegionY * RenderRegionsPerStorageRegion;
 
         float uniformHeight = region.HasUniformSurface
-            ? region.UniformSurfaceHeightUnits * 0.1f
+            ? region.UniformSurfaceHeightUnits * SparseVoxelField.VoxelSizeMeters
             : 0f;
         ushort uniformMaterial = region.HasUniformSurface
             ? region.UniformSurfaceMaterialId
@@ -538,7 +538,7 @@ public sealed class TerrainRenderSnapshot
                     worldMap.GetSurfaceHeightUnits(sampleX, sampleY);
                 int index = rowStart + localX;
 
-                _heightsMeters[index] = heightUnits * 0.1f;
+                _heightsMeters[index] = heightUnits * SparseVoxelField.VoxelSizeMeters;
                 _materialIds[index] = GetSurfaceMaterial(
                     worldMap,
                     sampleX,
