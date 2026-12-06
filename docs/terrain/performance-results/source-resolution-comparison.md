@@ -126,9 +126,9 @@ The result supports continuing the 20 cm prototype; it does **not** authorize ch
 
 Do not declare 20 cm accepted solely from the current test matrix. Choose the coarsest spacing that preserves the agreed minimum terrain feature and gameplay correctness.
 
-### Native static renderer acceptance — 2026-12-06
+### Historical 10 cm static-renderer baseline — 2026-12-06
 
-The branch `feature/terrain-source-resolution` switches the static Surface Nets renderer to **Step=1**, matching the authoritative 10 cm scalar lattice. The spatial address remains a 6.4 m cell, so each active render build captures 67³ = 300,763 density samples including the one-sample halo.
+At the earlier head of `feature/terrain-source-resolution` (before the 20 cm decision below), the static Surface Nets renderer used **Step=1** on the 10 cm scalar lattice. The spatial address was 6.4 m, so each render build captured 67³ = 300,763 density samples including the one-sample halo. This is a historical baseline, not the current branch configuration.
 
 GitHub Actions run: [47678447987](https://github.com/Huh-HAH-heh/Game-hqopety/actions/runs/47678447987)
 
@@ -145,7 +145,7 @@ The active neutral mesher reported the following on the same synthetic 6.4 m vol
 
 The full geometry suite repeated the same case and measured 8.480 ms / 108.278 ms for the 10 cm capture/build and 0.850 ms / 10.050 ms for the 20 cm comparison. CI wall-clock timings vary; treat **about 80–110 ms per full 6.4 m cell** as an observed CI range for this particular synthetic shape, not as a target-PC guarantee.
 
-The 14-case width/phase matrix passed at 10 cm. The 20 cm comparison lost the 0.1 m tunnel when it was shifted between coarse sample planes. The active static renderer now uses Step=1; Step=2 remains a comparison-only path and is not selected for world rendering.
+The 14-case width/phase matrix passed at 10 cm. The 20 cm comparison lost the 0.1 m tunnel when it was shifted between coarse sample planes. The historical renderer used Step=1; Step=2 was comparison-only at that time. The current 20 cm source-pitch decision is recorded in the final section below.
 
 The native renderer limits the worker pool to at most two simultaneous builds to cap scratch-memory usage. Builds remain asynchronous and camera-local, and the unchanged GPU page cache remains in place. This does not remove the higher CPU cost: **target-PC profiling is still required**, especially during initial visibility and after large edits. The 6.4 m build cell has not yet been subdivided into smaller independently rebuilt mesh tiles.
 
