@@ -125,3 +125,26 @@ The result supports continuing the 20 cm prototype; it does **not** authorize ch
 | Target PC | Not run | Required before final resolution decision |
 
 Do not declare 20 cm accepted solely from the current test matrix. Choose the coarsest spacing that preserves the agreed minimum terrain feature and gameplay correctness.
+
+### Native static renderer acceptance — 2026-12-06
+
+The branch `feature/terrain-source-resolution` switches the static Surface Nets renderer to **Step=1**, matching the authoritative 10 cm scalar lattice. The spatial address remains a 6.4 m cell, so each active render build captures 67³ = 300,763 density samples including the one-sample halo.
+
+GitHub Actions run: [47678447987](https://github.com/Huh-HAH-heh/Game-hqopety/actions/runs/47678447987)
+
+The active neutral mesher reported the following on the same synthetic 6.4 m volume:
+
+| Metric | 10 cm (Step=1) | 20 cm comparison (Step=2) |
+|---|---:|---:|
+| Captured samples | 300,763 | 42,875 |
+| Capture time, focused run | 6.281 ms | 0.815 ms |
+| Surface build time, focused run | 82.120 ms | 9.451 ms |
+| Vertices | 258 | 66 |
+| Triangles | 512 | 128 |
+| Mesh payload | 0.011 MiB | 0.003 MiB |
+
+The full geometry suite repeated the same case and measured 8.480 ms / 108.278 ms for the 10 cm capture/build and 0.850 ms / 10.050 ms for the 20 cm comparison. CI wall-clock timings vary; treat **about 80–110 ms per full 6.4 m cell** as an observed CI range for this particular synthetic shape, not as a target-PC guarantee.
+
+The 14-case width/phase matrix passed at 10 cm. The 20 cm comparison lost the 0.1 m tunnel when it was shifted between coarse sample planes. The active static renderer now uses Step=1; Step=2 remains a comparison-only path and is not selected for world rendering.
+
+The native renderer limits the worker pool to at most two simultaneous builds to cap scratch-memory usage. Builds remain asynchronous and camera-local, and the unchanged GPU page cache remains in place. This does not remove the higher CPU cost: **target-PC profiling is still required**, especially during initial visibility and after large edits. The 6.4 m build cell has not yet been subdivided into smaller independently rebuilt mesh tiles.
