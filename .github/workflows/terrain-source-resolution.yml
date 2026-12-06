@@ -1,0 +1,28 @@
+name: Terrain source-resolution contract
+
+on:
+  push:
+    branches:
+      - feature/terrain-source-resolution
+  workflow_dispatch:
+
+jobs:
+  terrain-resolution:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build active Raylib renderer and test harness
+        run: dotnet build Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release
+
+      - name: Run native source-resolution contract
+        run: dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release --no-build -- --resolution-contract-only
+
+      - name: Run complete Raylib CPU geometry suite
+        run: dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release --no-build
