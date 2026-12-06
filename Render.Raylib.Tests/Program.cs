@@ -47,7 +47,7 @@ internal static class Program
 
         Run("World, render, storage and navigation resolutions are consistent", TestNativeResolutionContract, ref failures);
         Run("Detached fragments use native source sampling and preserve 16-bit materials", TestDetachedFragmentMeshing, ref failures);
-        Run("Chunk input captures a flat 67^3 density window", TestDensityCapture, ref failures);
+        Run("Chunk input captures a flat 35^3 density window", TestDensityCapture, ref failures);
         Run("Base surface snapshot copies exact height and material anchors", TestBaseSurfaceCopy, ref failures);
         Run("Neutral material packets adapt into shared-vertex Raylib material groups", TestSurfacePacketMaterialAdapter, ref failures);
         Run("Raylib adapter preserves distinct per-triangle flags", TestAdapterPreservesTriangleFlags, ref failures);
@@ -232,8 +232,8 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestSourceResolutionComparison()
     {
-        // Both captures cover the same 6.4 m cube in the same source world.
-        // Step=1 samples the authoritative 20 cm lattice; Step=2 is a 40 cm control.
+        // Both builds cover the same physical 6.4 m cube from the 20 cm source.
+        // Step=1 is authoritative; Step=2 is the 40 cm cost/feature-loss control.
         SyntheticDensityField broadField = new(
             256, 256, 256,
             solidAll: true,
@@ -243,169 +243,131 @@ internal static class Program
             broadField, chunkX: 2, chunkY: 2, chunkZ: 2,
             step: 1, cellsPerAxis: 32);
         using TerrainBuildInput coarseInput = new(
-            broadField, chunkX: 1, chunkY: 1, chunkZ: 1,
+            broadField, chunkX: 2, chunkY: 2, chunkZ: 2,
             step: 2, cellsPerAxis: 16);
 
         long fineCaptureStart = Stopwatch.GetTimestamp();
         fineInput.CaptureAll(broadField);
         double fineCaptureMs = Stopwatch.GetElapsedTime(fineCaptureStart).TotalMilliseconds;
-
         long coarseCaptureStart = Stopwatch.GetTimestamp();
         coarseInput.CaptureAll(broadField);
         double coarseCaptureMs = Stopwatch.GetElapsedTime(coarseCaptureStart).TotalMilliseconds;
 
         long fineMeshStart = Stopwatch.GetTimestamp();
-        SurfacePacket[] fineMeshes = TerrainSurfaceMesher.BuildSurfaceData(
-            fineInput);
+        SurfacePacket[] fineMeshes = TerrainSurfaceMesher.BuildSurfaceData(fineInput);
         double fineMeshMs = Stopwatch.GetElapsedTime(fineMeshStart).TotalMilliseconds;
-
         long coarseMeshStart = Stopwatch.GetTimestamp();
-        SurfacePacket[] coarseMeshes = TerrainSurfaceMesher.BuildSurfaceData(
-            coarseInput);
+        SurfacePacket[] coarseMeshes = TerrainSurfaceMesher.BuildSurfaceData(coarseInput);
         double coarseMeshMs = Stopwatch.GetElapsedTime(coarseMeshStart).TotalMilliseconds;
 
         try
         {
-            long finePayloadBytes = 0;
-            long fineCapacityBytes = 0;
-            long coarsePayloadBytes = 0;
-            long coarseCapacityBytes = 0;
-
+            long finePayloadBytes = 0, fineCapacityBytes = 0;
+            long coarsePayloadBytes = 0, coarseCapacityBytes = 0;
             foreach (SurfacePacket mesh in fineMeshes)
             {
                 finePayloadBytes += mesh.CpuPayloadBytes;
                 fineCapacityBytes += mesh.CpuArrayCapacityBytes;
             }
-
             foreach (SurfacePacket mesh in coarseMeshes)
             {
                 coarsePayloadBytes += mesh.CpuPayloadBytes;
                 coarseCapacityBytes += mesh.CpuArrayCapacityBytes;
             }
 
-            bool fineTunnelPresent =
-                fineInput.HasPotentialSurface &&
-                CountTriangles(fineMeshes) > 0;
-            bool coarseTunnelPresent =
-                coarseInput.HasPotentialSurface &&
-                CountTriangles(coarseMeshes) > 0;
+            bool fineTunnelPresent = fineInput.HasPotentialSurface && CountTriangles(fineMeshes) > 0;
+            bool coarseTunnelPresent = coarseInput.HasPotentialSurface && CountTriangles(coarseMeshes) > 0;
 
-            // A one-source-cell-wide air slot is intentionally placed between
-            // the 40 cm sample positions. The active 20 cm grid detects it;
-            // the 40 cm control is expected to miss it.
+            // One 20 cm source cell of air, deliberately placed between 40 cm samples.
             DelegateDensityField thinFeatureField = new(
                 256, 256, 256,
                 static (x, y, z) =>
                     x == 91 && y >= 90 && y < 96 && z >= 90 && z < 98
-                        ? -1f
-                        : 1f);
+                        ? -1f : 1f);
 
             using TerrainBuildInput thinFineInput = new(
-                thinFeatureField, chunkX: 1, chunkY: 1, chunkZ: 1,
-                step: 1, cellsPerAxis: 64);
+                thinFeatureField, chunkX: 2, chunkY: 2, chunkZ: 2,
+                step: 1, cellsPerAxis: 32);
             using TerrainBuildInput thinCoarseInput = new(
-                thinFeatureField, chunkX: 1, chunkY: 1, chunkZ: 1,
-                step: 2, cellsPerAxis: 32);
-
+                thinFeatureField, chunkX: 2, chunkY: 2, chunkZ: 2,
+                step: 2, cellsPerAxis: 16);
             thinFineInput.CaptureAll(thinFeatureField);
             thinCoarseInput.CaptureAll(thinFeatureField);
 
-            SurfacePacket[] thinFineMeshes = TerrainSurfaceMesher.BuildSurfaceData(
-                thinFineInput);
-            SurfacePacket[] thinCoarseMeshes = TerrainSurfaceMesher.BuildSurfaceData(
-                thinCoarseInput);
-
+            SurfacePacket[] thinFineMeshes = TerrainSurfaceMesher.BuildSurfaceData(thinFineInput);
+            SurfacePacket[] thinCoarseMeshes = TerrainSurfaceMesher.BuildSurfaceData(thinCoarseInput);
             try
             {
                 bool thinFeatureDetectedAt20cm =
-                    thinFineInput.HasPotentialSurface &&
-                    CountTriangles(thinFineMeshes) > 0;
+                    thinFineInput.HasPotentialSurface && CountTriangles(thinFineMeshes) > 0;
                 bool thinFeatureLostAt40cm =
-                    !thinCoarseInput.HasPotentialSurface &&
-                    thinCoarseMeshes.Length == 0;
+                    !thinCoarseInput.HasPotentialSurface && thinCoarseMeshes.Length == 0;
 
-                // Sweep tunnel diameters and lattice phase. The tunnel runs along X;
-            // its Y/Z cross-section is a square of the selected source-cell width.
-            // Coarse 40 cm samples land on every second 20 cm source coordinate.
-            string featureMatrix = string.Empty;
-            bool featureMatrixPassed = true;
-            int[] tunnelWidths = [1, 2, 3, 4, 6, 8, 10];
+                string featureMatrix = string.Empty;
+                bool featureMatrixPassed = true;
+                int[] tunnelWidths = [1, 2, 3, 4, 6, 8, 10];
 
-            foreach (int widthCells in tunnelWidths)
-            foreach (int phase in new[] { 0, 1 })
-            {
-                int start = 74 + phase;
-                DelegateDensityField tunnelField = new(
-                    256, 256, 256,
-                    (x, y, z) =>
-                        x >= 60 && x < 100 &&
-                        y >= start && y < start + widthCells &&
-                        z >= start && z < start + widthCells
-                            ? -1f
-                            : 1f);
-
-                using TerrainBuildInput tunnelFineInput = new(
-                    tunnelField, chunkX: 1, chunkY: 1, chunkZ: 1,
-                    step: 1, cellsPerAxis: 64);
-                using TerrainBuildInput tunnelCoarseInput = new(
-                    tunnelField, chunkX: 1, chunkY: 1, chunkZ: 1,
-                    step: 2, cellsPerAxis: 32);
-
-                tunnelFineInput.CaptureAll(tunnelField);
-                tunnelCoarseInput.CaptureAll(tunnelField);
-
-                SurfacePacket[] tunnelFineMeshes = TerrainSurfaceMesher.BuildSurfaceData(
-                    tunnelFineInput);
-                SurfacePacket[] tunnelCoarseMeshes = TerrainSurfaceMesher.BuildSurfaceData(
-                    tunnelCoarseInput);
-
-                try
+                foreach (int widthCells in tunnelWidths)
+                foreach (int phase in new[] { 0, 1 })
                 {
-                    bool detectedAt20cm =
-                        tunnelFineInput.HasPotentialSurface &&
-                        CountTriangles(tunnelFineMeshes) > 0;
-                    bool detectedAt40cm =
-                        tunnelCoarseInput.HasPotentialSurface &&
-                        CountTriangles(tunnelCoarseMeshes) > 0;
+                    int start = 74 + phase;
+                    DelegateDensityField tunnelField = new(
+                        256, 256, 256,
+                        (x, y, z) =>
+                            x >= 60 && x < 100 &&
+                            y >= start && y < start + widthCells &&
+                            z >= start && z < start + widthCells
+                                ? -1f : 1f);
 
-                    bool expectedFine = true;
-                    bool expectedCoarse = widthCells >= 2 || phase == 0;
-                    bool casePassed =
-                        detectedAt20cm == expectedFine &&
-                        detectedAt40cm == expectedCoarse;
+                    using TerrainBuildInput tunnelFineInput = new(
+                        tunnelField, chunkX: 2, chunkY: 2, chunkZ: 2,
+                        step: 1, cellsPerAxis: 32);
+                    using TerrainBuildInput tunnelCoarseInput = new(
+                        tunnelField, chunkX: 2, chunkY: 2, chunkZ: 2,
+                        step: 2, cellsPerAxis: 16);
+                    tunnelFineInput.CaptureAll(tunnelField);
+                    tunnelCoarseInput.CaptureAll(tunnelField);
 
-                    featureMatrixPassed &= casePassed;
-                    featureMatrix +=
-                        $" w={widthCells * 0.2f:0.0}m/phase{phase}:" +
-                        $"20cm={detectedAt20cm},40cm={detectedAt40cm}";
+                    SurfacePacket[] tunnelFineMeshes = TerrainSurfaceMesher.BuildSurfaceData(tunnelFineInput);
+                    SurfacePacket[] tunnelCoarseMeshes = TerrainSurfaceMesher.BuildSurfaceData(tunnelCoarseInput);
+                    try
+                    {
+                        bool detectedAt20cm =
+                            tunnelFineInput.HasPotentialSurface && CountTriangles(tunnelFineMeshes) > 0;
+                        bool detectedAt40cm =
+                            tunnelCoarseInput.HasPotentialSurface && CountTriangles(tunnelCoarseMeshes) > 0;
+                        bool expectedFine = true;
+                        bool expectedCoarse = widthCells >= 2 || phase == 0;
+                        bool casePassed =
+                            detectedAt20cm == expectedFine &&
+                            detectedAt40cm == expectedCoarse;
+
+                        featureMatrixPassed &= casePassed;
+                        featureMatrix +=
+                            $" w={widthCells * 0.2f:0.0}m/phase{phase}:" +
+                            $"20cm={detectedAt20cm},40cm={detectedAt40cm}";
+                    }
+                    finally
+                    {
+                        ReturnSurfacePackets(tunnelFineMeshes);
+                        ReturnSurfacePackets(tunnelCoarseMeshes);
+                    }
                 }
-                finally
-                {
-                    ReturnSurfacePackets(tunnelFineMeshes);
-                    ReturnSurfacePackets(tunnelCoarseMeshes);
-                }
-            }
 
-            bool passed =
+                bool passed =
                     fineInput.TotalSamples == 42_875 &&
                     coarseInput.TotalSamples == 6_859 &&
-                    fineTunnelPresent &&
-                    coarseTunnelPresent &&
-                    thinFeatureDetectedAt20cm &&
-                    thinFeatureLostAt40cm &&
+                    fineTunnelPresent && coarseTunnelPresent &&
+                    thinFeatureDetectedAt20cm && thinFeatureLostAt40cm &&
                     featureMatrixPassed &&
                     ValidateSurfacePackets(fineMeshes, out int fineInvalidIndices, out int fineInvalidNormals) &&
                     ValidateSurfacePackets(coarseMeshes, out int coarseInvalidIndices, out int coarseInvalidNormals) &&
-                    fineInvalidIndices == 0 &&
-                    fineInvalidNormals == 0 &&
-                    coarseInvalidIndices == 0 &&
-                    coarseInvalidNormals == 0;
+                    fineInvalidIndices == 0 && fineInvalidNormals == 0 &&
+                    coarseInvalidIndices == 0 && coarseInvalidNormals == 0;
 
-                double sampleReduction = 1d -
-                    (double)coarseInput.TotalSamples / fineInput.TotalSamples;
+                double sampleReduction = 1d - (double)coarseInput.TotalSamples / fineInput.TotalSamples;
                 double payloadReduction = finePayloadBytes > 0
-                    ? 1d - (double)coarsePayloadBytes / finePayloadBytes
-                    : 0d;
+                    ? 1d - (double)coarsePayloadBytes / finePayloadBytes : 0d;
 
                 return (
                     passed,
