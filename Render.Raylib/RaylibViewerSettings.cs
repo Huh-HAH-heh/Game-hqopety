@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Numerics;
 using System.Text.Json;
+using Core.Map;
 using Raylib_cs;
 
 namespace RimClone.Render.Raylib;
@@ -175,7 +176,7 @@ internal sealed class RaylibViewerSettings
 
     public bool CutawayEnabled { get; set; }
     public float CutawayHeightMeters { get; set; } = 17f;
-    public float CutawayStepMeters { get; set; } = 0.1f;
+    public float CutawayStepMeters { get; set; } = SparseVoxelField.VoxelSizeMeters;
     public TerrainRenderMode TerrainMode { get; set; } = TerrainRenderMode.Voxel;
 
     public bool ShowHud { get; set; } = true;
@@ -292,7 +293,7 @@ internal sealed class RaylibViewerSettings
         CutawayStepMeters = float.IsFinite(CutawayStepMeters) &&
             CutawayStepMeters >= 0.5f
                 ? 1f
-                : 0.1f;
+                : SparseVoxelField.VoxelSizeMeters;
 
         Palette ??= new TerrainPalette();
         Palette.Normalize();
