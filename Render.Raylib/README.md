@@ -6,15 +6,16 @@ The default application entry point opens the Raylib terrain viewer. The legacy 
 
 `WorldMap.Voxels` is the authoritative editable three-dimensional scalar field.
 
-- Source density spacing: **0.1 m** on X, Y and Z.
+- Native source density spacing: **0.1 m** on X, Y and Z (`SamplesPerMeter=10`).
+- Static terrain mesh sampling: **Step=1**, exactly one source sample per mesh lattice point (**0.1 m**).
+- Spatial render/address cell: **6.4 m**, represented by 64 intervals per axis at Step=1.
+- Each cell capture includes a one-sample halo: **67³ = 300,763** density samples (about **1.15 MiB** of float payload, before ArrayPool capacity rounding).
 - Edited storage: sparse adaptive **16³** bricks (1.6 m per side).
-- Procedural base terrain: **1 m horizontal height anchors**, with height stored in decimetre units and interpolated between anchors.
-- Current fixed render sampling: **Step=4**, therefore **0.4 m** between mesh samples on all axes.
-- One render cell: **6.4 m**, represented by 16 intervals per axis at the current step.
-- Cell capture includes a one-sample halo: **19³** density samples.
-- Material IDs are a separate 16-bit channel.
+- Procedural base terrain: **1 m horizontal height anchors**. Height values are stored in decimetre/source-sample units and bilinearly interpolated onto the 10 cm density lattice.
+- Navigation deliberately uses a separate **0.5 m** cell grid, derived as five source samples per navigation cell.
+- Material IDs are a separate 16-bit channel (`ushort`).
 
-These resolutions are not interchangeable. The source field can store 10 cm edits, but the current surface mesh only evaluates every fourth source sample. Features narrower than roughly 40 cm can disappear or become disconnected after this downsampling. There is currently no low-pass filter before mesh sampling, so aliasing is a known limitation to investigate around narrow cavities, thin walls and exposed terrain edges.
+The static Surface Nets mesh no longer skips every fourth source sample. CSG edits, base density, mesh sampling, ray queries and fragment snapshots share the same 10 cm coordinate lattice. The 1 m height anchors remain a compact *base generator representation*, not a second voxel pitch: untouched base terrain between anchors is interpolated, while authored 3D edits can exist at the native 10 cm spacing.
 
 ## Surface extraction
 
@@ -22,25 +23,27 @@ The active mesher is **Surface Nets**, not Greedy Meshing.
 
 It samples the signed density field (`density > 0` is solid), places one interpolated vertex in each mixed-sign sample cell, then connects the four incident cell vertices around sign-changing lattice edges. The result is a smooth triangle surface rather than axis-aligned voxel faces.
 
-Each 6.4 m render cell is built independently with a one-sample halo. The halo supplies neighbouring cell vertices at cell boundaries; a grid-edge ownership rule assigns each quad to one render cell to avoid duplicate or omitted boundary geometry. The focused tests cover shared source samples across face, edge and corner neighbours. They do not prove every possible Surface Nets configuration is watertight.
+Each 6.4 m render cell is built independently from 64³ density intervals with a one-sample halo. The halo supplies neighbouring cell vertices at cell boundaries; a grid-edge ownership rule assigns each quad to one render cell to avoid duplicate or omitted boundary geometry. Focused tests compare shared source samples across face, edge and corner neighbours. They do not prove every possible Surface Nets configuration is watertight.
 
 ## Spatial traversal and worker pipeline
 
-`VoxelTerrainRenderer` uses a 6.4 m spatial address grid. The renderer:
+`VoxelTerrainRenderer` uses the same 6.4 m spatial address grid as the vertical potential-cell index. The renderer:
 
 1. Projects the camera's visible range into a conservative X/Z column rectangle.
 2. Uses the vertical potential-cell index to skip empty columns and levels.
 3. Tests candidate cell bounds against the camera frustum and view distance.
 4. Keeps visible draw candidates separate from the 26-cell neighbour preparation halo.
 5. Captures only the local edit bricks needed by the requested cell and its one-sample halo.
-6. Builds CPU Surface Nets packets on persistent background workers. Workers do not call Raylib/OpenGL.
+6. Builds CPU Surface Nets packets on persistent background workers. Native-resolution builds are limited to at most two concurrent workers to cap per-worker mesh scratch memory. Workers do not call Raylib/OpenGL.
 7. Accepts completed packets and updates GPU buffers on the render thread.
 
-This branch uses a fixed 0.4 m render step. Adaptive LOD and cutaway rendering are disabled in this path. The 6.4 m address cell is a spatial/indexing unit, not a requirement to allocate a dense 6.4 m volume.
+Adaptive LOD and cutaway rendering are disabled in this path. The 6.4 m address cell is a spatial/indexing unit; the sparse source is not expanded into a dense world array. Native Step=1 is more expensive than the previous Step=4 preview: one full cell capture has 300,763 scalar samples, so initial visibility and edit latency must still be measured on the target PC.
 
-## Terrain edits and GPU cache
+## Terrain edits, fragments and GPU cache
 
 The scalar field remains authoritative for CSG edits, material painting, raycasts and navigation queries. The available edit tools include sphere/capsule/box carve and add, paint, smooth, ramp and plane flattening.
+
+Detached fragments now use the same neutral `Render.Terrain` Surface Nets implementation as static terrain. Each fragment mesh tile is 16³ source intervals at Step=1; the Raylib adapter preserves 16-bit per-triangle MaterialId and flags. This avoids using a 64³ default build input for a 16³ fragment tile.
 
 When terrain changes, cached render cells whose bounds intersect the edit plus the mesher halo are marked dirty. Unchanged cells keep their GPU mesh. When rebuilt geometry fits the existing indexed GPU ranges, its buffers are updated in place. When topology or capacity changes, only the affected cell's GPU ranges are replaced. This is not yet sub-cell mesh rebuilding: a small edit can still rebuild the affected 6.4 m render cell on the CPU.
 
@@ -60,11 +63,11 @@ GPU pages keep indexed buffers and retain unchanged geometry. Mesh workers never
 - **F1 / F2 / C**: focus the lower passage, upper passage or surface cutaway.
 - **Q / E**, **PageUp / PageDown**: move the horizontal cut plane.
 
-The separate Heightmap fallback remains available from the terrain settings.
+The separate Heightmap fallback remains available from the terrain settings. It is a legacy presentation path and does not replace the native-resolution voxel Surface Nets renderer.
 
 ## Persistence
 
-The Raylib viewer restores edited voxel chunks at startup and autosaves after a short idle period, with a final save on exit. Default file: `%LOCALAPPDATA%\RimClone\voxel-terrain.rvx`. Override it with `RIMCLONE_VOXEL_SAVE_PATH`. The file stores sparse edit chunks and is versioned against a fingerprint of the generated base terrain.
+The Raylib viewer restores edited voxel chunks at startup and autosaves after a short idle period, with a final save on exit. Default file: `%LOCALAPPDATA%\RimClone\voxel-terrain.rvx`. Override it with `RIMCLONE_VOXEL_SAVE_PATH`. The file stores sparse edit chunks and is versioned against a fingerprint of the generated base terrain. The source pitch and save format are unchanged; this renderer update does not require save migration.
 
 ## Diagnostics and logs
 
@@ -85,7 +88,13 @@ The default logging mode is `FrameSummary`; `Detailed` and `Trace` remain availa
 
 ## Local checks
 
-Focused spatial-index and shared-halo checks:
+Run the source/render coordinate contract, fragment parity, shared-halo, spatial-index and source-feature checks:
+
+```powershell
+dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release -- --resolution-contract-only
+```
+
+Run only the spatial-index and shared-halo checks:
 
 ```powershell
 dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release -- --column-index-only
@@ -97,7 +106,7 @@ Full local renderer test harness:
 dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release
 ```
 
-The branch still has known failures in broader pre-existing adapter-metadata and Surface Nets boundary tests. Passing the focused index/halo tests is not a claim that the full harness passes, nor a replacement for a live GPU visual check on the target machine.
+The focused contract is CPU-side. It does not replace a live GPU visual test or target-PC profiling. Existing broader adapter-metadata and Surface Nets boundary checks must also be evaluated separately; a passing focused run is not a claim that all historical tests pass.
 
 ## Build
 
