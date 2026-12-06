@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Numerics;
 using System.Threading;
 using Core.Map;
+using Core.Unit;
 using RimClone.Render.Raylib;
 using TerrainBuildInput = RimClone.Render.Terrain.VoxelChunkBuildInput;
 using TerrainSurfaceMesher = RimClone.Render.Terrain.VoxelChunkMesher;
