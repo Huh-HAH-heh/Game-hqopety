@@ -1,14 +1,14 @@
-# Source resolution comparison — 10 cm vs 20 cm
+# Source resolution history — 20 cm active vs 40 cm coarse control
 
-**Status:** comparison harness committed; execution result pending.
-**Branch:** `feature/terrain-render-data-baseline`
+**Status:** 20 cm authoritative source pitch selected on `feature/terrain-source-resolution`.
+**Branch:** `feature/terrain-source-resolution`
 **Test:** `Render.Raylib.Tests/Program.cs::TestSourceResolutionComparison`
 
 ## Purpose
 
 Decide whether reducing the authoritative isotropic source grid from 10 cm to 20 cm preserves the terrain features required by RimClone while lowering source sampling and surface extraction cost.
 
-Do not change `SparseVoxelField.VoxelSizeMeters`, world coordinate mappings or save formats until the comparison and migration design are reviewed.
+Historical 10 cm/20 cm measurements below informed the resolution choice. The active source, world coordinates and renderer have since moved to 20 cm; save format v4 records the source pitch.
 
 ## Current test method
 
@@ -148,3 +148,37 @@ The full geometry suite repeated the same case and measured 8.480 ms / 108.278 m
 The 14-case width/phase matrix passed at 10 cm. The 20 cm comparison lost the 0.1 m tunnel when it was shifted between coarse sample planes. The active static renderer now uses Step=1; Step=2 remains a comparison-only path and is not selected for world rendering.
 
 The native renderer limits the worker pool to at most two simultaneous builds to cap scratch-memory usage. Builds remain asynchronous and camera-local, and the unchanged GPU page cache remains in place. This does not remove the higher CPU cost: **target-PC profiling is still required**, especially during initial visibility and after large edits. The 6.4 m build cell has not yet been subdivided into smaller independently rebuilt mesh tiles.
+
+
+### Authoritative 20 cm source pitch — 2026-12-06
+
+The project now uses **20 cm as its authoritative isotropic source pitch**, not
+merely as a render decimation step.
+
+- `SparseVoxelField.SamplesPerMeter=5`; one source interval is 0.2 m.
+- Static Surface Nets uses Step=1 on that source lattice.
+- The spatial render/index cell remains 6.4 m: 32 intervals per axis and a
+  35³ = 42,875 density capture including the mesher halo.
+- Sparse edit bricks remain 16³, now 3.2 m per side. Two brick bands make one
+  6.4 m spatial cell.
+- Default vertical extent remains 50 m (`DefaultTerrainLayerCount=250`).
+- Procedural cave/overhang extents remain 12.8 m / 3.2 m (64 / 16 samples).
+- Navigation remains 0.5 m, equivalent to 2.5 source intervals.
+- The optional raymarch path and its CPU parity reference use the same pitch.
+- Save format v4 records SamplesPerMeter. Previous v2/v3 files are identified
+  as 10 cm and rejected instead of being silently reinterpreted. The old
+  default save file remains untouched; the viewer uses
+  `voxel-terrain-20cm.rvx`.
+
+The active focused comparison now uses the 20 cm source against a 40 cm coarse
+control over the same 6.4 m spatial cell:
+
+| Metric | 20 cm active (Step=1) | 40 cm control (Step=2) |
+|---|---:|---:|
+| Intervals per axis | 32 | 16 |
+| Captured samples incl. halo | 42,875 | 6,859 |
+| Physical cell edge | 6.4 m | 6.4 m |
+
+These are expected capture sizes, not measured target-PC timings. The new test
+must pass in CI before the implementation is considered validated. No target-PC
+FPS or live GPU continuity claim is made by a CPU-only CI pass.
