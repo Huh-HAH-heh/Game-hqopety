@@ -310,27 +310,31 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             if (TryGetEditedDensity(voxel, editedDensity))
                 return editedDensity;
 
-            if (baseDistance >= -24.0 && baseDistance <= 24.0)
+            float sourceScale = 10.0 / uSamplesPerMeter;
+            float surfaceBand = 2.4 * uSamplesPerMeter;
+            float surfaceAmplitude = 0.4 * uSamplesPerMeter;
+            float caveScale = 2.4 * uSamplesPerMeter;
+            if (baseDistance >= -surfaceBand && baseDistance <= surfaceBand)
             {
                 float surfaceNoise = Noise3D(vec3(
-                    float(voxel.x) * 0.014,
-                    float(voxel.y) * 0.020,
-                    float(voxel.z) * 0.014));
-                return baseDistance + surfaceNoise * 4.0;
+                    float(voxel.x) * 0.014 * sourceScale,
+                    float(voxel.y) * 0.020 * sourceScale,
+                    float(voxel.z) * 0.014 * sourceScale));
+                return baseDistance + surfaceNoise * surfaceAmplitude;
             }
 
-            if (baseDistance > 24.0 && baseDistance < 128.0)
+            if (baseDistance > surfaceBand && baseDistance < 12.8 * uSamplesPerMeter)
             {
                 float tunnelA = Noise3D(vec3(
-                    float(voxel.x) * 0.022,
-                    float(voxel.y) * 0.037,
-                    float(voxel.z) * 0.022));
+                    float(voxel.x) * 0.022 * sourceScale,
+                    float(voxel.y) * 0.037 * sourceScale,
+                    float(voxel.z) * 0.022 * sourceScale));
                 float tunnelB = Noise3D(vec3(
-                    float(voxel.x) * 0.022 + 19.1,
-                    float(voxel.y) * 0.037 - 31.7,
-                    float(voxel.z) * 0.022 + 7.3));
+                    float(voxel.x) * 0.022 * sourceScale + 19.1,
+                    float(voxel.y) * 0.037 * sourceScale - 31.7,
+                    float(voxel.z) * 0.022 * sourceScale + 7.3));
                 float tunnelField = abs(tunnelA) + abs(tunnelB) * 0.72;
-                return min(baseDistance, (tunnelField - 0.24) * 24.0);
+                return min(baseDistance, (tunnelField - 0.24) * caveScale);
             }
 
             return baseDistance;
