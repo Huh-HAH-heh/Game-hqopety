@@ -305,7 +305,7 @@ internal static class Program
             depth: 64,
             baseDensity: static (_, y, _) =>
                 (30.5f - (y + 0.5f)) * SparseVoxelField.VoxelSizeMeters,
-            baseMaterial: static (x, _, _) => x < 32 ? (ushort)2 : (ushort)3);
+            baseMaterial: static (x, _, _) => x < 16 ? (ushort)2 : (ushort)3);
 
         using VoxelChunkBuildInput input = new(
             field,
