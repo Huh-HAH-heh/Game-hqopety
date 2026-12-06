@@ -97,7 +97,7 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestNativeResolutionContract()
     {
-        using WorldMap world = new(regionsX: 1, regionsY: 1, layerCount: 20);
+        WorldMap world = new(regionsX: 1, regionsY: 1, layerCount: 20);
 
         bool pitchMatches =
             SparseVoxelField.SamplesPerMeter == 10 &&
