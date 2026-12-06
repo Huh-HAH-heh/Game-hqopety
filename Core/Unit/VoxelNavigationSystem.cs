@@ -14,8 +14,8 @@ namespace Core.Unit;
 public sealed class VoxelNavigationSystem
 {
     public const int CellsPerMeter = 2;
-    public const int SourceSamplesPerCell = SparseVoxelField.SamplesPerMeter / CellsPerMeter;
-    public const float CellSizeMeters = SourceSamplesPerCell * SparseVoxelField.VoxelSizeMeters;
+    public const float SourceSamplesPerCell = (float)SparseVoxelField.SamplesPerMeter / CellsPerMeter;
+    public const float CellSizeMeters = 1f / CellsPerMeter;
 
     private const int RegionSizeMeters = 128;
     private const int CellsPerRegion = RegionSizeMeters * CellsPerMeter;
