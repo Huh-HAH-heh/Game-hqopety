@@ -732,7 +732,7 @@ public static class RaylibTerrainViewer
         string root = string.IsNullOrWhiteSpace(localData)
             ? AppContext.BaseDirectory
             : localData;
-        return Path.Combine(root, "RimClone", "voxel-terrain.rvx");
+        return Path.Combine(root, "RimClone", "voxel-terrain-20cm.rvx");
     }
 
     private static void LogDetachedFragments(int detachedCount)
