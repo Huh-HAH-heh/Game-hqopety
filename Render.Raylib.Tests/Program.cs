@@ -2027,9 +2027,9 @@ internal static class Program
 
         try
         {
-            // The sign-changing source edge is between x=31 and x=32,
-            // so Surface Nets places the interpolated boundary at x=31.5 cells.
-            const float boundaryX = 3.15f;
+            // Density samples live at voxel centres: sample 31 is at 3.15 m
+            // and sample 32 is at 3.25 m. Their sign change is interpolated at 3.20 m.
+            const float boundaryX = 3.20f;
             int leftBoundaryVertices = CountPlaneVertices(
                 left, x: boundaryX, positiveX: true);
             int rightBoundaryVertices = CountPlaneVertices(
