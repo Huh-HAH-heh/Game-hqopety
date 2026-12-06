@@ -1035,7 +1035,7 @@ internal static class Program
     private static (bool Passed, string Detail) TestSparseEditBrickExport()
     {
         WorldMap world = new(regionsX: 1, regionsY: 1, layerCount: 24);
-        Vector3 center = new(1.6f, 1.2f, 1.0f);
+        Vector3 center = new(3.2f, 1.2f, 1.0f);
         world.AddVoxelSphere(center, 0.35f, materialId: 1);
         world.PaintVoxelSphere(center, 0.20f, materialId: 2);
 
@@ -1884,8 +1884,8 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestFlatSurface()
     {
-        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 80);
-        using TerrainBuildInput input = new(field, 1, 1, 1);
+        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 40);
+        using TerrainBuildInput input = new(field, 0, 0, 0);
         input.CaptureAll();
         SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
 
@@ -1908,8 +1908,8 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestNaiveFlatSurface()
     {
-        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 80);
-        using VoxelChunkBuildInput input = Capture(field, 1, 1, 1);
+        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 40);
+        using VoxelChunkBuildInput input = Capture(field, 0, 0, 0);
         VoxelMeshData[] meshes = VoxelChunkMesher.BuildNaiveSurfaceData(
             input,
             new TerrainPalette(),
@@ -1948,22 +1948,22 @@ internal static class Program
             40, 40, 40,
             static (x, y, z) =>
             {
-                float px = x + 0.5f;
-                float py = y + 0.5f;
-                float pz = z + 0.5f;
+                float px = (x + 0.5f) * 0.5f;
+                float py = (y + 0.5f) * 0.5f;
+                float pz = (z + 0.5f) * 0.5f;
 
                 float leftPillar = PositiveBoxSdf(
                     px, py, pz,
-                    centerX: 7.5f, centerY: 16.5f, centerZ: 16.5f,
-                    halfX: 3f, halfY: 12f, halfZ: 3f);
+                    centerX: 3.75f, centerY: 8.25f, centerZ: 8.25f,
+                    halfX: 1.5f, halfY: 6f, halfZ: 1.5f);
                 float rightPillar = PositiveBoxSdf(
                     px, py, pz,
-                    centerX: 24.5f, centerY: 16.5f, centerZ: 16.5f,
-                    halfX: 3f, halfY: 12f, halfZ: 3f);
+                    centerX: 12.25f, centerY: 8.25f, centerZ: 8.25f,
+                    halfX: 1.5f, halfY: 6f, halfZ: 1.5f);
                 float lintel = PositiveBoxSdf(
                     px, py, pz,
-                    centerX: 16f, centerY: 28.5f, centerZ: 16.5f,
-                    halfX: 11f, halfY: 3f, halfZ: 3f);
+                    centerX: 8f, centerY: 14.25f, centerZ: 8.25f,
+                    halfX: 5.5f, halfY: 1.5f, halfZ: 1.5f);
 
                 return MathF.Max(leftPillar, MathF.Max(rightPillar, lintel));
             });
@@ -1975,9 +1975,9 @@ internal static class Program
 
         try
         {
-            bool openingIsAir = field.GetDensity(16, 16, 16) < 0f;
-            bool pillarIsSolid = field.GetDensity(7, 16, 16) > 0f;
-            bool lintelIsSolid = field.GetDensity(16, 28, 16) > 0f;
+            bool openingIsAir = field.GetDensity(8, 8, 8) < 0f;
+            bool pillarIsSolid = field.GetDensity(4, 8, 8) > 0f;
+            bool lintelIsSolid = field.GetDensity(8, 14, 8) > 0f;
             bool validGeometry = ValidateSurfacePackets(
                 meshes, out int invalidIndices, out int invalidNormals);
             bool hasThreeDimensionalExtent = TryGetGeometryBounds(
@@ -2521,9 +2521,9 @@ internal static class Program
     {
         const float cutHeightMeters = 5f;
         const float terrainHeightMeters = 8f;
-        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 80);
+        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 40);
 
-        using TerrainBuildInput input = new(field, 1, 1, 1);
+        using TerrainBuildInput input = new(field, 0, 0, 0);
         input.CaptureAll();
         SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
         try
@@ -2544,13 +2544,13 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestCutSurfaceGeometry()
     {
-        const int cutLayer = 50;
+        const int cutLayer = 25;
         SyntheticDensityField field = new(
             256, 256, 256,
-            surfaceHeight: 80,
+            surfaceHeight: 40,
             sectionTunnel: true);
         SurfacePacket[] meshes = TerrainSurfaceMesher.BuildCutSurfaceData(
-            field, cutLayer, step: 4);
+            field, cutLayer, step: 2);
 
         try
         {
@@ -2574,7 +2574,7 @@ internal static class Program
     {
         LinearCutField field = new(128, 64, 128);
         SurfacePacket[] meshes = TerrainSurfaceMesher.BuildCutSurfaceData(
-            field, layer: 32, step: 4);
+            field, layer: 16, step: 2);
 
         try
         {
@@ -2672,8 +2672,14 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestTunnelSurface()
     {
-        SyntheticDensityField field = new(256, 256, 256, solidAll: true, tunnel: true);
-        using TerrainBuildInput input = new(field, 1, 1, 1);
+        DelegateDensityField field = new(
+            256, 256, 256,
+            static (x, y, z) =>
+                x >= 45 && x < 49 &&
+                y >= 45 && y < 47 &&
+                z >= 45 && z < 49
+                    ? -1f : 1f);
+        using TerrainBuildInput input = new(field, 0, 0, 0);
         input.CaptureAll();
         SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
 
@@ -3103,9 +3109,9 @@ internal static class Program
                 return 1f;
 
             if (_sectionTunnel &&
-                x >= 90 && x < 98 &&
-                y >= 43 && y < 58 &&
-                z >= 90 && z < 98)
+                x >= 45 && x < 49 &&
+                y >= 21 && y < 29 &&
+                z >= 45 && z < 49)
                 return -1f;
 
             return _surfaceHeight - (y + 0.5f);
