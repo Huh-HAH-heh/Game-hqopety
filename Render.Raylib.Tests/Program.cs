@@ -33,8 +33,8 @@ internal static class Program
             string.Equals(arg, "--resolution-contract-only", StringComparison.Ordinal)))
         {
             Run("World, render, storage and navigation resolutions are consistent", TestNativeResolutionContract, ref failures);
-            Run("Chunk input captures all 10 cm samples with a one-sample halo", TestDensityCapture, ref failures);
-            Run("GPU base-field formula matches the authoritative 10 cm density samples", TestBaseDensityParity, ref failures);
+            Run("Chunk input captures all 20 cm samples with a one-sample halo", TestDensityCapture, ref failures);
+            Run("GPU base-field formula matches the authoritative 20 cm density samples", TestBaseDensityParity, ref failures);
             Run("Detached fragments use native source sampling and preserve 16-bit materials", TestDetachedFragmentMeshing, ref failures);
             Run("Surface Nets assigns the native shared chunk boundary once", TestChunkBoundarySurface, ref failures);
             Run("Adjacent spatial cells share cardinal and diagonal halo samples", TestSharedHalo, ref failures);
@@ -55,10 +55,10 @@ internal static class Program
         Run("GPU surface hash changes when only MaterialId or flags change", TestSurfaceHashIncludesTriangleMetadata, ref failures);
         Run("Sparse edit bricks export exact values and presence masks", TestSparseEditBrickExport, ref failures);
         Run("Packed sparse edit atlas round-trips overrides and hash slots", TestPackedSparseEditAtlas, ref failures);
-        Run("GPU base-field formula matches the authoritative 10 cm density samples", TestBaseDensityParity, ref failures);
+        Run("GPU base-field formula matches the authoritative 20 cm density samples", TestBaseDensityParity, ref failures);
         Run("Adjacent chunks sample the same shared halo plane, including diagonals", TestSharedHalo, ref failures);
         Run("6.4 m spatial index groups vertical edit bands and snapshots locally", TestSpatialCellIndex, ref failures);
-        Run("10 cm and 20 cm source grids compare geometry cost and feature loss", TestSourceResolutionComparison, ref failures);
+        Run("20 cm and 40 cm source grids compare geometry cost and feature loss", TestSourceResolutionComparison, ref failures);
         Run("Flat procedural density produces a continuous horizontal surface", TestFlatSurface, ref failures);
         Run("Legacy naive-face baseline emits only exposed cubes", TestNaiveFlatSurface, ref failures);
         Run("Arbitrary arch field preserves its opening and 3D geometry", TestArbitraryArchSurface, ref failures);
@@ -104,10 +104,11 @@ internal static class Program
         WorldMap world = new(regionsX: 1, regionsY: 1, layerCount: 20);
 
         bool pitchMatches =
-            SparseVoxelField.SamplesPerMeter == 10 &&
-            MathF.Abs(SparseVoxelField.VoxelSizeMeters - 0.1f) < 0.000001f &&
+            SparseVoxelField.SamplesPerMeter == 5 &&
+            MathF.Abs(SparseVoxelField.VoxelSizeMeters - 0.2f) < 0.000001f &&
             WorldMap.HeightUnitsPerMeter == SparseVoxelField.SamplesPerMeter &&
-            WorldMap.LayerHeightUnits == 1;
+            WorldMap.LayerHeightUnits == 1 &&
+            MathF.Abs(WorldMap.DefaultTerrainLayerCount * SparseVoxelField.VoxelSizeMeters - 50f) < 0.0001f;
 
         bool worldDimensionsMatch =
             world.Voxels.Width == world.TileWidth * SparseVoxelField.SamplesPerMeter &&
@@ -123,9 +124,8 @@ internal static class Program
         bool navigationIsDerived =
             VoxelNavigationSystem.CellsPerMeter == 2 &&
             MathF.Abs(VoxelNavigationSystem.CellSizeMeters - 0.5f) < 0.000001f &&
-            MathF.Abs(
-                VoxelNavigationSystem.CellSizeMeters /
-                SparseVoxelField.VoxelSizeMeters - 5f) < 0.000001f;
+            MathF.Abs(VoxelNavigationSystem.CellSizeMeters / SparseVoxelField.VoxelSizeMeters - 2.5f) < 0.000001f &&
+            MathF.Abs(VoxelNavigationSystem.SourceSamplesPerCell - 2.5f) < 0.000001f;
 
         return (
             pitchMatches && worldDimensionsMatch && rendererMatchesSource && navigationIsDerived,
@@ -212,40 +212,39 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestDensityCapture()
     {
-        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 80);
-        using TerrainBuildInput input = new(field, 1, 1, 1);
+        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 40);
+        using TerrainBuildInput input = new(field, 1, 1, 1, step: 1,
+            cellsPerAxis: SparseVoxelField.SpatialMacroSize);
         input.CaptureAll();
 
         bool correct =
-            input.CellsPerAxis == 64 &&
-            input.SampleSide == 67 &&
-            input.SamplePlane == 4489 &&
-            input.TotalSamples == 300763 &&
+            input.CellsPerAxis == 32 &&
+            input.SampleSide == 35 &&
+            input.SamplePlane == 1225 &&
+            input.TotalSamples == 42_875 &&
             input.Densities.Length >= input.TotalSamples &&
             input.HasPotentialSurface &&
             input.IsCaptured;
 
-        return (
-            correct,
+        return (correct,
             $"cells={input.CellsPerAxis}^3 samples={input.SampleSide}^3 total={input.TotalSamples} potential={input.HasPotentialSurface}");
     }
 
     private static (bool Passed, string Detail) TestSourceResolutionComparison()
     {
         // Both captures cover the same 6.4 m cube in the same source world.
-        // Step=1 samples the existing 10 cm lattice; Step=2 samples every
-        // second source point, producing the candidate 20 cm lattice.
+        // Step=1 samples the authoritative 20 cm lattice; Step=2 is a 40 cm control.
         SyntheticDensityField broadField = new(
             256, 256, 256,
             solidAll: true,
             tunnel: true);
 
         using TerrainBuildInput fineInput = new(
-            broadField, chunkX: 1, chunkY: 1, chunkZ: 1,
-            step: 1, cellsPerAxis: 64);
+            broadField, chunkX: 2, chunkY: 2, chunkZ: 2,
+            step: 1, cellsPerAxis: 32);
         using TerrainBuildInput coarseInput = new(
             broadField, chunkX: 1, chunkY: 1, chunkZ: 1,
-            step: 2, cellsPerAxis: 32);
+            step: 2, cellsPerAxis: 16);
 
         long fineCaptureStart = Stopwatch.GetTimestamp();
         fineInput.CaptureAll(broadField);
@@ -292,8 +291,8 @@ internal static class Program
                 CountTriangles(coarseMeshes) > 0;
 
             // A one-source-cell-wide air slot is intentionally placed between
-            // the 20 cm sample positions. 10 cm must detect it; 20 cm is
-            // expected to miss it. This makes the resolution trade-off explicit.
+            // the 40 cm sample positions. The active 20 cm grid detects it;
+            // the 40 cm control is expected to miss it.
             DelegateDensityField thinFeatureField = new(
                 256, 256, 256,
                 static (x, y, z) =>
@@ -318,16 +317,16 @@ internal static class Program
 
             try
             {
-                bool thinFeatureDetectedAt10cm =
+                bool thinFeatureDetectedAt20cm =
                     thinFineInput.HasPotentialSurface &&
                     CountTriangles(thinFineMeshes) > 0;
-                bool thinFeatureLostAt20cm =
+                bool thinFeatureLostAt40cm =
                     !thinCoarseInput.HasPotentialSurface &&
                     thinCoarseMeshes.Length == 0;
 
                 // Sweep tunnel diameters and lattice phase. The tunnel runs along X;
             // its Y/Z cross-section is a square of the selected source-cell width.
-            // Coarse 20 cm samples land on even 10 cm source coordinates.
+            // Coarse 40 cm samples land on every second 20 cm source coordinate.
             string featureMatrix = string.Empty;
             bool featureMatrixPassed = true;
             int[] tunnelWidths = [1, 2, 3, 4, 6, 8, 10];
@@ -335,11 +334,11 @@ internal static class Program
             foreach (int widthCells in tunnelWidths)
             foreach (int phase in new[] { 0, 1 })
             {
-                int start = 90 + phase;
+                int start = 74 + phase;
                 DelegateDensityField tunnelField = new(
                     256, 256, 256,
                     (x, y, z) =>
-                        x >= 70 && x < 122 &&
+                        x >= 60 && x < 100 &&
                         y >= start && y < start + widthCells &&
                         z >= start && z < start + widthCells
                             ? -1f
@@ -362,23 +361,23 @@ internal static class Program
 
                 try
                 {
-                    bool detectedAt10cm =
+                    bool detectedAt20cm =
                         tunnelFineInput.HasPotentialSurface &&
                         CountTriangles(tunnelFineMeshes) > 0;
-                    bool detectedAt20cm =
+                    bool detectedAt40cm =
                         tunnelCoarseInput.HasPotentialSurface &&
                         CountTriangles(tunnelCoarseMeshes) > 0;
 
                     bool expectedFine = true;
                     bool expectedCoarse = widthCells >= 2 || phase == 0;
                     bool casePassed =
-                        detectedAt10cm == expectedFine &&
-                        detectedAt20cm == expectedCoarse;
+                        detectedAt20cm == expectedFine &&
+                        detectedAt40cm == expectedCoarse;
 
                     featureMatrixPassed &= casePassed;
                     featureMatrix +=
-                        $" w={widthCells * 0.1f:0.0}m/phase{phase}:" +
-                        $"10cm={detectedAt10cm},20cm={detectedAt20cm}";
+                        $" w={widthCells * 0.2f:0.0}m/phase{phase}:" +
+                        $"20cm={detectedAt20cm},40cm={detectedAt40cm}";
                 }
                 finally
                 {
@@ -388,12 +387,12 @@ internal static class Program
             }
 
             bool passed =
-                    fineInput.TotalSamples == 300_763 &&
-                    coarseInput.TotalSamples == 42_875 &&
+                    fineInput.TotalSamples == 42_875 &&
+                    coarseInput.TotalSamples == 6_859 &&
                     fineTunnelPresent &&
                     coarseTunnelPresent &&
-                    thinFeatureDetectedAt10cm &&
-                    thinFeatureLostAt20cm &&
+                    thinFeatureDetectedAt20cm &&
+                    thinFeatureLostAt40cm &&
                     featureMatrixPassed &&
                     ValidateSurfacePackets(fineMeshes, out int fineInvalidIndices, out int fineInvalidNormals) &&
                     ValidateSurfacePackets(coarseMeshes, out int coarseInvalidIndices, out int coarseInvalidNormals) &&
@@ -411,17 +410,17 @@ internal static class Program
                 return (
                     passed,
                     $"sameRegion=6.4m^3 " +
-                    $"10cm samples={fineInput.TotalSamples} capture={fineCaptureMs:0.000}ms " +
+                    $"20cm samples={fineInput.TotalSamples} capture={fineCaptureMs:0.000}ms " +
                     $"mesh={fineMeshMs:0.000}ms vertices={CountVertices(fineMeshes)} " +
                     $"triangles={CountTriangles(fineMeshes)} payload={finePayloadBytes / 1048576d:0.000}MiB " +
                     $"capacity={fineCapacityBytes / 1048576d:0.000}MiB " +
-                    $"20cm samples={coarseInput.TotalSamples} capture={coarseCaptureMs:0.000}ms " +
+                    $"40cm samples={coarseInput.TotalSamples} capture={coarseCaptureMs:0.000}ms " +
                     $"mesh={coarseMeshMs:0.000}ms vertices={CountVertices(coarseMeshes)} " +
                     $"triangles={CountTriangles(coarseMeshes)} payload={coarsePayloadBytes / 1048576d:0.000}MiB " +
                     $"capacity={coarseCapacityBytes / 1048576d:0.000}MiB " +
                     $"sampleReduction={sampleReduction:P1} meshPayloadReduction={payloadReduction:P1} " +
-                    $"broadTunnel=10cm:{fineTunnelPresent}/20cm:{coarseTunnelPresent} " +
-                    $"thinFeature=10cm:{thinFeatureDetectedAt10cm}/20cm-lost:{thinFeatureLostAt20cm}" +
+                    $"broadTunnel=20cm:{fineTunnelPresent}/40cm:{coarseTunnelPresent} " +
+                    $"thinFeature=20cm:{thinFeatureDetectedAt20cm}/40cm-lost:{thinFeatureLostAt40cm}" +
                     $" featureMatrixPass={featureMatrixPassed}{featureMatrix}");
             }
             finally
@@ -1284,14 +1283,14 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestBaseDensityParity()
     {
-        WorldMap world = new(regionsX: 1, regionsY: 1, layerCount: 128);
+        WorldMap world = new(regionsX: 1, regionsY: 1, layerCount: 64);
 
         int[] anchorX = [0, 37, 91, 145, 191];
         int[] anchorZ = [0, 43, 88, 139, 191];
         foreach (int z in anchorZ)
         foreach (int x in anchorX)
         {
-            ushort height = (ushort)(55 + ((x * 7 + z * 11) % 55));
+            ushort height = (ushort)MathF.Round((55 + ((x * 7 + z * 11) % 55)) * 0.5f);
             world.SetSolidHeight(x, z, height, materialId: 1);
         }
 
@@ -1300,8 +1299,8 @@ internal static class Program
         ushort[] materials = new ushort[tileCount];
         world.CopyBaseSurfaceData(heights, materials);
 
-        int[] sampleX = [0, 1, 2, 7, 9, 10, 49, 370, 915, 1450, 1910, 1918, 1919];
-        int[] sampleZ = [0, 1, 2, 7, 9, 10, 43, 430, 880, 1390, 1900, 1918, 1919];
+        int[] sampleX = [0, 1, 2, 4, 5, 5, 24, 185, 458, 725, 955, 958, 959];
+        int[] sampleZ = [0, 1, 2, 4, 5, 5, 22, 215, 440, 695, 950, 958, 959];
         int compared = 0;
         int mismatches = 0;
         int subvoxelCompared = 0;
@@ -1561,9 +1560,9 @@ internal static class Program
         float worldY,
         float worldZ)
     {
-        float voxelX = worldX * 10f - 0.5f;
-        float voxelY = worldY * 10f - 0.5f;
-        float voxelZ = worldZ * 10f - 0.5f;
+        float voxelX = worldX * SparseVoxelField.SamplesPerMeter - 0.5f;
+        float voxelY = worldY * SparseVoxelField.SamplesPerMeter - 0.5f;
+        float voxelZ = worldZ * SparseVoxelField.SamplesPerMeter - 0.5f;
 
         return SampleShaderTrilinearDensity(
             heights,
@@ -1661,8 +1660,8 @@ internal static class Program
             voxelX >= sampleWidth || voxelY >= sampleHeight || voxelZ >= sampleDepth)
             return -1f;
 
-        float worldX = (voxelX + 0.5f) * 0.1f;
-        float worldZ = (voxelZ + 0.5f) * 0.1f;
+        float worldX = (voxelX + 0.5f) * SparseVoxelField.VoxelSizeMeters;
+        float worldZ = (voxelZ + 0.5f) * SparseVoxelField.VoxelSizeMeters;
         float gridX = worldX - 0.5f;
         float gridZ = worldZ - 0.5f;
         int rawX = (int)MathF.Floor(gridX);
@@ -1682,8 +1681,8 @@ internal static class Program
         float surfaceHeight = h0 + (h1 - h0) * tz;
         float derivativeX = (h10 - h00) * (1f - tz) + (h11 - h01) * tz;
         float derivativeZ = (h01 - h00) * (1f - tx) + (h11 - h10) * tx;
-        float slopeX = derivativeX * 0.1f;
-        float slopeZ = derivativeZ * 0.1f;
+        float slopeX = derivativeX * SparseVoxelField.VoxelSizeMeters;
+        float slopeZ = derivativeZ * SparseVoxelField.VoxelSizeMeters;
         float gradientLength = MathF.Sqrt(1f + slopeX * slopeX + slopeZ * slopeZ);
         float baseDistance = (surfaceHeight - (voxelY + 0.5f)) / gradientLength;
 
@@ -1694,23 +1693,32 @@ internal static class Program
     private static float SampleShaderContinuousBaseDensity(
         float voxelX, float voxelY, float voxelZ, float baseDistance)
     {
-        if (baseDistance >= -24f && baseDistance <= 24f)
+        float sourceScale = 10f / SparseVoxelField.SamplesPerMeter;
+        float surfaceBand = 2.4f * SparseVoxelField.SamplesPerMeter;
+        float surfaceAmplitude = 0.4f * SparseVoxelField.SamplesPerMeter;
+        float caveScale = 2.4f * SparseVoxelField.SamplesPerMeter;
+        if (baseDistance >= -surfaceBand && baseDistance <= surfaceBand)
         {
             float displacement = SampleShaderNoise(
-                voxelX * 0.014f, voxelY * 0.020f, voxelZ * 0.014f);
-            return baseDistance + displacement * 4f;
+                voxelX * 0.014f * sourceScale,
+                voxelY * 0.020f * sourceScale,
+                voxelZ * 0.014f * sourceScale);
+            return baseDistance + displacement * surfaceAmplitude;
         }
 
-        if (baseDistance > 24f && baseDistance < 128f)
+        if (baseDistance > surfaceBand &&
+            baseDistance < SparseVoxelField.ProceduralCaveDepthVoxels)
         {
             float tunnelA = SampleShaderNoise(
-                voxelX * 0.022f, voxelY * 0.037f, voxelZ * 0.022f);
+                voxelX * 0.022f * sourceScale,
+                voxelY * 0.037f * sourceScale,
+                voxelZ * 0.022f * sourceScale);
             float tunnelB = SampleShaderNoise(
-                voxelX * 0.022f + 19.1f,
-                voxelY * 0.037f - 31.7f,
-                voxelZ * 0.022f + 7.3f);
+                voxelX * 0.022f * sourceScale + 19.1f,
+                voxelY * 0.037f * sourceScale - 31.7f,
+                voxelZ * 0.022f * sourceScale + 7.3f);
             float tunnelField = MathF.Abs(tunnelA) + MathF.Abs(tunnelB) * 0.72f;
-            return MathF.Min(baseDistance, (tunnelField - 0.24f) * 24f);
+            return MathF.Min(baseDistance, (tunnelField - 0.24f) * caveScale);
         }
 
         return baseDistance;
@@ -1774,65 +1782,35 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestSharedHalo()
     {
-        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 80);
-        using TerrainBuildInput center = new(field, 1, 1, 1);
-        using TerrainBuildInput xNeighbor = new(field, 2, 1, 1);
-        using TerrainBuildInput yNeighbor = new(field, 1, 2, 1);
-        using TerrainBuildInput zNeighbor = new(field, 1, 1, 2);
-        using TerrainBuildInput xyNeighbor = new(field, 2, 2, 1);
-        using TerrainBuildInput xzNeighbor = new(field, 2, 1, 2);
-        using TerrainBuildInput yzNeighbor = new(field, 1, 2, 2);
-        using TerrainBuildInput xyzNeighbor = new(field, 2, 2, 2);
-        center.CaptureAll();
-        xNeighbor.CaptureAll();
-        yNeighbor.CaptureAll();
-        zNeighbor.CaptureAll();
-        xyNeighbor.CaptureAll();
-        xzNeighbor.CaptureAll();
-        yzNeighbor.CaptureAll();
-        xyzNeighbor.CaptureAll();
+        const int cells = SparseVoxelField.SpatialMacroSize;
+        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 40);
+        using TerrainBuildInput center = new(field, 1, 1, 1, step: 1, cellsPerAxis: cells);
+        using TerrainBuildInput xNeighbor = new(field, 2, 1, 1, step: 1, cellsPerAxis: cells);
+        using TerrainBuildInput yNeighbor = new(field, 1, 2, 1, step: 1, cellsPerAxis: cells);
+        using TerrainBuildInput zNeighbor = new(field, 1, 1, 2, step: 1, cellsPerAxis: cells);
+        using TerrainBuildInput xyNeighbor = new(field, 2, 2, 1, step: 1, cellsPerAxis: cells);
+        using TerrainBuildInput xzNeighbor = new(field, 2, 1, 2, step: 1, cellsPerAxis: cells);
+        using TerrainBuildInput yzNeighbor = new(field, 1, 2, 2, step: 1, cellsPerAxis: cells);
+        using TerrainBuildInput xyzNeighbor = new(field, 2, 2, 2, step: 1, cellsPerAxis: cells);
+        center.CaptureAll(); xNeighbor.CaptureAll(); yNeighbor.CaptureAll(); zNeighbor.CaptureAll();
+        xyNeighbor.CaptureAll(); xzNeighbor.CaptureAll(); yzNeighbor.CaptureAll(); xyzNeighbor.CaptureAll();
 
-        int xMismatches = 0;
-        int yMismatches = 0;
-        int zMismatches = 0;
-        int diagonalMismatches = 0;
-
-        for (int b = -1; b <= 65; b++)
-        for (int a = -1; a <= 65; a++)
+        int xMismatches = 0, yMismatches = 0, zMismatches = 0, diagonalMismatches = 0;
+        for (int b = -1; b <= cells + 1; b++)
+        for (int a = -1; a <= cells + 1; a++)
         {
-            if (MathF.Abs(center.GetDensity(64, a, b) -
-                xNeighbor.GetDensity(0, a, b)) > 1e-6f)
-                xMismatches++;
-
-            if (MathF.Abs(center.GetDensity(a, 64, b) -
-                yNeighbor.GetDensity(a, 0, b)) > 1e-6f)
-                yMismatches++;
-
-            if (MathF.Abs(center.GetDensity(a, b, 64) -
-                zNeighbor.GetDensity(a, b, 0)) > 1e-6f)
-                zMismatches++;
-
-            if (MathF.Abs(center.GetDensity(64, 64, b) -
-                xyNeighbor.GetDensity(0, 0, b)) > 1e-6f)
-                diagonalMismatches++;
-
-            if (MathF.Abs(center.GetDensity(64, a, 64) -
-                xzNeighbor.GetDensity(0, a, 0)) > 1e-6f)
-                diagonalMismatches++;
-
-            if (MathF.Abs(center.GetDensity(a, 64, 64) -
-                yzNeighbor.GetDensity(a, 0, 0)) > 1e-6f)
-                diagonalMismatches++;
+            if (MathF.Abs(center.GetDensity(cells, a, b) - xNeighbor.GetDensity(0, a, b)) > 1e-6f) xMismatches++;
+            if (MathF.Abs(center.GetDensity(a, cells, b) - yNeighbor.GetDensity(a, 0, b)) > 1e-6f) yMismatches++;
+            if (MathF.Abs(center.GetDensity(a, b, cells) - zNeighbor.GetDensity(a, b, 0)) > 1e-6f) zMismatches++;
+            if (MathF.Abs(center.GetDensity(cells, cells, b) - xyNeighbor.GetDensity(0, 0, b)) > 1e-6f) diagonalMismatches++;
+            if (MathF.Abs(center.GetDensity(cells, a, cells) - xzNeighbor.GetDensity(0, a, 0)) > 1e-6f) diagonalMismatches++;
+            if (MathF.Abs(center.GetDensity(a, cells, cells) - yzNeighbor.GetDensity(a, 0, 0)) > 1e-6f) diagonalMismatches++;
         }
-
-        if (MathF.Abs(center.GetDensity(64, 64, 64) -
-            xyzNeighbor.GetDensity(0, 0, 0)) > 1e-6f)
-            diagonalMismatches++;
+        if (MathF.Abs(center.GetDensity(cells, cells, cells) - xyzNeighbor.GetDensity(0, 0, 0)) > 1e-6f) diagonalMismatches++;
 
         int mismatches = xMismatches + yMismatches + zMismatches + diagonalMismatches;
-        return (
-            mismatches == 0,
-            $"halo mismatches X={xMismatches} Y={yMismatches} Z={zMismatches} diagonal={diagonalMismatches}");
+        return (mismatches == 0,
+            $"20cm halo mismatches X={xMismatches} Y={yMismatches} Z={zMismatches} diagonal={diagonalMismatches}");
     }
 
     private static (bool Passed, string Detail) TestSpatialCellIndex()
@@ -1846,14 +1824,12 @@ internal static class Program
         field.CarveSphere(new Vector3(1f, 7f, 1f), 0.35f);
         field.CarveSphere(new Vector3(20f, 7f, 20f), 0.35f);
         ulong packedMask = field.GetPotentialVerticalSpatialCellMask(0, 0);
-        bool lowLevelIndexed =
-            (packedMask & (1UL << 1)) != 0 &&
-            (packedMask & 1UL) == 0;
+        bool lowLevelIndexed = (packedMask & (1UL << 1)) != 0 && (packedMask & 1UL) == 0;
 
-        IVoxelFieldSource localSnapshot =
-            field.CreateChunkSnapshot(0, 1, 0, step: 4, cellsPerAxis: 16);
-        bool localEditPresent = localSnapshot.GetDensity(9, 69, 9) < 0f;
-        bool distantEditExcluded = localSnapshot.GetDensity(199, 69, 199) > 0f;
+        IVoxelFieldSource localSnapshot = field.CreateChunkSnapshot(
+            0, 1, 0, step: 2, cellsPerAxis: SparseVoxelField.ChunkSize);
+        bool localEditPresent = localSnapshot.GetDensity(5, 35, 5) < 0f;
+        bool distantEditExcluded = localSnapshot.GetDensity(100, 35, 100) > 0f;
 
         field.ExpandTo(256, 1400, 256);
         field.CarveSphere(new Vector3(1f, 110f, 1f), 0.35f);
@@ -1861,12 +1837,9 @@ internal static class Program
             field.HasPotentialVerticalSpatialCell(0, 0, 17) &&
             !field.HasPotentialVerticalSpatialCell(0, 0, 16);
 
-        bool passed = lowLevelIndexed && localEditPresent &&
-            distantEditExcluded && highLevelIndexed;
-        return (
-            passed,
-            $"lowMask=0x{packedMask:X} localEdit={localEditPresent} " +
-            $"distantExcluded={distantEditExcluded} highY={highLevelIndexed}");
+        bool passed = lowLevelIndexed && localEditPresent && distantEditExcluded && highLevelIndexed;
+        return (passed,
+            $"lowMask=0x{packedMask:X} localEdit={localEditPresent} distantExcluded={distantEditExcluded} highY={highLevelIndexed}");
     }
 
     private static (bool Passed, string Detail) TestFlatSurface()
@@ -2006,44 +1979,25 @@ internal static class Program
     {
         DelegateDensityField field = new(
             64, 40, 40,
-            static (x, y, z) =>
-                x < 32 &&
-                y >= 4 && y < 28 &&
-                z >= 4 && z < 28
-                    ? 1f
-                    : -1f);
+            static (x, y, z) => x < 32 && y >= 4 && y < 28 && z >= 4 && z < 28 ? 1f : -1f);
 
         using TerrainBuildInput leftInput = new(
-            field, chunkX: 0, chunkY: 0, chunkZ: 0,
-            step: 1, cellsPerAxis: 32);
+            field, chunkX: 0, chunkY: 0, chunkZ: 0, step: 1, cellsPerAxis: 32);
         using TerrainBuildInput rightInput = new(
-            field, chunkX: 1, chunkY: 0, chunkZ: 0,
-            step: 1, cellsPerAxis: 32);
+            field, chunkX: 1, chunkY: 0, chunkZ: 0, step: 1, cellsPerAxis: 32);
 
-        leftInput.CaptureAll();
-        rightInput.CaptureAll();
+        leftInput.CaptureAll(); rightInput.CaptureAll();
         SurfacePacket[] left = TerrainSurfaceMesher.BuildSurfaceData(leftInput);
         SurfacePacket[] right = TerrainSurfaceMesher.BuildSurfaceData(rightInput);
-
         try
         {
-            // Density samples live at voxel centres: sample 31 is at 3.15 m
-            // and sample 32 is at 3.25 m. Their sign change is interpolated at 3.20 m.
-            const float boundaryX = 3.20f;
-            int leftBoundaryVertices = CountPlaneVertices(
-                left, x: boundaryX, positiveX: true);
-            int rightBoundaryVertices = CountPlaneVertices(
-                right, x: boundaryX, positiveX: false);
-
-            bool passed =
-                leftBoundaryVertices > 0 &&
-                rightBoundaryVertices == 0 &&
-                CountTriangles(right) == 0;
-
-            return (
-                passed,
-                $"boundaryX={boundaryX:0.00}m leftOwnedVertices={leftBoundaryVertices} " +
-                $"rightDuplicateVertices={rightBoundaryVertices} rightTriangles={CountTriangles(right)}");
+            // Sample centres are at 6.3m and 6.5m; the crossing is 6.4m.
+            const float boundaryX = 6.4f;
+            int leftBoundaryVertices = CountPlaneVertices(left, boundaryX, positiveX: true);
+            int rightBoundaryVertices = CountPlaneVertices(right, boundaryX, positiveX: false);
+            bool passed = leftBoundaryVertices > 0 && rightBoundaryVertices == 0 && CountTriangles(right) == 0;
+            return (passed,
+                $"boundaryX={boundaryX:0.00}m leftOwnedVertices={leftBoundaryVertices} rightDuplicateVertices={rightBoundaryVertices} rightTriangles={CountTriangles(right)}");
         }
         finally
         {
