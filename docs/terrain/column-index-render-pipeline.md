@@ -1,6 +1,6 @@
 # Horizontal column index and camera-local terrain rendering
 
-Status: first implementation slice on `feature/terrain-column-index-renderer`.
+Status: native source-resolution implementation on `feature/terrain-source-resolution`.
 This document records what is implemented, what remains inherited from the current
 world model, and what is explicitly not claimed yet.
 
@@ -9,12 +9,14 @@ world model, and what is explicitly not claimed yet.
 | Concern | Value |
 |---|---:|
 | Source scalar-field spacing | 0.1 m |
-| Render sampling step | 0.4 m (source step 4) |
+| Render sampling step | 0.1 m (source step 1) |
 | Spatial render-cell edge | 6.4 m |
-| Render samples per cell edge | 16 |
+| Render samples per cell edge | 64 |
 | Source-sample intervals per spatial cell edge | 64 |
 | Existing edit-brick edge | 16 source samples = 1.6 m |
 | Edit bricks covered by one spatial cell | 4 x 4 x 4 |
+| Density capture per cell | 67³ = 300,763 samples including halo |
+| Navigation cell edge | 0.5 m = 5 source intervals |
 | Neighbour preparation halo | 26 surrounding cells, one cell deep |
 
 The 6.4 m value is a render/addressing unit, not a required allocation size and
@@ -24,9 +26,11 @@ not a game-world region. An empty spatial cell has no edit payload.
 
 The authoritative source remains `Core.Map.SparseVoxelField`:
 
-- A scalar density field sampled at 10 cm.
+- A scalar density field sampled at 10 cm on every axis.
 - Positive density means solid; zero or negative density means air.
 - Material IDs are a separate channel (`ushort`).
+- Base height anchors are spaced at 1 m horizontally and bilinearly interpolated onto the 10 cm density lattice.
+- Navigation deliberately uses a separate 0.5 m pathfinding grid derived from the same field.
 - Unmodified world samples come from the procedural base sampler.
 - Edits are sparse overrides in the existing adaptive 16^3 edit bricks.
 - Sparse edit bricks can promote their density/material channels to dense arrays.
@@ -86,11 +90,13 @@ the rectangle scan is material.
 
 ## Local surface build and GPU output
 
-Each render cell has 16 x 16 x 16 intervals at a 0.4 m step, covering 6.4 m.
+Each render cell has 64 x 64 x 64 intervals at a 0.1 m step, covering 6.4 m.
 The capture includes the mesher's one-sample halo, so a complete capture is
-19^3 float samples (before ArrayPool bucket rounding).
+67^3 = 300,763 float samples (about 1.15 MiB of density payload before
+ArrayPool bucket rounding). Static geometry now reads every source lattice
+point; no Step=4 decimation is applied before Surface Nets.
 
-Regular builds now call `CreateChunkSnapshot(cellX, cellY, cellZ, step, 16)`
+Regular builds now call `CreateChunkSnapshot(cellX, cellY, cellZ, step, 64)`
 instead of copying a world-wide edit snapshot for every build request. The local
 snapshot contains only the edit bricks intersecting that cell and its halo; base
 samples still come from the procedural sampler.
@@ -115,25 +121,42 @@ separate.
    the surface and its overhang allowance is 32 samples (3.2 m). Arbitrary shapes
    can be created by the 3D edit field, but a general arbitrary 3D *base-world
    generator* is not introduced here.
-3. The 10 cm scalar field is authoritative, but the mesh samples it every 40 cm
-   (Step=4). The current path does not low-pass filter the density before
-   downsampling. Features narrower than 40 cm may disappear; isolated density
-   patterns can also alias into small disconnected surface fragments. This is a
-   concrete risk for thin walls, narrow voids and exposed terrain edges, not a
-   proven explanation for every artifact in a screenshot. Source spacing and
-   mesh sampling must therefore remain explicitly distinguished.
+3. The static Surface Nets mesh now samples the authoritative 10 cm lattice
+   directly (Step=1). This removes the known 40 cm sampling omission in the
+   previous renderer. It does not create base-world detail that is absent from
+   the source generator: untouched terrain is still derived from 1 m height
+   anchors. The native 6.4 m cell captures 300,763 density samples, so build
+   throughput and edit latency require target-PC profiling. Native sampling is
+   a resolution-correctness change, not a claim of free performance.
 4. The one-cell halo and local snapshot tests verify matching shared samples,
    including diagonal samples. They do not by themselves prove every Surface Nets
    boundary case is watertight. The current broad test executable still reports
    two failures in pre-existing adapter-metadata and Surface Nets boundary tests;
    neither is part of the new spatial-index checks, and neither is being hidden.
-5. No live GPU visual test or target-PC performance benchmark has been performed
+5. Detached fragment meshing now uses the same neutral Surface Nets input and
+   Raylib material adapter as static terrain. It uses 16³ source intervals per
+   fragment mesh tile at Step=1, preserving 16-bit MaterialId values.
+6. The procedural raymarch prototype receives SamplesPerMeter as a shader
+   uniform rather than duplicating the 10 samples/m conversion literal.
+7. No live GPU visual test or target-PC performance benchmark has been performed
    in this session. CI compiles the Raylib renderer and runs focused CPU-side
-   spatial-index/halo tests.
+   resolution, fragment, spatial-index and halo checks.
 
 ## Acceptance checks
 
-The focused test mode is:
+The focused native-resolution test mode is:
+
+```powershell
+dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release -- --resolution-contract-only
+```
+
+It checks:
+- the source pitch, fixed renderer step, 6.4 m spatial cell, world dimensions and navigation-cell ratio agree;
+- detached fragment meshes use Step=1, 16³ tiles and preserve MaterialId 513;
+- native 10 cm feature detection against the 20 cm comparison path;
+- shared source samples and spatial-index snapshots.
+
+The narrower spatial-index-only mode remains:
 
 ```powershell
 dotnet run --project Render.Raylib.Tests/Render.Raylib.Tests.csproj --configuration Release -- --column-index-only
