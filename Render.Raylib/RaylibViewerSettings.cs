@@ -186,7 +186,7 @@ internal sealed class RaylibViewerSettings
     public float RenderDistanceMeters { get; set; } = 8000f;
 
     public bool RenderLoggingEnabled { get; set; }
-    public RenderLogMode LogMode { get; set; } = RenderLogMode.Detailed;
+    public RenderLogMode LogMode { get; set; } = RenderLogMode.FrameSummary;
 
     public TerrainPalette Palette { get; set; } = new();
 
@@ -276,7 +276,7 @@ internal sealed class RaylibViewerSettings
         if (!Enum.IsDefined(TerrainMode))
             TerrainMode = TerrainRenderMode.Voxel;
         if (!Enum.IsDefined(LogMode))
-            LogMode = RenderLogMode.Detailed;
+            LogMode = RenderLogMode.FrameSummary;
 
         CameraMoveSpeed = Math.Clamp(CameraMoveSpeed, 0.25f, 4f);
         CameraRotationSpeed = Math.Clamp(CameraRotationSpeed, 0.25f, 4f);
