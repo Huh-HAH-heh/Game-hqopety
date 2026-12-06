@@ -255,7 +255,7 @@ internal sealed class TerrainPipelineLogger : IDisposable
         long frame = Interlocked.Read(ref _frame);
         string line = string.Create(
             CultureInfo.InvariantCulture,
-            $"{_clock.ElapsedMilliseconds,8}ms f{frame:D7} t{Environment.CurrentManagedThreadId:D2} #{sequence:D7} {category} {safeMessage}");
+            $"{_clock.ElapsedMilliseconds,8}ms f{frame:D7} #{sequence:D7} {category} {safeMessage}");
 
         LogRecord record = new(target, line);
         if (!_messages.Writer.TryWrite(record))
@@ -454,7 +454,7 @@ internal sealed class TerrainPipelineLogger : IDisposable
         if (suppressedCapacityErrors > 0)
             Enqueue("ERRORS_SUPPRESSED", $"gpuPageCapacity duplicateRetries={suppressedCapacityErrors}", critical: true, target: LogTarget.Error);
         if (Enabled)
-            Enqueue("SESSION_END", $"frame={Interlocked.Read(ref _frame)}", critical: true, target: LogTarget.Summary);
+            Enqueue("SESSION_END", $"frame={Interlocked.Read(ref _frame)}", critical: true, target: LogTarget.Session);
 
         _messages.Writer.TryComplete();
         try
