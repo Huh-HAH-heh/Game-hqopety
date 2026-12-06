@@ -1,6 +1,8 @@
 using System;
 using System.Buffers;
 using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
 using System.Numerics;
 using System.Threading;
 using Core.Map;
@@ -33,6 +35,7 @@ internal static class Program
             string.Equals(arg, "--resolution-contract-only", StringComparison.Ordinal)))
         {
             Run("World, render, storage and navigation resolutions are consistent", TestNativeResolutionContract, ref failures);
+            Run("Voxel save stores the 20 cm pitch and rejects legacy 10 cm edits", TestVoxelSavePitch, ref failures);
             Run("Chunk input captures all 20 cm samples with a one-sample halo", TestDensityCapture, ref failures);
             Run("GPU base-field formula matches the authoritative 20 cm density samples", TestBaseDensityParity, ref failures);
             Run("Detached fragments use native source sampling and preserve 16-bit materials", TestDetachedFragmentMeshing, ref failures);
@@ -46,6 +49,7 @@ internal static class Program
         }
 
         Run("World, render, storage and navigation resolutions are consistent", TestNativeResolutionContract, ref failures);
+        Run("Voxel save stores the 20 cm pitch and rejects legacy 10 cm edits", TestVoxelSavePitch, ref failures);
         Run("Detached fragments use native source sampling and preserve 16-bit materials", TestDetachedFragmentMeshing, ref failures);
         Run("Chunk input captures a flat 35^3 density window", TestDensityCapture, ref failures);
         Run("Base surface snapshot copies exact height and material anchors", TestBaseSurfaceCopy, ref failures);
@@ -134,6 +138,68 @@ internal static class Program
             $"renderStep={VoxelTerrainRenderer.FixedRenderStep} " +
             $"renderCell={VoxelTerrainRenderer.ChunkCells * VoxelTerrainRenderer.FixedRenderStep * SparseVoxelField.VoxelSizeMeters:0.0}m " +
             $"world={world.Voxels.Width}x{world.Voxels.Height}x{world.Voxels.Depth}");
+    }
+
+    private static (bool Passed, string Detail) TestVoxelSavePitch()
+    {
+        static SparseVoxelField CreateField() => new(
+            32, 32, 32,
+            static (_, _, _) => 1f,
+            static (_, _, _) => (ushort)1);
+
+        SparseVoxelField source = CreateField();
+        source.CarveSphere(new Vector3(1f, 1f, 1f), 0.6f);
+
+        using MemoryStream save = new();
+        source.SaveEdits(save, 0UL);
+        save.Position = 0;
+
+        int version;
+        int samplesPerMeter;
+        using (GZipStream gzip = new(save, CompressionMode.Decompress, leaveOpen: true))
+        using (BinaryReader reader = new(gzip))
+        {
+            bool magicMatches = reader.ReadInt32() == 0x31585652;
+            version = reader.ReadInt32();
+            _ = reader.ReadInt32();
+            _ = reader.ReadInt32();
+            _ = reader.ReadInt32();
+            samplesPerMeter = reader.ReadInt32();
+            if (!magicMatches)
+                return (false, "save magic is invalid");
+        }
+
+        save.Position = 0;
+        SparseVoxelField restored = CreateField();
+        restored.LoadEdits(save);
+        bool roundTrip = restored.GetDensity(5, 5, 5) < 0f;
+
+        using MemoryStream legacySave = new();
+        using (GZipStream gzip = new(legacySave, CompressionLevel.Optimal, leaveOpen: true))
+        using (BinaryWriter writer = new(gzip))
+        {
+            writer.Write(0x31585652);
+            writer.Write(3);
+            writer.Write(32);
+            writer.Write(32);
+            writer.Write(32);
+        }
+
+        legacySave.Position = 0;
+        bool rejectedLegacy = false;
+        try
+        {
+            CreateField().LoadEdits(legacySave);
+        }
+        catch (InvalidDataException exception)
+        {
+            rejectedLegacy = exception.Message.Contains("10 samples/m", StringComparison.Ordinal);
+        }
+
+        bool passed = version == 4 && samplesPerMeter == 5 && roundTrip && rejectedLegacy;
+        return (
+            passed,
+            $"format={version} samplesPerMeter={samplesPerMeter} roundTrip={roundTrip} legacy10cmRejected={rejectedLegacy}");
     }
 
     private static (bool Passed, string Detail) TestDetachedFragmentMeshing()
