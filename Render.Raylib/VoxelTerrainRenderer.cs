@@ -23,7 +23,7 @@ namespace RimClone.Render.Raylib;
 internal sealed class VoxelTerrainRenderer : IDisposable
 {
     // One render cell spans one 6.4 m spatial cell at the fixed 0.4 m sample step.
-    private const int ChunkCells = SparseVoxelField.SpatialMacroSize / MinimumDetailStep;
+    internal const int ChunkCells = SparseVoxelField.SpatialMacroSize / MinimumDetailStep;
     // Requests now hold metadata + one shared immutable field snapshot; density arrays
     // are rented only by active workers, so the queue can cover the whole visible set.
     private const int MaximumPendingMeshJobs = 4096;
@@ -37,14 +37,14 @@ internal sealed class VoxelTerrainRenderer : IDisposable
     private const int GpuPageBufferIndices = VoxelChunkMesher.MaximumIndicesPerMesh;
     private const int FallbackLodStep = MaximumRenderStep;
     // Use the available physical cores for density capture and Surface Nets builds.
-    private static int WorkerCount => Math.Clamp(Environment.ProcessorCount / 2, 1, 6);
+    private static int WorkerCount => Math.Clamp(Environment.ProcessorCount / 2, 1, 2);
     private const double GpuUploadBudgetMilliseconds = 3.0;
     private const int CutCapSettleFrames = 8;
     private const int MaximumRenderStep = 64;
     private const int BaseLodStep = 16;
-    private const int MinimumDetailStep = 4;
+    private const int MinimumDetailStep = 1;
     // Temporary acceptance mode: render the complete field at one fixed resolution.
-    private const int FixedRenderStep = MinimumDetailStep;
+    internal const int FixedRenderStep = MinimumDetailStep;
     private const int MaximumAdaptiveNodes = 8192;
     private const int CacheEvictionScanBudget = 4096;
     private const int MaximumCachedChunks = 4096;
@@ -731,7 +731,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         MacroFrustumTestsLastFrame = macroFrustumTests;
         VisibleMacroRegionsLastFrame = visibleMacroRegions;
         CandidateOverflowLastFrame = 0;
-        Step4ChunksLastFrame = _candidateScratch.Count;
+        Step1ChunksLastFrame = _candidateScratch.Count;
 
         EvictInactiveLodChunks();
         CollectCompletedBuilds(field);
