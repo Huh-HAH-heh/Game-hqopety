@@ -538,7 +538,7 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
                 if (previousBaseDistance > 24.0 &&
                     previousBaseDistance < 128.0)
                 {
-                    stepLength = min(stepLength, 0.10);
+                    stepLength = min(stepLength, 1.0 / uSamplesPerMeter);
                 }
 
                 // Step is bounded by the conservative field-distance estimate.
