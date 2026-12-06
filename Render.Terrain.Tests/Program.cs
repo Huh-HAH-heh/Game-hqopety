@@ -22,7 +22,7 @@ internal static class Program
 
             SurfacePacket[] cut = VoxelChunkMesher.BuildCutSurfaceData(
                 field,
-                layer: 20,
+                layer: 10,
                 step: 1,
                 sourceVersion: 37,
                 baseVersion: 31,
@@ -39,12 +39,12 @@ internal static class Program
                 Require(cutSummary.Triangles > 0, "Cut surface produced no triangles.");
                 ValidateSurfaceMetadata(left, chunkX: 0);
                 ValidateSurfaceMetadata(right, chunkX: 1);
-                ValidateCutMetadata(cut, layer: 20, sourceVersion: 37, baseVersion: 31, requestRevision: 29);
+                ValidateCutMetadata(cut, layer: 10, sourceVersion: 37, baseVersion: 31, requestRevision: 29);
                 ValidateCutSectionPreservesTunnel(cut);
                 ValidateNoDuplicateTriangles(left, right);
 
                 Console.WriteLine(
-                    $"PASS SurfaceNets coarseStep=4 samplesPerTile=1331 " +
+                    $"PASS SurfaceNets coarseStep=2 samplesPerTile=1331 " +
                     $"left={leftSummary.Vertices}v/{leftSummary.Triangles}t " +
                     $"right={rightSummary.Vertices}v/{rightSummary.Triangles}t " +
                     $"cut={cutSummary.Vertices}v/{cutSummary.Triangles}t");
@@ -99,7 +99,7 @@ internal static class Program
             chunkX,
             chunkY: 0,
             chunkZ: 0,
-            step: 4,
+            step: 2,
             cellsPerAxis: 8,
             sourceVersion: 19,
             baseVersion: 23,
@@ -123,11 +123,11 @@ internal static class Program
                 $"Surface metadata chunk X mismatch: {metadata.ChunkX}.");
             Require(metadata.ChunkY == 0 && metadata.ChunkZ == 0,
                 "Surface metadata chunk coordinates are incorrect.");
-            Require(metadata.OriginX == chunkX * 32 &&
+            Require(metadata.OriginX == chunkX * 16 &&
                     metadata.OriginY == 0 &&
                     metadata.OriginZ == 0,
                 "Surface metadata origin is incorrect.");
-            Require(metadata.Step == 4 && metadata.CellsPerAxis == 8,
+            Require(metadata.Step == 2 && metadata.CellsPerAxis == 8,
                 "Surface metadata sampling scale is incorrect.");
             Require(metadata.SourceVersion == 19 &&
                     metadata.BaseVersion == 23 &&
