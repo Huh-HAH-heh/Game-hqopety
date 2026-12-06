@@ -1885,7 +1885,7 @@ internal static class Program
     private static (bool Passed, string Detail) TestFlatSurface()
     {
         SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 40);
-        using TerrainBuildInput input = new(field, 0, 0, 0);
+        using TerrainBuildInput input = new(field, 1, 1, 1, step: 1, cellsPerAxis: 32);
         input.CaptureAll();
         SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
 
@@ -1909,7 +1909,7 @@ internal static class Program
     private static (bool Passed, string Detail) TestNaiveFlatSurface()
     {
         SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 40);
-        using VoxelChunkBuildInput input = Capture(field, 0, 0, 0);
+        using VoxelChunkBuildInput input = Capture(field, 1, 1, 1, 32);
         VoxelMeshData[] meshes = VoxelChunkMesher.BuildNaiveSurfaceData(
             input,
             new TerrainPalette(),
@@ -1923,8 +1923,8 @@ internal static class Program
             bool upward = AllNormalsPointUp(meshes);
 
             bool correct =
-                vertices == 64 * 64 * 4 &&
-                triangles == 64 * 64 * 2 &&
+                vertices == 32 * 32 * 4 &&
+                triangles == 32 * 32 * 2 &&
                 flat &&
                 upward &&
                 stats.Collapses == 0 &&
@@ -1933,7 +1933,7 @@ internal static class Program
             return (
                 correct,
                 $"meshes={meshes.Length} vertices={vertices} triangles={triangles} " +
-                $"expectedFaces={64 * 64} flat={flat} upward={upward}");
+                $"expectedFaces={32 * 32} flat={flat} upward={upward}");
         }
         finally
         {
@@ -2523,7 +2523,7 @@ internal static class Program
         const float terrainHeightMeters = 8f;
         SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 40);
 
-        using TerrainBuildInput input = new(field, 0, 0, 0);
+        using TerrainBuildInput input = new(field, 1, 1, 1, step: 1, cellsPerAxis: 32);
         input.CaptureAll();
         SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
         try
@@ -3055,7 +3055,7 @@ internal static class Program
                 (uint)z >= (uint)Depth)
                 return -1f;
 
-            return 50.25f - (x + 0.5f);
+            return 25.125f - (x + 0.5f);
         }
 
         public ushort GetMaterialId(int x, int y, int z) =>
