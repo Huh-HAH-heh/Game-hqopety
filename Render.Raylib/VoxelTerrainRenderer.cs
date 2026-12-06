@@ -40,8 +40,8 @@ internal sealed class VoxelTerrainRenderer : IDisposable
     private static int WorkerCount => Math.Clamp(Environment.ProcessorCount / 2, 1, 2);
     private const double GpuUploadBudgetMilliseconds = 3.0;
     private const int CutCapSettleFrames = 8;
-    private const int MaximumRenderStep = 64;
-    private const int BaseLodStep = 16;
+    private const int MaximumRenderStep = 32;
+    private const int BaseLodStep = 8;
     private const int MinimumDetailStep = 1;
     // Temporary acceptance mode: render the complete field at one fixed resolution.
     internal const int FixedRenderStep = MinimumDetailStep;
