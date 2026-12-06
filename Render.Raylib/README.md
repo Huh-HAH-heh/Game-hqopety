@@ -6,16 +6,16 @@ The default application entry point opens the Raylib terrain viewer. The legacy 
 
 `WorldMap.Voxels` is the authoritative editable three-dimensional scalar field.
 
-- Native source density spacing: **0.1 m** on X, Y and Z (`SamplesPerMeter=10`).
-- Static terrain mesh sampling: **Step=1**, exactly one source sample per mesh lattice point (**0.1 m**).
-- Spatial render/address cell: **6.4 m**, represented by 64 intervals per axis at Step=1.
-- Each cell capture includes a one-sample halo: **67³ = 300,763** density samples (about **1.15 MiB** of float payload, before ArrayPool capacity rounding).
-- Edited storage: sparse adaptive **16³** bricks (1.6 m per side).
-- Procedural base terrain: **1 m horizontal height anchors**. Height values are stored in decimetre/source-sample units and bilinearly interpolated onto the 10 cm density lattice.
-- Navigation deliberately uses a separate **0.5 m** cell grid, derived as five source samples per navigation cell.
+- Native source density spacing: **0.2 m** on X, Y and Z (`SamplesPerMeter=5`).
+- Static terrain mesh sampling: **Step=1**, exactly one source sample per mesh lattice point (**0.2 m**).
+- Spatial render/address cell: **6.4 m**, represented by 32 intervals per axis at Step=1.
+- Each cell capture includes a one-sample halo: **35³ = 42,875** density samples (about **0.16 MiB** of float payload, before ArrayPool capacity rounding).
+- Edited storage: sparse adaptive **16³** bricks (3.2 m per side).
+- Procedural base terrain: **1 m horizontal height anchors**. Height values are stored in 20 cm source-sample units and bilinearly interpolated onto the 20 cm density lattice.
+- Navigation deliberately uses a separate **0.5 m** cell grid, derived as 2.5 source intervals per navigation cell.
 - Material IDs are a separate 16-bit channel (`ushort`).
 
-The static Surface Nets mesh no longer skips every fourth source sample. CSG edits, base density, mesh sampling, ray queries and fragment snapshots share the same 10 cm coordinate lattice. The 1 m height anchors remain a compact *base generator representation*, not a second voxel pitch: untouched base terrain between anchors is interpolated, while authored 3D edits can exist at the native 10 cm spacing.
+The static Surface Nets mesh no longer skips every fourth source sample. CSG edits, base density, mesh sampling, ray queries and fragment snapshots share the same 20 cm coordinate lattice. The 1 m height anchors remain a compact *base generator representation*, not a second voxel pitch: untouched base terrain between anchors is interpolated, while authored 3D edits can exist at the native 10 cm spacing.
 
 ## Surface extraction
 
@@ -23,7 +23,7 @@ The active mesher is **Surface Nets**, not Greedy Meshing.
 
 It samples the signed density field (`density > 0` is solid), places one interpolated vertex in each mixed-sign sample cell, then connects the four incident cell vertices around sign-changing lattice edges. The result is a smooth triangle surface rather than axis-aligned voxel faces.
 
-Each 6.4 m render cell is built independently from 64³ density intervals with a one-sample halo. The halo supplies neighbouring cell vertices at cell boundaries; a grid-edge ownership rule assigns each quad to one render cell to avoid duplicate or omitted boundary geometry. Focused tests compare shared source samples across face, edge and corner neighbours. They do not prove every possible Surface Nets configuration is watertight.
+Each 6.4 m render cell is built independently from 32³ density intervals with a one-sample halo. The halo supplies neighbouring cell vertices at cell boundaries; a grid-edge ownership rule assigns each quad to one render cell to avoid duplicate or omitted boundary geometry. Focused tests compare shared source samples across face, edge and corner neighbours. They do not prove every possible Surface Nets configuration is watertight.
 
 ## Spatial traversal and worker pipeline
 
@@ -37,13 +37,13 @@ Each 6.4 m render cell is built independently from 64³ density intervals with a
 6. Builds CPU Surface Nets packets on persistent background workers. Native-resolution builds are limited to at most two concurrent workers to cap per-worker mesh scratch memory. Workers do not call Raylib/OpenGL.
 7. Accepts completed packets and updates GPU buffers on the render thread.
 
-Adaptive LOD and cutaway rendering are disabled in this path. The 6.4 m address cell is a spatial/indexing unit; the sparse source is not expanded into a dense world array. Native Step=1 is more expensive than the previous Step=4 preview: one full cell capture has 300,763 scalar samples, so initial visibility and edit latency must still be measured on the target PC.
+Adaptive LOD and cutaway rendering are disabled in this path. The 6.4 m address cell is a spatial/indexing unit; the sparse source is not expanded into a dense world array. Step=1 now samples the 20 cm authoritative lattice; one full cell capture has 42,875 scalar samples, so initial visibility and edit latency must still be measured on the target PC.
 
 ## Terrain edits, fragments and GPU cache
 
 The scalar field remains authoritative for CSG edits, material painting, raycasts and navigation queries. The available edit tools include sphere/capsule/box carve and add, paint, smooth, ramp and plane flattening.
 
-Detached fragments now use the same neutral `Render.Terrain` Surface Nets implementation as static terrain. Each fragment mesh tile is 16³ source intervals at Step=1; the Raylib adapter preserves 16-bit per-triangle MaterialId and flags. This avoids using a 64³ default build input for a 16³ fragment tile.
+Detached fragments now use the same neutral `Render.Terrain` Surface Nets implementation as static terrain. Each fragment mesh tile is 16³ source intervals at Step=1 (3.2 m per side); the Raylib adapter preserves 16-bit per-triangle MaterialId and flags. This avoids using a 64³ default build input for a 16³ fragment tile.
 
 When terrain changes, cached render cells whose bounds intersect the edit plus the mesher halo are marked dirty. Unchanged cells keep their GPU mesh. When rebuilt geometry fits the existing indexed GPU ranges, its buffers are updated in place. When topology or capacity changes, only the affected cell's GPU ranges are replaced. This is not yet sub-cell mesh rebuilding: a small edit can still rebuild the affected 6.4 m render cell on the CPU.
 
@@ -67,7 +67,7 @@ The separate Heightmap fallback remains available from the terrain settings. It 
 
 ## Persistence
 
-The Raylib viewer restores edited voxel chunks at startup and autosaves after a short idle period, with a final save on exit. Default file: `%LOCALAPPDATA%\RimClone\voxel-terrain.rvx`. Override it with `RIMCLONE_VOXEL_SAVE_PATH`. The file stores sparse edit chunks and is versioned against a fingerprint of the generated base terrain. The source pitch and save format are unchanged; this renderer update does not require save migration.
+The Raylib viewer restores edited voxel chunks at startup and autosaves after a short idle period, with a final save on exit. Default file: `%LOCALAPPDATA%\RimClone\voxel-terrain.rvx`. Override it with `RIMCLONE_VOXEL_SAVE_PATH`. The file stores sparse edit chunks and is versioned against a fingerprint of the generated base terrain. Save format v4 records SamplesPerMeter. Previous v2/v3 files implicitly use 10 cm and are rejected on this world rather than silently reinterpreted. The previous default save file is preserved because the viewer writes to `voxel-terrain-20cm.rvx`.
 
 ## Diagnostics and logs
 
