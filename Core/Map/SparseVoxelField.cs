@@ -1888,7 +1888,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     }
     /// <summary>
     /// Returns potential 6.4 m vertical cells for one 6.4 m horizontal column.
-    /// The first 16 spatial levels are packed into the returned ulong. Each bit
+    /// The first 32 spatial levels are packed into the returned ulong. Each bit
     /// groups two existing 16-sample edit-brick bands (2 x 3.2 m = 6.4 m).
     /// Higher levels are queried with HasPotentialVerticalSpatialCell.
     /// </summary>
