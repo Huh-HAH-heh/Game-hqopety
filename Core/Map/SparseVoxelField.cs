@@ -27,7 +27,8 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     public const int DensitySamplesPerAxis = ChunkSize;
     public const int ChunkVoxelCount = ChunkSize * ChunkSize * ChunkSize;
     public const int ChunkMaskWordCount = ChunkVoxelCount / 64;
-    public const float VoxelSizeMeters = 0.1f;
+    public const int SamplesPerMeter = 10;
+    public const float VoxelSizeMeters = 1f / SamplesPerMeter;
     public const float DensityScale = 32f;
 
     private const int SampleCount = DensitySamplesPerAxis * DensitySamplesPerAxis * DensitySamplesPerAxis;
