@@ -7,6 +7,9 @@ using System.Threading.Tasks;
 using Core.Map;
 using Raylib_cs;
 using static Raylib_cs.Raylib;
+using TerrainBuildInput = RimClone.Render.Terrain.VoxelChunkBuildInput;
+using TerrainSurfaceMesher = RimClone.Render.Terrain.VoxelChunkMesher;
+using SurfacePacket = RimClone.Render.Terrain.SurfacePacket;
 
 namespace RimClone.Render.Raylib;
 
@@ -223,24 +226,7 @@ internal sealed class DynamicVoxelFragmentRenderer : IDisposable
             await _meshBuildSemaphore.WaitAsync(meshToken).ConfigureAwait(false);
             try
             {
-                List<VoxelMeshData> result = new();
-                for (int z = 0; z < chunksZ; z++)
-                for (int y = 0; y < chunksY; y++)
-                for (int x = 0; x < chunksX; x++)
-                {
-                    meshToken.ThrowIfCancellationRequested();
-                    using VoxelChunkBuildInput input = new(
-                        snapshot, x, y, z);
-                    input.CaptureAll(snapshot);
-
-                    if (!input.HasPotentialSurface)
-                        continue;
-
-                    result.AddRange(VoxelChunkMesher.BuildSurfaceData(
-                        input, palette, meshToken));
-                }
-
-                return result.ToArray();
+                return BuildFragmentMeshes(snapshot, palette, meshToken);
             }
             finally
             {
@@ -253,6 +239,71 @@ internal sealed class DynamicVoxelFragmentRenderer : IDisposable
         _snapshotBytes += snapshot.EstimatedBytes;
         _pendingEdit?.Add(body);
         return true;
+    }
+
+    internal static VoxelMeshData[] BuildFragmentMeshes(
+        IVoxelFieldSource snapshot,
+        TerrainPalette palette,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(palette);
+
+        int chunksX = (snapshot.Width + DynamicChunkCells - 1) / DynamicChunkCells;
+        int chunksY = (snapshot.Height + DynamicChunkCells - 1) / DynamicChunkCells;
+        int chunksZ = (snapshot.Depth + DynamicChunkCells - 1) / DynamicChunkCells;
+        List<VoxelMeshData> result = new(8);
+
+        try
+        {
+            for (int z = 0; z < chunksZ; z++)
+            for (int y = 0; y < chunksY; y++)
+            for (int x = 0; x < chunksX; x++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using TerrainBuildInput input = new(
+                    snapshot,
+                    x, y, z,
+                    step: 1,
+                    cellsPerAxis: DynamicChunkCells);
+                input.CaptureAll(cancellationToken);
+
+                if (!input.HasPotentialSurface)
+                    continue;
+
+                SurfacePacket[] packets =
+                    TerrainSurfaceMesher.BuildSurfaceData(input, cancellationToken);
+                try
+                {
+                    VoxelMeshData[] adapted =
+                        VoxelChunkMesher.AdaptSurfacePackets(
+                            packets, palette, cancellationToken);
+                    try
+                    {
+                        result.AddRange(adapted);
+                    }
+                    catch
+                    {
+                        foreach (VoxelMeshData mesh in adapted)
+                            mesh.ReturnCpuArrays();
+                        throw;
+                    }
+                }
+                finally
+                {
+                    foreach (SurfacePacket packet in packets)
+                        packet.ReturnCpuArrays();
+                }
+            }
+
+            return result.ToArray();
+        }
+        catch
+        {
+            foreach (VoxelMeshData mesh in result)
+                mesh.ReturnCpuArrays();
+            throw;
+        }
     }
 
     /// <summary>
