@@ -39,7 +39,7 @@ public static class WorldGenerator
             $"Регионы: {worldMap.RegionsX}x{worldMap.RegionsY}, " +
             $"размер: {TerrainRegion.TilesPerSide}x{TerrainRegion.TilesPerSide} тайлов; " +
             "все блоки внутри региона на одном уровне. " +
-            $"Диапазон высот: {minHeight * 0.1f:0.#}-{maxHeight * 0.1f:0.#} м, " +
+            $"Диапазон высот: {minHeight * WorldMap.LayerHeightUnits * SparseVoxelField.VoxelSizeMeters:0.#}-{maxHeight * WorldMap.LayerHeightUnits * SparseVoxelField.VoxelSizeMeters:0.#} м, " +
             $"разных уровней: {levels.Count}; " +
             $"карта: {worldMap.TileWidth}x{worldMap.TileHeight} тайлов.");
     }
@@ -485,7 +485,7 @@ public static class WorldGenerator
                 sampledY / patchSize * patchesX];
             int terrainFloor = Math.Max(
                 1,
-                (int)MathF.Floor(originalSurfaceUnits * 0.1f) - 1);
+                (int)MathF.Floor(originalSurfaceUnits * WorldMap.LayerHeightUnits * SparseVoxelField.VoxelSizeMeters) - 1);
             int currentFloor = Math.Max(
                 1,
                 Math.Min(floorLevel + floorOffset, terrainFloor));
