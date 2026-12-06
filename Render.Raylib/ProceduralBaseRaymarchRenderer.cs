@@ -359,16 +359,16 @@ internal sealed unsafe class ProceduralBaseRaymarchRenderer : IDisposable
             vec2 slope11;
 
             SampleBaseSurface(
-                (vec2(cell.xz) + vec2(0.5)) * 0.1,
+                (vec2(cell.xz) + vec2(0.5)) / uSamplesPerMeter,
                 h00, slope00);
             SampleBaseSurface(
-                (vec2(cell.x + 1, cell.z) + vec2(0.5)) * 0.1,
+                (vec2(cell.x + 1, cell.z) + vec2(0.5)) / uSamplesPerMeter,
                 h10, slope10);
             SampleBaseSurface(
-                (vec2(cell.x, cell.z + 1) + vec2(0.5)) * 0.1,
+                (vec2(cell.x, cell.z + 1) + vec2(0.5)) / uSamplesPerMeter,
                 h01, slope01);
             SampleBaseSurface(
-                (vec2(cell.x + 1, cell.z + 1) + vec2(0.5)) * 0.1,
+                (vec2(cell.x + 1, cell.z + 1) + vec2(0.5)) / uSamplesPerMeter,
                 h11, slope11);
 
             float b000;
