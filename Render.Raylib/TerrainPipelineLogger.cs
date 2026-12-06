@@ -16,7 +16,7 @@ internal sealed class TerrainPipelineLogger : IDisposable
     private const int NormalMessageLimit = 2048;
     private const int ErrorMessageLimit = 8192;
 
-    private enum LogTarget : byte { Summary, Detail, Error }
+    private enum LogTarget : byte { Session, Performance, World, Mesh, Gpu, Error }
     private readonly record struct LogRecord(LogTarget Target, string Line);
 
     private readonly Channel<LogRecord> _messages =
@@ -31,8 +31,11 @@ internal sealed class TerrainPipelineLogger : IDisposable
     private readonly ConcurrentQueue<LogRecord> _critical = new();
     private readonly ConcurrentDictionary<string, byte> _reportedCapacityErrors = new(StringComparer.Ordinal);
     private int _suppressedCapacityErrors;
-    private StreamWriter? _summaryWriter;
-    private StreamWriter? _detailWriter;
+    private StreamWriter? _sessionWriter;
+    private StreamWriter? _performanceWriter;
+    private StreamWriter? _worldWriter;
+    private StreamWriter? _meshWriter;
+    private StreamWriter? _gpuWriter;
     private StreamWriter? _errorWriter;
     private readonly ConcurrentDictionary<string, RateState> _rates = new(StringComparer.Ordinal);
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -51,8 +54,12 @@ internal sealed class TerrainPipelineLogger : IDisposable
         public int Suppressed;
     }
 
+    public string LogDirectory { get; }
     public string LogPath { get; }
-    public string DetailLogPath { get; }
+    public string PerformanceLogPath { get; }
+    public string WorldLogPath { get; }
+    public string MeshLogPath { get; }
+    public string GpuLogPath { get; }
     public string ErrorLogPath { get; }
     public bool Enabled => Volatile.Read(ref _enabled) != 0;
     public RenderLogMode Mode => (RenderLogMode)Volatile.Read(ref _mode);
@@ -63,16 +70,25 @@ internal sealed class TerrainPipelineLogger : IDisposable
         _mode = Enum.IsDefined(mode) ? (int)mode : (int)RenderLogMode.Detailed;
 
         string root = ResolveProjectRoot();
-        string directory = Path.Combine(root, "Logs");
-        string fileName = "render-" +
-            DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
-        LogPath = Path.Combine(directory, fileName + "-summary.log");
-        DetailLogPath = Path.Combine(directory, fileName + "-detail.log");
-        ErrorLogPath = Path.Combine(directory, fileName + "-errors.log");
+        string runName =
+            DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture) +
+            "-p" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture) +
+            "-" + Guid.NewGuid().ToString("N")[..6];
+        LogDirectory = Path.Combine(root, "logs", runName);
+        LogPath = Path.Combine(LogDirectory, "session.log");
+        PerformanceLogPath = Path.Combine(LogDirectory, "performance.log");
+        WorldLogPath = Path.Combine(LogDirectory, "world.log");
+        MeshLogPath = Path.Combine(LogDirectory, "mesh.log");
+        GpuLogPath = Path.Combine(LogDirectory, "gpu.log");
+        ErrorLogPath = Path.Combine(LogDirectory, "errors.log");
 
         _writerTask = Task.Run(WriteLoopAsync);
         if (enabled)
-            Enqueue("SESSION_START", $"utc={DateTimeOffset.UtcNow:O} mode={Mode} summary=\"{LogPath}\" detail=\"{DetailLogPath}\" errors=\"{ErrorLogPath}\"", critical: true);
+            Enqueue("SESSION_START",
+                $"utc={DateTimeOffset.UtcNow:O} mode={Mode} directory=\"{LogDirectory}\" " +
+                $"performance=\"{PerformanceLogPath}\" world=\"{WorldLogPath}\" " +
+                $"mesh=\"{MeshLogPath}\" gpu=\"{GpuLogPath}\" errors=\"{ErrorLogPath}\"",
+                critical: true);
     }
 
     public void SetFrame(long frame) => Interlocked.Exchange(ref _frame, frame);
@@ -93,7 +109,7 @@ internal sealed class TerrainPipelineLogger : IDisposable
         Enqueue(enabled
             ? "LOGGING_ENABLED"
             : "LOGGING_DISABLED",
-            $"mode={Mode} summary=\"{LogPath}\" detail=\"{DetailLogPath}\" errors=\"{ErrorLogPath}\"",
+            $"mode={Mode} directory=\"{LogDirectory}\"",
             critical: !enabled);
     }
 
@@ -145,7 +161,7 @@ internal sealed class TerrainPipelineLogger : IDisposable
         string shortMessage = StripStackTrace(message);
         Enqueue(category, shortMessage, critical: true, target: LogTarget.Error);
         if (shortMessage.Length < message.Length)
-            Enqueue(category + "_TRACE", message, critical: false, target: LogTarget.Detail);
+            Enqueue(category + "_TRACE", message, critical: true, target: LogTarget.Error);
     }
 
     private static string StripStackTrace(string message)
@@ -169,9 +185,13 @@ internal sealed class TerrainPipelineLogger : IDisposable
         {
             limit = Mode == RenderLogMode.Trace ? 4 : 2;
         }
+        else if (minimumMode == RenderLogMode.Detailed)
+        {
+            limit = Mode == RenderLogMode.Trace ? 8 : 4;
+        }
         else if (minimumMode == RenderLogMode.Trace)
         {
-            limit = 4;
+            limit = 8;
         }
         else
         {
@@ -246,22 +266,38 @@ internal sealed class TerrainPipelineLogger : IDisposable
                 Interlocked.Increment(ref _dropped);
 
             if (critical)
-                _messages.Writer.TryWrite(new LogRecord(LogTarget.Summary, string.Empty));
+                _messages.Writer.TryWrite(new LogRecord(LogTarget.Session, string.Empty));
         }
     }
 
-    private static LogTarget GetTarget(string category) => category switch
+    private static LogTarget GetTarget(string category)
     {
-        "SESSION_START" or "SESSION_END" or "LOGGING_ENABLED" or "LOGGING_DISABLED" or
-        "LOG_MODE" or "VIEWER_START" or "WORLD_SNAPSHOT_READY" or "WINDOW_CONFIG" or
-        "WINDOW_READY" or "RENDERER_START" or "VOXEL_RENDERER_READY" or
-        "TERRAIN_SYNCHRONIZE" or "TERRAIN_RENDERER_CREATED" or "VOXEL_WORLD_SNAPSHOT" or
-        "VOXEL_LOD_INITIAL" or "VOXEL_LOD_PREPARE" or "VOXEL_LOD_READY_SWITCH" or
-        "VOXEL_LOD_SWITCHED" or "VOXEL_LOD_CANCEL" or "FRAME" or "VOXEL_FRAME" or
-        "FRAME_PHASES" or "TERRAIN_DRAW_END" or "RENDER_PASS" or "FRAME_SUMMARY" or
-        "WORLD_SYNC" => LogTarget.Summary,
-        _ => LogTarget.Detail
-    };
+        if (category is "FRAME" or "VOXEL_FRAME" or "FRAME_PHASES" or
+            "TERRAIN_DRAW_END" or "RENDER_PASS" or "FRAME_SUMMARY")
+            return LogTarget.Performance;
+
+        if (category.StartsWith("GPU_", StringComparison.Ordinal) ||
+            category.StartsWith("MESH_GPU_", StringComparison.Ordinal) ||
+            category.StartsWith("FRAGMENT_GPU_", StringComparison.Ordinal))
+            return LogTarget.Gpu;
+
+        if (category.StartsWith("MESH_", StringComparison.Ordinal) ||
+            category.StartsWith("REGION_MESH", StringComparison.Ordinal) ||
+            category.StartsWith("REGION_CUT_MESH", StringComparison.Ordinal) ||
+            category.StartsWith("CUT_SURFACE_", StringComparison.Ordinal))
+            return LogTarget.Mesh;
+
+        if (category.StartsWith("WORLD_", StringComparison.Ordinal) ||
+            category.StartsWith("VOXEL_WORLD_", StringComparison.Ordinal) ||
+            category.StartsWith("VOXEL_VISIBILITY", StringComparison.Ordinal) ||
+            category.StartsWith("VOXEL_EDIT", StringComparison.Ordinal) ||
+            category.StartsWith("TERRAIN_", StringComparison.Ordinal) ||
+            category is "VOXEL_LOD_INITIAL" or "VOXEL_LOD_PREPARE" or
+                "VOXEL_LOD_READY_SWITCH" or "VOXEL_LOD_SWITCHED" or "VOXEL_LOD_CANCEL")
+            return LogTarget.World;
+
+        return LogTarget.Session;
+    }
 
     private async Task WriteLoopAsync()
     {
@@ -313,8 +349,11 @@ internal sealed class TerrainPipelineLogger : IDisposable
     {
         return target switch
         {
-            LogTarget.Summary => _summaryWriter ??= CreateWriter(LogPath),
-            LogTarget.Detail => _detailWriter ??= CreateWriter(DetailLogPath),
+            LogTarget.Session => _sessionWriter ??= CreateWriter(LogPath),
+            LogTarget.Performance => _performanceWriter ??= CreateWriter(PerformanceLogPath),
+            LogTarget.World => _worldWriter ??= CreateWriter(WorldLogPath),
+            LogTarget.Mesh => _meshWriter ??= CreateWriter(MeshLogPath),
+            LogTarget.Gpu => _gpuWriter ??= CreateWriter(GpuLogPath),
             _ => _errorWriter ??= CreateWriter(ErrorLogPath)
         };
     }
@@ -344,24 +383,33 @@ internal sealed class TerrainPipelineLogger : IDisposable
 
         long sequence = Interlocked.Increment(ref _sequence);
         string line = $"{_clock.ElapsedMilliseconds,8}ms f{Interlocked.Read(ref _frame):D7} t{Environment.CurrentManagedThreadId:D2} #{sequence:D7} LOG_DROPPED count={dropped}";
-        await GetWriter(LogTarget.Summary).WriteLineAsync(line);
+        await GetWriter(LogTarget.Performance).WriteLineAsync(line);
         return 1;
     }
 
     private async Task FlushWritersAsync()
     {
-        if (_summaryWriter != null) await _summaryWriter.FlushAsync();
-        if (_detailWriter != null) await _detailWriter.FlushAsync();
+        if (_sessionWriter != null) await _sessionWriter.FlushAsync();
+        if (_performanceWriter != null) await _performanceWriter.FlushAsync();
+        if (_worldWriter != null) await _worldWriter.FlushAsync();
+        if (_meshWriter != null) await _meshWriter.FlushAsync();
+        if (_gpuWriter != null) await _gpuWriter.FlushAsync();
         if (_errorWriter != null) await _errorWriter.FlushAsync();
     }
 
     private async Task DisposeWritersAsync()
     {
-        if (_summaryWriter != null) await _summaryWriter.DisposeAsync();
-        if (_detailWriter != null) await _detailWriter.DisposeAsync();
+        if (_sessionWriter != null) await _sessionWriter.DisposeAsync();
+        if (_performanceWriter != null) await _performanceWriter.DisposeAsync();
+        if (_worldWriter != null) await _worldWriter.DisposeAsync();
+        if (_meshWriter != null) await _meshWriter.DisposeAsync();
+        if (_gpuWriter != null) await _gpuWriter.DisposeAsync();
         if (_errorWriter != null) await _errorWriter.DisposeAsync();
-        _summaryWriter = null;
-        _detailWriter = null;
+        _sessionWriter = null;
+        _performanceWriter = null;
+        _worldWriter = null;
+        _meshWriter = null;
+        _gpuWriter = null;
         _errorWriter = null;
     }
 
