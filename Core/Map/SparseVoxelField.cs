@@ -1369,7 +1369,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         int lastLayer)
     {
         if (tileX < 0 || tileZ < 0 ||
-            tileX * 10 + 9 >= Width || tileZ * 10 + 9 >= Depth)
+            tileX * SamplesPerMeter + SamplesPerMeter - 1 >= Width || tileZ * SamplesPerMeter + SamplesPerMeter - 1 >= Depth)
             return true;
 
         int first = Math.Max(0, firstLayer);
@@ -1377,8 +1377,8 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         if (first > last)
             return false;
 
-        float sampleX = tileX * 10 + 4.5f;
-        float sampleZ = tileZ * 10 + 4.5f;
+        float sampleX = tileX * SamplesPerMeter + (SamplesPerMeter - 1) * 0.5f;
+        float sampleZ = tileZ * SamplesPerMeter + (SamplesPerMeter - 1) * 0.5f;
         for (int y = first; y <= last; y++)
         {
             if (SampleDensity(sampleX, y, sampleZ) > 0f)
@@ -1595,7 +1595,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
 
         float bottom = feetHeightMeters + MathF.Max(0.12f, radiusMeters * 0.35f);
         float top = feetHeightMeters + heightMeters - MathF.Max(0.12f, radiusMeters * 0.35f);
-        for (float height = bottom; height <= top; height += 0.1f)
+        for (float height = bottom; height <= top; height += VoxelSizeMeters)
         {
             float sampleY = height / VoxelSizeMeters - 0.5f;
             for (int i = 0; i < ring.Length; i++)
@@ -2312,14 +2312,14 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     /// </summary>
     public void ResetBaseColumn(int tileX, int tileZ)
     {
-        if (tileX < 0 || tileX * 10 >= Width ||
-            tileZ < 0 || tileZ * 10 >= Depth)
+        if (tileX < 0 || tileX * SamplesPerMeter >= Width ||
+            tileZ < 0 || tileZ * SamplesPerMeter >= Depth)
             throw new ArgumentOutOfRangeException(nameof(tileX));
 
-        int minX = tileX * 10;
-        int maxX = Math.Min(Width, minX + 10);
-        int minZ = tileZ * 10;
-        int maxZ = Math.Min(Depth, minZ + 10);
+        int minX = tileX * SamplesPerMeter;
+        int maxX = Math.Min(Width, minX + SamplesPerMeter);
+        int minZ = tileZ * SamplesPerMeter;
+        int maxZ = Math.Min(Depth, minZ + SamplesPerMeter);
 
         if (!HasEditsInArea(minX, maxX - 1, minZ, maxZ - 1))
             return;
