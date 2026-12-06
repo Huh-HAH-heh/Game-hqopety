@@ -15,7 +15,7 @@ The default application entry point opens the Raylib terrain viewer. The legacy 
 - Navigation deliberately uses a separate **0.5 m** cell grid, derived as 2.5 source intervals per navigation cell.
 - Material IDs are a separate 16-bit channel (`ushort`).
 
-The static Surface Nets mesh no longer skips every fourth source sample. CSG edits, base density, mesh sampling, ray queries and fragment snapshots share the same 20 cm coordinate lattice. The 1 m height anchors remain a compact *base generator representation*, not a second voxel pitch: untouched base terrain between anchors is interpolated, while authored 3D edits can exist at the native 10 cm spacing.
+The static Surface Nets mesh no longer skips every fourth source sample. CSG edits, base density, mesh sampling, ray queries and fragment snapshots share the same 20 cm coordinate lattice. The 1 m height anchors remain a compact *base generator representation*, not a second voxel pitch: untouched base terrain between anchors is interpolated, while authored 3D edits are represented at the native 20 cm spacing.
 
 ## Surface extraction
 
@@ -67,7 +67,7 @@ The separate Heightmap fallback remains available from the terrain settings. It 
 
 ## Persistence
 
-The Raylib viewer restores edited voxel chunks at startup and autosaves after a short idle period, with a final save on exit. Default file: `%LOCALAPPDATA%\RimClone\voxel-terrain.rvx`. Override it with `RIMCLONE_VOXEL_SAVE_PATH`. The file stores sparse edit chunks and is versioned against a fingerprint of the generated base terrain. Save format v4 records SamplesPerMeter. Previous v2/v3 files implicitly use 10 cm and are rejected on this world rather than silently reinterpreted. The previous default save file is preserved because the viewer writes to `voxel-terrain-20cm.rvx`.
+The Raylib viewer restores edited voxel chunks at startup and autosaves after a short idle period, with a final save on exit. Default file: `%LOCALAPPDATA%\RimClone\voxel-terrain-20cm.rvx`. Override it with `RIMCLONE_VOXEL_SAVE_PATH`. The file stores sparse edit chunks and is versioned against a fingerprint of the generated base terrain. Save format v4 records SamplesPerMeter. Previous v2/v3 files implicitly use 10 cm and are rejected on this world rather than silently reinterpreted. The previous default file `voxel-terrain.rvx` is preserved untouched.
 
 ## Diagnostics and logs
 
