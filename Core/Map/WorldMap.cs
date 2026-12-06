@@ -17,7 +17,7 @@ public sealed class WorldMap
     public const byte StateSolid = 1;
 
     public const int DefaultTerrainLayerCount = 500;
-    public const ushort HeightUnitsPerMeter = 10;
+    public const ushort HeightUnitsPerMeter = SparseVoxelField.SamplesPerMeter;
     public const ushort LayerHeightUnits = 1;
 
     public int RegionsX { get; }
@@ -121,9 +121,9 @@ public sealed class WorldMap
         _voxelSurfaceHeightCache = new ushort[columnCount];
         _rangeCache = new TileRange[]?[columnCount];
 
-        _baseVoxelWidth = checked(width * 10);
+        _baseVoxelWidth = checked(width * HeightUnitsPerMeter);
         _baseVoxelHeight = layerCount;
-        _baseVoxelDepth = checked(height * 10);
+        _baseVoxelDepth = checked(height * HeightUnitsPerMeter);
 
         Water = new WaterLayer(width, height);
         Voxels = new SparseVoxelField(
@@ -324,8 +324,8 @@ public sealed class WorldMap
             (long)zLayer + heightLayers > LayerCount)
             throw new ArgumentOutOfRangeException(nameof(width));
 
-        Vector3 minimum = new(x, zLayer * 0.1f, y);
-        Vector3 maximum = new(x + width, (zLayer + heightLayers) * 0.1f, y + depth);
+        Vector3 minimum = new(x, zLayer * SparseVoxelField.VoxelSizeMeters, y);
+        Vector3 maximum = new(x + width, (zLayer + heightLayers) * SparseVoxelField.VoxelSizeMeters, y + depth);
         if (materialId == 0)
             Voxels.CarveBox(minimum, maximum);
         else
@@ -374,7 +374,7 @@ public sealed class WorldMap
             (long)x + width > TileWidth ||
             (long)y + depth > TileHeight ||
             zLevel < 0 || heightInMeters <= 0 ||
-            (long)zLevel + heightInMeters > LayerCount * 0.1f)
+            (long)zLevel + heightInMeters > LayerCount * SparseVoxelField.VoxelSizeMeters)
             throw new ArgumentOutOfRangeException(nameof(heightInMeters));
 
         Vector3 minimum = new(x, zLevel, y);
@@ -405,7 +405,7 @@ public sealed class WorldMap
             (long)x + width > TileWidth ||
             (long)y + depth > TileHeight ||
             zLevel < 0 || heightInMeters <= 0 ||
-            (long)zLevel + heightInMeters > LayerCount * 0.1f)
+            (long)zLevel + heightInMeters > LayerCount * SparseVoxelField.VoxelSizeMeters)
             throw new ArgumentOutOfRangeException(nameof(heightInMeters));
 
         Vector3 minimum = new(x, zLevel, y);
@@ -619,7 +619,7 @@ public sealed class WorldMap
 
         int index = GetColumnIndex(x, y);
         if (_simpleFillColumns[index] &&
-            !Voxels.HasEditsInColumn(x * 10 + 5, y * 10 + 5))
+            !Voxels.HasEditsInColumn(x * HeightUnitsPerMeter + HeightUnitsPerMeter / 2, y * HeightUnitsPerMeter + HeightUnitsPerMeter / 2))
         {
             int filledLayers = Math.Clamp(
                 (_surfaceHeights[index] + LayerHeightUnits - 1) / LayerHeightUnits,
@@ -629,9 +629,9 @@ public sealed class WorldMap
         }
 
         return Voxels.GetMaterialId(
-            checked(x * 10 + 5),
+            checked(x * HeightUnitsPerMeter + HeightUnitsPerMeter / 2),
             z,
-            checked(y * 10 + 5));
+            checked(y * HeightUnitsPerMeter + HeightUnitsPerMeter / 2));
     }
 
         public void SetMaterialId(
@@ -647,8 +647,8 @@ public sealed class WorldMap
                 throw new IndexOutOfRangeException();
 
             int index = GetColumnIndex(x, y);
-            Vector3 minimum = new(x, z * 0.1f, y);
-            Vector3 maximum = new(x + 1f, (z + 1) * 0.1f, y + 1f);
+            Vector3 minimum = new(x, z * SparseVoxelField.VoxelSizeMeters, y);
+            Vector3 maximum = new(x + 1f, (z + 1) * SparseVoxelField.VoxelSizeMeters, y + 1f);
             if (materialId == 0)
                 Voxels.CarveBox(minimum, maximum);
             else
@@ -997,7 +997,7 @@ public sealed class WorldMap
             return cached;
 
         if (_simpleFillColumns[index] &&
-            !Voxels.HasEditsInColumn(globalX * 10 + 5, globalY * 10 + 5))
+            !Voxels.HasEditsInColumn(globalX * HeightUnitsPerMeter + HeightUnitsPerMeter / 2, globalY * HeightUnitsPerMeter + HeightUnitsPerMeter / 2))
         {
             int filledLayers = Math.Clamp(
                 (_surfaceHeights[index] + LayerHeightUnits - 1) /
@@ -1094,7 +1094,7 @@ public sealed class WorldMap
             RecalculateSurfaceHeight(index);
 
             Vector3 minimum = new(globalX, 0f, globalY);
-            Vector3 maximum = new(globalX + 1f, LayerCount * 0.1f, globalY + 1f);
+            Vector3 maximum = new(globalX + 1f, LayerCount * SparseVoxelField.VoxelSizeMeters, globalY + 1f);
             Voxels.CarveBox(minimum, maximum);
             foreach (TileRange range in ranges)
             {
@@ -1103,8 +1103,8 @@ public sealed class WorldMap
                     continue;
 
                 Voxels.FillBox(
-                    new Vector3(globalX, range.StartZ * 0.1f, globalY),
-                    new Vector3(globalX + 1f, range.EndZ * 0.1f, globalY + 1f),
+                    new Vector3(globalX, range.StartZ * SparseVoxelField.VoxelSizeMeters, globalY),
+                    new Vector3(globalX + 1f, range.EndZ * SparseVoxelField.VoxelSizeMeters, globalY + 1f),
                     range.MaterialId);
             }
 
@@ -1161,8 +1161,8 @@ public sealed class WorldMap
                 return true;
 
             int index = GetColumnIndex(globalX, globalY);
-            Vector3 minimum = new(globalX, startLayer * 0.1f, globalY);
-            Vector3 maximum = new(globalX + 1f, endLayer * 0.1f, globalY + 1f);
+            Vector3 minimum = new(globalX, startLayer * SparseVoxelField.VoxelSizeMeters, globalY);
+            Vector3 maximum = new(globalX + 1f, endLayer * SparseVoxelField.VoxelSizeMeters, globalY + 1f);
             if (state == StateSolid && materialId != 0)
                 Voxels.FillBox(minimum, maximum, materialId);
             else
@@ -1201,8 +1201,8 @@ public sealed class WorldMap
 
             int index = GetColumnIndex(globalX, globalY);
             Voxels.CarveBox(
-                new Vector3(globalX, firstLayer * 0.1f, globalY),
-                new Vector3(globalX + 1f, lastLayer * 0.1f, globalY + 1f));
+                new Vector3(globalX, firstLayer * SparseVoxelField.VoxelSizeMeters, globalY),
+                new Vector3(globalX + 1f, lastLayer * SparseVoxelField.VoxelSizeMeters, globalY + 1f));
 
             _rangeCache[index] = null;
             RecalculateSurfaceHeight(index);
@@ -1462,7 +1462,7 @@ public sealed class WorldMap
             _voxelSurfaceCacheState[index] == 2)
             return true;
 
-        if (!Voxels.HasEditsInColumn(globalX * 10 + 5, globalY * 10 + 5))
+        if (!Voxels.HasEditsInColumn(globalX * HeightUnitsPerMeter + HeightUnitsPerMeter / 2, globalY * HeightUnitsPerMeter + HeightUnitsPerMeter / 2))
             return false;
 
         _voxelSurfaceCacheState[index] = 1;
@@ -1499,7 +1499,7 @@ public sealed class WorldMap
         int globalX,
         int globalY)
     {
-        return GetSurfaceHeightUnits(globalX, globalY) * 0.1f;
+        return GetSurfaceHeightUnits(globalX, globalY) * SparseVoxelField.VoxelSizeMeters;
     }
 
     private void ClearColumn(int globalX, int globalY)
@@ -1529,7 +1529,7 @@ public sealed class WorldMap
         // The height/material arrays remain the immutable coarse base layer.
         // SparseVoxelField contains every local deviation from that base.
         bool hasEdits = Voxels.HasEditsInColumn(
-            globalX * 10 + 5, globalY * 10 + 5);
+            globalX * HeightUnitsPerMeter + HeightUnitsPerMeter / 2, globalY * HeightUnitsPerMeter + HeightUnitsPerMeter / 2);
         Volatile.Write(ref _simpleFillColumns[columnIndex], !hasEdits);
     }
 
@@ -1546,9 +1546,9 @@ public sealed class WorldMap
         if (depthMeters <= 0) throw new ArgumentOutOfRangeException(nameof(depthMeters));
 
         return Voxels.ExpandTo(
-            checked(widthMeters * 10),
-            checked(heightMeters * 10),
-            checked(depthMeters * 10));
+            checked(widthMeters * HeightUnitsPerMeter),
+            checked(heightMeters * HeightUnitsPerMeter),
+            checked(depthMeters * HeightUnitsPerMeter));
     }
 
     public void CarveVoxelSphere(Vector3 centerMeters, float radiusMeters) =>
@@ -1742,10 +1742,10 @@ public sealed class WorldMap
 
         // Bilinear base sampling can read one height anchor beyond either
         // macro edge. Include that halo so the range can never understate it.
-        int firstTileX = Math.Clamp(minX / 10 - 1, 0, TileWidth - 1);
-        int firstTileZ = Math.Clamp(minZ / 10 - 1, 0, TileHeight - 1);
-        int lastTileX = Math.Clamp((Math.Min(maxX, _baseVoxelWidth) - 1) / 10 + 1, 0, TileWidth - 1);
-        int lastTileZ = Math.Clamp((Math.Min(maxZ, _baseVoxelDepth) - 1) / 10 + 1, 0, TileHeight - 1);
+        int firstTileX = Math.Clamp(minX / HeightUnitsPerMeter - 1, 0, TileWidth - 1);
+        int firstTileZ = Math.Clamp(minZ / HeightUnitsPerMeter - 1, 0, TileHeight - 1);
+        int lastTileX = Math.Clamp((Math.Min(maxX, _baseVoxelWidth) - 1) / HeightUnitsPerMeter + 1, 0, TileWidth - 1);
+        int lastTileZ = Math.Clamp((Math.Min(maxZ, _baseVoxelDepth) - 1) / HeightUnitsPerMeter + 1, 0, TileHeight - 1);
 
         int minimum = int.MaxValue;
         int maximum = -1;
@@ -1915,8 +1915,8 @@ public sealed class WorldMap
             (uint)voxelZ >= (uint)_baseVoxelDepth)
             return 0;
 
-        int tileX = Math.Clamp(voxelX / 10, 0, MaxTileX);
-        int tileZ = Math.Clamp(voxelZ / 10, 0, MaxTileY);
+        int tileX = Math.Clamp(voxelX / HeightUnitsPerMeter, 0, MaxTileX);
+        int tileZ = Math.Clamp(voxelZ / HeightUnitsPerMeter, 0, MaxTileY);
         ushort materialId = Volatile.Read(
             ref _columnMaterialIds[GetColumnIndex(tileX, tileZ)]);
 
@@ -2007,10 +2007,10 @@ public sealed class WorldMap
             int maxVoxelX = Math.Min(_baseVoxelWidth, bounds.MaxX);
             int maxVoxelZ = Math.Min(_baseVoxelDepth, bounds.MaxZ);
 
-            int firstTileX = minVoxelX / 10;
-            int firstTileY = minVoxelZ / 10;
-            int lastTileX = (maxVoxelX - 1) / 10;
-            int lastTileY = (maxVoxelZ - 1) / 10;
+            int firstTileX = minVoxelX / HeightUnitsPerMeter;
+            int firstTileY = minVoxelZ / HeightUnitsPerMeter;
+            int lastTileX = (maxVoxelX - 1) / HeightUnitsPerMeter;
+            int lastTileY = (maxVoxelZ - 1) / HeightUnitsPerMeter;
 
             for (int tileY = firstTileY; tileY <= lastTileY; tileY++)
             {
