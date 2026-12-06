@@ -1371,7 +1371,13 @@ internal static class Program
             compared++;
 
             if (error > 0.0001f)
+            {
                 mismatches++;
+                if (mismatchDetails.Count < 20)
+                    mismatchDetails.Add(
+                        $"grid=({x},{y},{z}) shader={shaderDensity:0.000000} " +
+                        $"source={sourceDensity:0.000000} error={error:0.000000}");
+            }
 
             if (y >= world.Voxels.Height - 2)
                 continue;
