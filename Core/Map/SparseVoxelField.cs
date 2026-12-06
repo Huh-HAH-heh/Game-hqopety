@@ -12,7 +12,7 @@ namespace Core.Map;
 /// <summary>
 /// Sparse, editable 3D scalar voxel field.
 ///
-/// Coordinates are isotropic 0.1 m voxels on all three axes. Signed distance is
+/// Coordinates are isotropic 0.2 m voxels on all three axes. Signed distance is
 /// sampled at voxel centres; positive density is solid, negative density is air and
 /// zero is the isosurface. Material IDs belong to cells, not to vertical columns.
 /// Unmodified terrain is evaluated by a procedural base sampler; edited areas
@@ -27,7 +27,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     public const int DensitySamplesPerAxis = ChunkSize;
     public const int ChunkVoxelCount = ChunkSize * ChunkSize * ChunkSize;
     public const int ChunkMaskWordCount = ChunkVoxelCount / 64;
-    public const int SamplesPerMeter = 10;
+    public const int SamplesPerMeter = 5;
     public const float VoxelSizeMeters = 1f / SamplesPerMeter;
     public const float DensityScale = 32f;
 
@@ -36,8 +36,8 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     private const int SamplePlane = DensitySamplesPerAxis * DensitySamplesPerAxis;
     private const int CellPlane = ChunkSize * ChunkSize;
     private const long MaximumEditSampleCount = 20_000_000;
-    public const int ProceduralCaveDepthVoxels = 128;
-    public const int ProceduralOverhangHeightVoxels = 32;
+    public const int ProceduralCaveDepthVoxels = 64;
+    public const int ProceduralOverhangHeightVoxels = 16;
 
     public readonly record struct ChunkCoordinate(int X, int Y, int Z);
 
@@ -51,11 +51,12 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         ushort MaterialId,
         float ClearanceMeters);
 
-    private const int SpatialMacroChunkCount = 4;
+    private const int SpatialMacroChunkCount = 2;
     public const int SpatialMacroSize = ChunkSize * SpatialMacroChunkCount;
 
     private const int SaveMagic = 0x31585652;
-    private const int SaveFormatVersion = 3;
+    private const int SaveFormatVersion = 4;
+    private const int PreviousAdaptiveSaveFormatVersion = 3;
     private const int LegacySaveFormatVersion = 2;
 
     private readonly record struct DensityEntry(ushort Index, short Value);
@@ -1250,7 +1251,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         return Lerp(Lerp(x00, x10, ty), Lerp(x01, x11, ty), tz);
     }
 
-    /// <summary>Returns the material occupying one 0.1 m cubic cell, or zero for air.</summary>
+    /// <summary>Returns the material occupying one 0.2 m cubic cell, or zero for air.</summary>
     public ushort GetMaterialId(int x, int y, int z)
     {
         if (!IsInsideCell(x, y, z) ||
@@ -1359,8 +1360,8 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     }
 
     /// <summary>
-    /// Tests a legacy one-metre map column against the 0.1 m density field.
-    /// The vertical interval is inclusive and uses the world's 0.1 m layer index.
+    /// Tests a legacy one-metre map column against the 0.2 m density field.
+    /// The vertical interval is inclusive and uses the world's 0.2 m layer index.
     /// </summary>
     public bool IsColumnSolidBetweenTiles(
         int tileX,
@@ -1631,6 +1632,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         writer.Write(Width);
         writer.Write(Height);
         writer.Write(Depth);
+        writer.Write(SamplesPerMeter);
         writer.Write(worldSignature);
 
         List<ChunkCoordinate> keys = new(_chunks.Keys);
@@ -1672,7 +1674,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     }
 
     /// <summary>
-    /// Loads both legacy v2 dense-brick saves and the compact v3 adaptive format.
+    /// Parses legacy v2 dense-brick and v3/v4 adaptive layouts; source pitch is validated before edits are loaded.
     /// Parsing is transactional: live data is replaced only after the whole stream validates.
     /// </summary>
     public void LoadEdits(Stream source) => LoadEdits(source, 0UL);
@@ -1696,12 +1698,21 @@ public sealed class SparseVoxelField : IVoxelFieldSource
                 throw new InvalidDataException("The voxel save has an invalid signature.");
 
             int formatVersion = reader.ReadInt32();
-            if (formatVersion != SaveFormatVersion && formatVersion != LegacySaveFormatVersion)
+            if (formatVersion != SaveFormatVersion &&
+                formatVersion != PreviousAdaptiveSaveFormatVersion &&
+                formatVersion != LegacySaveFormatVersion)
                 throw new InvalidDataException("The voxel save version is not supported.");
 
             saveWidth = reader.ReadInt32();
             saveHeight = reader.ReadInt32();
             saveDepth = reader.ReadInt32();
+            int saveSamplesPerMeter = formatVersion >= SaveFormatVersion
+                ? reader.ReadInt32()
+                : 10;
+            if (saveSamplesPerMeter != SamplesPerMeter)
+                throw new InvalidDataException(
+                    $"Voxel save pitch is {saveSamplesPerMeter} samples/m; this world requires {SamplesPerMeter}. " +
+                    "A pitch migration is required before these edits can be loaded.");
             if (saveWidth <= 0 || saveHeight <= 0 || saveDepth <= 0)
                 throw new InvalidDataException("The voxel save contains invalid world dimensions.");
 
@@ -2804,7 +2815,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         CompleteEdit(bounds, revision, touched);
     }
 
-    /// <summary>Writes one native 0.1 m cubic cell using an exact box CSG operation.</summary>
+    /// <summary>Writes one native 0.2 m cubic cell using an exact box CSG operation.</summary>
     public void SetCell(int x, int y, int z, ushort materialId)
     {
         if (x < 0 || y < 0 || z < 0)
@@ -3024,7 +3035,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     /// Detaches compact, fully enclosed solid components from the static field.
     /// Connectivity is tested on a conservative 0.2 m occupancy grid (a coarse
     /// cell is occupied when any of its eight source samples is solid). The
-    /// exact 0.1 m density/material samples are copied only for accepted bodies.
+    /// exact 0.2 m density/material samples are copied only for accepted bodies.
     /// Components touching the scan boundary remain static because they may
     /// still be connected to terrain outside the local analysis window.
     /// </summary>
