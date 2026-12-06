@@ -17,12 +17,12 @@ namespace RimClone.Render.Raylib;
 
 /// <summary>
 /// Camera-local volumetric renderer. It walks 6.4 m XZ columns, selects dynamic
-/// vertical cells, prepares a 26-cell neighbour halo and builds native 0.1 m
+/// vertical cells, prepares a 26-cell neighbour halo and builds native 0.2 m
 /// Surface Nets meshes. The GPU page cache retains unchanged geometry.
 /// </summary>
 internal sealed class VoxelTerrainRenderer : IDisposable
 {
-    // One render cell spans one 6.4 m spatial cell at the native 0.1 m sample step.
+    // One render cell spans one 6.4 m spatial cell at the native 0.2 m sample step.
     internal const int ChunkCells = SparseVoxelField.SpatialMacroSize / MinimumDetailStep;
     // Requests now hold metadata + one shared immutable field snapshot; density arrays
     // are rented only by active workers, so the queue can cover the whole visible set.
@@ -643,7 +643,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
         ArgumentNullException.ThrowIfNull(field);
         EnsureFieldSubscription(field);
 
-        // Native 0.1 m density sampling; candidate discovery is camera-local.
+        // Native 0.2 m density sampling; candidate discovery is camera-local.
         _ = cutEnabled;
         _ = cutHeightMeters;
 
