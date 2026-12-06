@@ -1889,7 +1889,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     /// <summary>
     /// Returns potential 6.4 m vertical cells for one 6.4 m horizontal column.
     /// The first 16 spatial levels are packed into the returned ulong. Each bit
-    /// groups four existing 16-sample edit-brick bands (4 x 1.6 m = 6.4 m).
+    /// groups two existing 16-sample edit-brick bands (2 x 3.2 m = 6.4 m).
     /// Higher levels are queried with HasPotentialVerticalSpatialCell.
     /// </summary>
     public ulong GetPotentialVerticalSpatialCellMask(int macroX, int macroZ)
@@ -2591,7 +2591,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         Vector2 side = new(-direction.Y, direction.X);
         float halfWidth = widthMeters * 0.5f;
         float verticalDelta = endMeters.Y - startMeters.Y;
-        float topEnd = MathF.Abs(verticalDelta) >= 0.1f
+        float topEnd = MathF.Abs(verticalDelta) >= VoxelSizeMeters
             ? endMeters.Y
             : startMeters.Y + MathF.Max(0.2f, thicknessMeters);
 
