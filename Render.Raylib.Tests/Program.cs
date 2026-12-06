@@ -697,8 +697,8 @@ internal static class Program
                 combined[0].TriangleMaterials[1] == 513 &&
                 combined[0].TriangleFlags[0] == 0x0001 &&
                 combined[0].TriangleFlags[1] == 0x0024 &&
-                combined[0].TexCoords2[0] == new Vector2(2f, 0x0001f) &&
-                combined[0].TexCoords2[3] == new Vector2(513f, 0x0024f) &&
+                combined[0].TexCoords2[0] == new Vector2(2f, 1f) &&
+                combined[0].TexCoords2[3] == new Vector2(513f, 36f) &&
                 combined[0].Metadata == sourceMetadata;
 
             bool combinedViewPreserved = false;
@@ -719,9 +719,9 @@ internal static class Program
                     combinedView.TriangleMaterials[0] == 513 &&
                     combinedView.TriangleFlags[0] == 0x0024 &&
                     combinedView.TexCoords2.Length == 3 &&
-                    combinedView.TexCoords2[0] == new Vector2(513f, 0x0024f) &&
-                    combinedView.TexCoords2[1] == new Vector2(513f, 0x0024f) &&
-                    combinedView.TexCoords2[2] == new Vector2(513f, 0x0024f) &&
+                    combinedView.TexCoords2[0] == new Vector2(513f, 36f) &&
+                    combinedView.TexCoords2[1] == new Vector2(513f, 36f) &&
+                    combinedView.TexCoords2[2] == new Vector2(513f, 36f) &&
                     combinedView.Metadata == sourceMetadata;
             }
 
