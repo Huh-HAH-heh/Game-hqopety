@@ -16,7 +16,7 @@ public sealed class WorldMap
     public const byte StateEmpty = 0;
     public const byte StateSolid = 1;
 
-    public const int DefaultTerrainLayerCount = 500;
+    public const int DefaultTerrainLayerCount = 250;
     public const ushort HeightUnitsPerMeter = SparseVoxelField.SamplesPerMeter;
     public const ushort LayerHeightUnits = 1;
 
@@ -305,8 +305,8 @@ public sealed class WorldMap
 
     /// <summary>
     /// Compatibility cuboid API. X/Y and width/depth use 1 m map tiles;
-    /// Z and height use 0.1 m vertical layers. It writes into the finer
-    /// 0.1 m isotropic 3D voxel field. Material zero removes the volume.
+    /// Z and height use 0.2 m vertical layers. It writes into the finer
+    /// 0.2 m isotropic 3D voxel field. Material zero removes the volume.
     /// </summary>
         public void SetVoxelVolume(
         int x,
@@ -345,8 +345,8 @@ public sealed class WorldMap
 
     /// <summary>
     /// Compatibility helper for the gameplay grid: one 1 m x 1 m tile
-    /// across one 0.1 m vertical layer. The edit is translated into the
-    /// underlying 0.1 m x 0.1 m x 0.1 m voxel field.
+    /// across one 0.2 m vertical layer. The edit is translated into the
+    /// underlying 0.2 m x 0.2 m x 0.2 m voxel field.
     /// </summary>
     public void SetVoxel(int x, int y, int zLayer, ushort materialId) =>
         SetMaterialId(x, y, zLayer, materialId);
@@ -357,7 +357,7 @@ public sealed class WorldMap
     /// <summary>
     /// Compatibility cuboid helper. X/Y and width/depth use one-metre map
     /// cells; Z and height use metres. Material zero removes the cuboid.
-    /// The actual edit is evaluated in the isotropic 0.1 m 3D density field.
+    /// The actual edit is evaluated in the isotropic 0.2 m 3D density field.
     /// </summary>
         public void SetBlockVolume(
         int x,
@@ -457,7 +457,7 @@ public sealed class WorldMap
 
     /// <summary>
     /// Places one independent 1 x 1 x 1 m block at a discrete block Z level.
-    /// WorldMap keeps its existing 0.1 m voxel backing; ten layers represent
+    /// WorldMap uses a 0.2 m voxel backing; five layers represent
     /// the vertical volume of one metre block.
     /// </summary>
         public void SetBlock(
@@ -579,7 +579,7 @@ public sealed class WorldMap
     }
 
     /// <summary>
-    /// Copies the compact 1 m procedural base grid. Heights are decimetres;
+    /// Copies the compact 1 m procedural base grid. Heights are 20 cm source-samples;
     /// material IDs are separate. No vertical voxel storage is materialized.
     /// </summary>
     public void CopyBaseSurfaceData(
@@ -1424,7 +1424,7 @@ public sealed class WorldMap
     // ============================================================
     // SURFACE HEIGHT CACHE
     // Height remains available to movement / ballistic systems.
-    // One Z layer represents 0.1 m; stored height units remain decimeters.
+    // One Z layer represents 0.2 m; stored height units remain 20 cm source-sample units.
     // ============================================================
 
     /// <summary>
@@ -1657,6 +1657,7 @@ public sealed class WorldMap
             return current;
         }
 
+        hash = Add(hash, checked((ushort)SparseVoxelField.SamplesPerMeter));
         hash = Add(hash, checked((ushort)TileWidth));
         hash = Add(hash, checked((ushort)TileHeight));
         hash = Add(hash, checked((ushort)LayerCount));
@@ -1727,7 +1728,7 @@ public sealed class WorldMap
 
     /// <summary>
     /// Returns the height range of the procedural base inside a voxel X/Z macro.
-    /// Surface heights are already stored in 0.1 m units, so this query avoids
+    /// Surface heights are already stored in 0.2 m units, so this query avoids
     /// sampling the 3D volume merely to discover its vertical exterior band.
     /// </summary>
     private (int Min, int Max) GetBaseVoxelSurfaceRange(
@@ -1766,7 +1767,7 @@ public sealed class WorldMap
     /// <summary>
     /// Samples the procedural base as a continuous signed-distance approximation.
     /// Surface anchors are stored at 1 m tile centres, then reconstructed bilinearly
-    /// on the shared 0.1 m voxel lattice. Positive values are solid; negative are air.
+    /// on the shared 0.2 m voxel lattice. Positive values are solid; negative are air.
     /// Density is measured in voxel units, matching SparseVoxelField's edit scale.
     /// </summary>
     private void SampleBaseVoxelDensityColumn(
@@ -1834,31 +1835,35 @@ public sealed class WorldMap
         // Keep the untouched surface gently irregular. The old 2.2 m,
         // high-frequency displacement dominated the 1 m base relief and
         // produced a cratered / lunar appearance at coarse render LODs.
-        // Density is measured in 0.1 m voxels: 4 samples = 0.4 m maximum.
-        if (baseDistance >= -24f && baseDistance <= 24f)
+        // Density is measured in 0.2 m voxels: 2 samples = 0.4 m maximum.
+        float sourceScale = 10f / SparseVoxelField.SamplesPerMeter;
+        float surfaceBand = 2.4f * SparseVoxelField.SamplesPerMeter;
+        float surfaceAmplitude = 0.4f * SparseVoxelField.SamplesPerMeter;
+        float caveScale = 2.4f * SparseVoxelField.SamplesPerMeter;
+        if (baseDistance >= -surfaceBand && baseDistance <= surfaceBand)
         {
             float displacement = SampleBaseVolumeNoise(
-                voxelX * 0.014f,
-                voxelY * 0.020f,
-                voxelZ * 0.014f);
-            return baseDistance + displacement * 4f;
+                voxelX * 0.014f * sourceScale,
+                voxelY * 0.020f * sourceScale,
+                voxelZ * 0.014f * sourceScale);
+            return baseDistance + displacement * surfaceAmplitude;
         }
 
-        // Subsurface cave network, limited to 12.8 m beneath the base surface.
-        if (baseDistance > 24f &&
+        // Keep the procedural cave network 12.8 m below the base surface.
+        if (baseDistance > surfaceBand &&
             baseDistance < SparseVoxelField.ProceduralCaveDepthVoxels)
         {
             float tunnelA = SampleBaseVolumeNoise(
-                voxelX * 0.022f,
-                voxelY * 0.037f,
-                voxelZ * 0.022f);
+                voxelX * 0.022f * sourceScale,
+                voxelY * 0.037f * sourceScale,
+                voxelZ * 0.022f * sourceScale);
             float tunnelB = SampleBaseVolumeNoise(
-                voxelX * 0.022f + 19.1f,
-                voxelY * 0.037f - 31.7f,
-                voxelZ * 0.022f + 7.3f);
+                voxelX * 0.022f * sourceScale + 19.1f,
+                voxelY * 0.037f * sourceScale - 31.7f,
+                voxelZ * 0.022f * sourceScale + 7.3f);
             float tunnelField = MathF.Abs(tunnelA) +
                 MathF.Abs(tunnelB) * 0.72f;
-            return MathF.Min(baseDistance, (tunnelField - 0.24f) * 24f);
+            return MathF.Min(baseDistance, (tunnelField - 0.24f) * caveScale);
         }
 
         return baseDistance;
@@ -1964,7 +1969,7 @@ public sealed class WorldMap
             (h01 - h00) * (1f - tx) +
             (h11 - h10) * tx;
 
-        // One voxel step spans 0.1 m while one height anchor spans 1 m.
+        // One voxel step spans 0.2 m while one height anchor spans 1 m.
         slopeX = derivativeTileX * SparseVoxelField.VoxelSizeMeters;
         slopeZ = derivativeTileZ * SparseVoxelField.VoxelSizeMeters;
 
