@@ -607,7 +607,7 @@ internal sealed class VoxelTerrainRenderer : IDisposable
 
         _logger.Write(
             "RENDERER_START",
-            $"resolution=0.1m;renderMode=fixed;renderStep={FixedRenderStep};renderVoxelMeters={SparseVoxelField.VoxelSizeMeters * FixedRenderStep:0.0};gpuMesh=fixed-step-indexed-pages;cameraCulling=false;chunkCells={ChunkCells};workers={workerCount};build=background-worker-pool;pendingLimit={MaximumPendingMeshJobs};mesher=surface-nets-density;cut=disabled;lod=disabled");
+            $"sourceVoxel={SparseVoxelField.VoxelSizeMeters:0.0}m;renderStep={FixedRenderStep};renderSpacing={SparseVoxelField.VoxelSizeMeters * FixedRenderStep:0.0}m;baseHeightAnchor=1.0m;renderCell={ChunkCells * SparseVoxelField.VoxelSizeMeters * FixedRenderStep:0.0}m;renderMode=fixed;gpuMesh=indexed-pages;columnTraversal=camera-frustum-bounded;chunkCells={ChunkCells};workers={workerCount};build=background-worker-pool;pendingLimit={MaximumPendingMeshJobs};mesher=surface-nets-density;cut=disabled;lod=disabled");
         _logger.Write(RenderLogMode.ErrorsOnly, "VOXEL_RENDERER_READY", $"logPath=\"{_logger.LogPath}\" workers={workerCount} build=background");
     }
 
