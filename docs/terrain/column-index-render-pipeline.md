@@ -109,14 +109,19 @@ separate.
    but this branch does not introduce a negative-Y world origin or downward
    rebasing. Deep caves below the existing lower bound are not yet supported.
 2. The current procedural base terrain still derives its primary surface from
-   the height-anchor system. Its current procedural cave allowance is 128 source
-   samples (12.8 m) below the surface and its overhang allowance is 32 samples
-   (3.2 m). Arbitrary shapes can be created by the 3D edit field, but a general
-   arbitrary 3D *base-world generator* is not introduced here.
-3. The 10 cm scalar field is authoritative, but the mesh uses 40 cm sampling.
-   Features narrower than the render sampling step may disappear. The existing
-   resolution comparison confirms that thin features can be lost at coarser
-   sampling; this is why source spacing and render sampling remain separate.
+   the height-anchor system. The horizontal height anchors are spaced at 1 m;
+   their height values are stored in decimetre units and bilinearly interpolated.
+   Its current procedural cave allowance is 128 source samples (12.8 m) below
+   the surface and its overhang allowance is 32 samples (3.2 m). Arbitrary shapes
+   can be created by the 3D edit field, but a general arbitrary 3D *base-world
+   generator* is not introduced here.
+3. The 10 cm scalar field is authoritative, but the mesh samples it every 40 cm
+   (Step=4). The current path does not low-pass filter the density before
+   downsampling. Features narrower than 40 cm may disappear; isolated density
+   patterns can also alias into small disconnected surface fragments. This is a
+   concrete risk for thin walls, narrow voids and exposed terrain edges, not a
+   proven explanation for every artifact in a screenshot. Source spacing and
+   mesh sampling must therefore remain explicitly distinguished.
 4. The one-cell halo and local snapshot tests verify matching shared samples,
    including diagonal samples. They do not by themselves prove every Surface Nets
    boundary case is watertight. The current broad test executable still reports
