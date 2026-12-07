@@ -18,11 +18,13 @@ The App entry point uses the Raylib renderer by default. The legacy SFML rendere
 
 Stride is not part of the active build or runtime. Its incomplete experiment is preserved in the historical branch `feature/stride-terrain-renderer`.
 
-Terrain redesign work is being planned on `feature/terrain-render-data-baseline`. Do not implement on `main` or continue the historical Stride branch.
+Terrain source and render-data work is being implemented on `feature/terrain-source-resolution`. Do not implement on `main` or continue the historical Stride branch.
 
 ## Current implementation versus target
 
-The existing `SparseVoxelField` uses a 10 cm isotropic lattice. A 20 cm isotropic source lattice is under consideration, but it is not approved until a 10 cm/20 cm geometry and gameplay comparison is completed.
+The active `SparseVoxelField` uses a 1 m isotropic lattice (one sample per metre on X/Y/Z). The base surface source, vertical layers, voxel edits and default meshing input share this pitch. The default terrain height remains 50 m (50 vertical cells). No 10 cm or 20 cm sub-grid is part of the authoritative source.
+
+The intended target architecture uses a fixed 1 m authoritative source pitch; Surface Nets uses one source-cell step by default. Interpolated triangle intersections may lie between sample centres, but this does not add sub-metre source data.
 
 The intended target architecture is:
 - authoritative volumetric source data for terrain shape, density, materials and edits;

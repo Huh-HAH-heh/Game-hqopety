@@ -9,6 +9,8 @@
 **Verified parity run:** 46203859368  
 **Inspection date:** 2026-11-28
 
+> Historical snapshot of `feature/raylib-terrain-renderer`. Its 10 cm/0.1 m figures predate the active `feature/terrain-source-resolution` branch, which standardizes the authoritative field to 1 m isotropic cells. Use `surface-intermediate-spec.md` for the active resolution decision.
+
 This document records source-level facts. It does not claim that GPU behaviour or target-PC performance was measured during this inspection.
 
 ## 1. World dimensions

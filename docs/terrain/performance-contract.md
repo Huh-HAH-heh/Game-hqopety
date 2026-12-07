@@ -1,4 +1,4 @@
-> **Status note:** the byte-accounting principles and test observations below remain useful, but the packet layout, source-grid pitch, page dimensions and worker/cache budgets must be revalidated against [surface-intermediate-spec.md](surface-intermediate-spec.md). This file describes the prior 10 cm Raylib implementation and is not, by itself, the final implementation contract.
+> **Status note:** the byte-accounting principles and test observations below remain useful, but the packet layout, page dimensions and worker/cache budgets must be revalidated against [surface-intermediate-spec.md](surface-intermediate-spec.md). This file describes prior 10 cm renderer experiments; the active authoritative source pitch is now 1 m isotropic. Do not transfer the historical sampling and timing figures to the active branch.
 
 # Terrain performance and buffer contract
 

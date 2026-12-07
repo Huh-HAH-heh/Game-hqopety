@@ -1,7 +1,7 @@
 # Surface intermediate representation — technical specification
 
-**Status:** design in progress; decisions are recorded only after confirmation.
-**Branch:** `feature/terrain-render-data-baseline`
+**Status:** design in progress; the authoritative source pitch is confirmed at 1 m isotropic.
+**Branch:** `feature/terrain-source-resolution`
 **Purpose:** define the boundary between authoritative terrain storage and the data consumed by the renderer. This document is the decision log for the implementation.
 
 ## 1. Confirmed direction
@@ -90,7 +90,7 @@ This section is updated after each answer. “Proposed” is not a confirmed req
 | Dirty-region granularity | Open |
 | Surface page dimensions | Open |
 | Meshing algorithm | Open |
-| Sampling resolution | Historical 20 cm matrix passed on the previous Raylib mesher; the active renderer now uses `Render.Terrain` Surface Nets and the 10/20 cm comparison has been migrated to that builder. New local result is pending. Do not change authoritative storage based on the historical numbers |
+| Sampling resolution | **Confirmed: 1 m isotropic source grid (1 sample/m on X/Y/Z).** `SparseVoxelField.VoxelSizeMeters = 1`, `WorldMap.HeightUnitsPerMeter = 1`, default world height = 50 m / 50 vertical cells, and generated base anchors are 1 m apart. Surface Nets default step is one source cell (1 m). No sub-metre source grid is retained. Triangle intersections can be fractional inside a cell without increasing source resolution |
 | Position/normal/index formats | Open |
 | Material representation | Confirmed and implemented in the CPU packet: one `ushort MaterialId` per triangle; no baked vertex RGBA in the neutral packet |
 | Material-only updates | Update affected packet attributes; reuse unchanged geometry |

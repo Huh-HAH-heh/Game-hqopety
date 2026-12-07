@@ -14,8 +14,7 @@ public static class WorldGenerator
     {
         ArgumentNullException.ThrowIfNull(worldMap);
 
-        // The default world must use the detailed 1 m surface anchors.
-        // GenerateBaseTerrain is retained only as an explicit coarse fallback.
+        // All generation paths use the same one-metre source lattice.
         GenerateSmooth(worldMap, writeLog);
         worldMap.EnableDiscreteBlockTerrain();
     }
@@ -537,135 +536,10 @@ public static class WorldGenerator
         }
     }
 
-    private static void GenerateBaseTerrain(
-        WorldMap worldMap)
+    private static void GenerateBaseTerrain(WorldMap worldMap)
     {
-        int centerX = worldMap.TileWidth / 2;
-        int centerY = worldMap.TileHeight / 2;
-        int rampDistance = Math.Max(1, worldMap.TileHeight / 12);
-        float canyonSpacing = rampDistance * 2f;
-
-        float[] canyonFloorY = new float[worldMap.TileWidth];
-
-        for (int x = 0; x < worldMap.TileWidth; x++)
-        {
-            float dx = x - centerX;
-            float broadBend = FractalNoise(x, centerY, 0.0025f, 17) * 30f;
-            float smallBend = FractalNoise(x, centerY, 0.009f, 43) * 11f;
-
-            canyonFloorY[x] =
-                centerY +
-                MathF.Sin(dx * 0.010f) * 13f +
-                MathF.Sin(dx * 0.0035f) * 28f +
-                MathF.Sin(dx * 0.032f) * 3f +
-                broadBend +
-                smallBend;
-        }
-
-        // One height sample generates the whole region. Tile-level detail is
-        // preserved in storage and can be expanded by later local edits.
-        for (int regionY = 0; regionY < worldMap.RegionsY; regionY++)
-        {
-            for (int regionX = 0; regionX < worldMap.RegionsX; regionX++)
-            {
-                WorldRegion region = worldMap.GetWorldRegion(regionX, regionY)!;
-                int x = region.TileOriginX + region.TileWidth / 2;
-                int y = region.TileOriginY + region.TileHeight / 2;
-
-                float broadRelief = FractalNoise(x, y, 0.0028f, 101);
-                float mediumRelief = FractalNoise(x, y, 0.0085f, 211);
-                float fineRelief = PerlinNoise(x * 0.032f, y * 0.032f, 307);
-
-                float warpedOffset =
-                    y - canyonFloorY[x] +
-                    broadRelief * 15f +
-                    mediumRelief * 6f;
-
-                float nearestCanyonOffset =
-                    MathF.Round(warpedOffset / canyonSpacing) * canyonSpacing;
-                float distanceFromFloor =
-                    MathF.Abs(warpedOffset - nearestCanyonOffset);
-
-                // The sampling interval is now one full region, so the
-                // canyon profile is widened to remain visible at this scale.
-                float floorWidth = rampDistance * 0.55f;
-                float cliffEnd = rampDistance;
-                float plateauEnd = rampDistance * 1.75f;
-                float shapedHeight;
-
-                if (distanceFromFloor < floorWidth)
-                {
-                    shapedHeight =
-                        2f + distanceFromFloor / floorWidth * 3f;
-                }
-                else if (distanceFromFloor < cliffEnd)
-                {
-                    float amount =
-                        (distanceFromFloor - floorWidth) /
-                        (cliffEnd - floorWidth);
-                    shapedHeight = Lerp(5f, 38f, amount);
-                }
-                else
-                {
-                    float amount = Math.Clamp(
-                        (distanceFromFloor - cliffEnd) /
-                        (plateauEnd - cliffEnd),
-                        0f,
-                        1f);
-                    shapedHeight = Lerp(38f, 48f, amount);
-                }
-
-                shapedHeight +=
-                    broadRelief * 2.5f +
-                    mediumRelief * 2f +
-                    fineRelief * 1.2f;
-
-                float regionScale =
-                    TerrainRegion.TilesPerSide / 48f;
-
-                // These landforms used to be smaller than one region.
-                // Scale them with the region step so their silhouettes survive
-                // coarse one-height-per-region generation.
-                shapedHeight = ApplyMesa(
-                    x, y,
-                    centerX + 58f * regionScale,
-                    centerY - 9f * regionScale,
-                    48f * regionScale,
-                    36f * regionScale,
-                    shapedHeight,
-                    mediumRelief,
-                    fineRelief);
-
-                shapedHeight = ApplyRimmedBasin(
-                    x, y,
-                    centerX - 61f * regionScale,
-                    centerY + 19f * regionScale,
-                    40f * regionScale,
-                    29f * regionScale,
-                    shapedHeight,
-                    broadRelief,
-                    mediumRelief,
-                    fineRelief);
-
-                // Region heights are deliberately stepped so region
-                // boundaries are easy to inspect before detailed terrain returns.
-                shapedHeight = MathF.Round(shapedHeight / 2f) * 2f;
-
-                int heightUnits = Math.Clamp(
-                    (int)MathF.Round(
-                        shapedHeight *
-                        WorldMap.HeightUnitsPerMeter /
-                        WorldMap.LayerHeightUnits),
-                    1,
-                    worldMap.LayerCount);
-
-                worldMap.SetRegionSolidHeight(
-                    regionX,
-                    regionY,
-                    checked((ushort)heightUnits),
-                    BaseMaterialId);
-            }
-        }
+        // Keep even the fallback entry point on the same 1 m source grid.
+        GenerateSmooth(worldMap, writeLog: false);
     }
 
     private static float ApplyMesa(

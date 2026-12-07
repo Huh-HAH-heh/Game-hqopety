@@ -12,7 +12,7 @@ namespace Core.Map;
 /// <summary>
 /// Sparse, editable 3D scalar voxel field.
 ///
-/// Coordinates are isotropic 0.2 m voxels on all three axes. Signed distance is
+/// Coordinates are isotropic 1 m voxels on all three axes. Signed distance is
 /// sampled at voxel centres; positive density is solid, negative density is air and
 /// zero is the isosurface. Material IDs belong to cells, not to vertical columns.
 /// Unmodified terrain is evaluated by a procedural base sampler; edited areas
@@ -27,8 +27,8 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     public const int DensitySamplesPerAxis = ChunkSize;
     public const int ChunkVoxelCount = ChunkSize * ChunkSize * ChunkSize;
     public const int ChunkMaskWordCount = ChunkVoxelCount / 64;
-    public const int SamplesPerMeter = 5;
-    public const float VoxelSizeMeters = 1f / SamplesPerMeter;
+    public const int SamplesPerMeter = 1;
+    public const float VoxelSizeMeters = 1f;
     public const float DensityScale = 32f;
 
     private const int SampleCount = DensitySamplesPerAxis * DensitySamplesPerAxis * DensitySamplesPerAxis;
@@ -36,8 +36,10 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     private const int SamplePlane = DensitySamplesPerAxis * DensitySamplesPerAxis;
     private const int CellPlane = ChunkSize * ChunkSize;
     private const long MaximumEditSampleCount = 20_000_000;
-    public const int ProceduralCaveDepthVoxels = 64;
-    public const int ProceduralOverhangHeightVoxels = 16;
+    // Preserve physical bounds at the one-metre pitch: 13 m cave depth and
+    // a 4 m chunk-selection margin covering the former 3.2 m overhang allowance.
+    public const int ProceduralCaveDepthVoxels = 13;
+    public const int ProceduralOverhangHeightVoxels = 4;
 
     public readonly record struct ChunkCoordinate(int X, int Y, int Z);
 
@@ -55,7 +57,8 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     public const int SpatialMacroSize = ChunkSize * SpatialMacroChunkCount;
 
     private const int SaveMagic = 0x31585652;
-    private const int SaveFormatVersion = 4;
+    private const int SaveFormatVersion = 5;
+    private const int PreviousPitchAwareSaveFormatVersion = 4;
     private const int PreviousAdaptiveSaveFormatVersion = 3;
     private const int LegacySaveFormatVersion = 2;
 
@@ -1251,7 +1254,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         return Lerp(Lerp(x00, x10, ty), Lerp(x01, x11, ty), tz);
     }
 
-    /// <summary>Returns the material occupying one 0.2 m cubic cell, or zero for air.</summary>
+    /// <summary>Returns the material occupying one 1 m cubic cell, or zero for air.</summary>
     public ushort GetMaterialId(int x, int y, int z)
     {
         if (!IsInsideCell(x, y, z) ||
@@ -1360,8 +1363,8 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     }
 
     /// <summary>
-    /// Tests a legacy one-metre map column against the 0.2 m density field.
-    /// The vertical interval is inclusive and uses the world's 0.2 m layer index.
+    /// Tests a one-metre map column against the native one-metre density field.
+    /// The vertical interval is inclusive and uses the world's one-metre layer index.
     /// </summary>
     public bool IsColumnSolidBetweenTiles(
         int tileX,
@@ -1674,7 +1677,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     }
 
     /// <summary>
-    /// Parses legacy v2 dense-brick and v3/v4 adaptive layouts; source pitch is validated before edits are loaded.
+    /// Parses legacy v2/v3/v4 layouts; source pitch is validated before edits are loaded.
     /// Parsing is transactional: live data is replaced only after the whole stream validates.
     /// </summary>
     public void LoadEdits(Stream source) => LoadEdits(source, 0UL);
@@ -1699,6 +1702,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
 
             int formatVersion = reader.ReadInt32();
             if (formatVersion != SaveFormatVersion &&
+                formatVersion != PreviousPitchAwareSaveFormatVersion &&
                 formatVersion != PreviousAdaptiveSaveFormatVersion &&
                 formatVersion != LegacySaveFormatVersion)
                 throw new InvalidDataException("The voxel save version is not supported.");
@@ -1706,7 +1710,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
             saveWidth = reader.ReadInt32();
             saveHeight = reader.ReadInt32();
             saveDepth = reader.ReadInt32();
-            int saveSamplesPerMeter = formatVersion >= SaveFormatVersion
+            int saveSamplesPerMeter = formatVersion >= PreviousPitchAwareSaveFormatVersion
                 ? reader.ReadInt32()
                 : 10;
             if (saveSamplesPerMeter != SamplesPerMeter)
@@ -2584,7 +2588,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
             endMeters.X - startMeters.X,
             endMeters.Z - startMeters.Z);
         float length = horizontal.Length();
-        if (length < 0.2f)
+        if (length < VoxelSizeMeters)
             throw new ArgumentOutOfRangeException(nameof(endMeters));
 
         Vector2 direction = horizontal / length;
@@ -2593,7 +2597,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         float verticalDelta = endMeters.Y - startMeters.Y;
         float topEnd = MathF.Abs(verticalDelta) >= VoxelSizeMeters
             ? endMeters.Y
-            : startMeters.Y + MathF.Max(0.2f, thicknessMeters);
+            : startMeters.Y + MathF.Max(VoxelSizeMeters, thicknessMeters);
 
         float baseY = MathF.Min(startMeters.Y, topEnd) - thicknessMeters;
         float maximumTop = MathF.Max(startMeters.Y, topEnd);
@@ -2815,7 +2819,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         CompleteEdit(bounds, revision, touched);
     }
 
-    /// <summary>Writes one native 0.2 m cubic cell using an exact box CSG operation.</summary>
+    /// <summary>Writes one native 1 m cubic cell using an exact box CSG operation.</summary>
     public void SetCell(int x, int y, int z, ushort materialId)
     {
         if (x < 0 || y < 0 || z < 0)
@@ -3033,9 +3037,9 @@ public sealed class SparseVoxelField : IVoxelFieldSource
 
     /// <summary>
     /// Detaches compact, fully enclosed solid components from the static field.
-    /// Connectivity is tested on a conservative 0.2 m occupancy grid (a coarse
-    /// cell is occupied when any of its eight source samples is solid). The
-    /// exact 0.2 m density/material samples are copied only for accepted bodies.
+    /// Connectivity is tested at the native 1 m source resolution. Occupied cells
+    /// are connected by their six faces, and exact 1 m density/material samples
+    /// are copied only for accepted bodies.
     /// Components touching the scan boundary remain static because they may
     /// still be connected to terrain outside the local analysis window.
     /// </summary>
@@ -3055,9 +3059,9 @@ public sealed class SparseVoxelField : IVoxelFieldSource
             maximumFragments <= 0)
             return fragments;
 
-        const int scanStep = 2;
-        const int minimumCoarseCells = 48;
-        const int maximumCoarseCells = 12_000;
+        const int scanStep = 1;
+        const int minimumComponentCells = 4;
+        const int maximumComponentCells = 768;
         const int maximumScanCells = 180_000;
         const int maximumSnapshotSamples = 2_000_000;
         maximumFragments = Math.Min(maximumFragments, 2);
@@ -3090,7 +3094,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         int nx = (maxX - minX) / scanStep;
         int ny = (maxY - minY) / scanStep;
         int nz = (maxZ - minZ) / scanStep;
-        if (nx < 3 || ny < 3 || nz < 3)
+        if (nx < 2 || ny < 2 || nz < 2)
             return fragments;
 
         int scanCount = checked(nx * ny * nz);
@@ -3226,14 +3230,14 @@ public sealed class SparseVoxelField : IVoxelFieldSource
                 }
             }
 
-            if (touchesBoundary || tail < minimumCoarseCells ||
-                tail > maximumCoarseCells)
+            if (touchesBoundary || tail < minimumComponentCells ||
+                tail > maximumComponentCells)
                 continue;
 
             for (int i = 0; i < tail; i++)
                 componentMask[queue[i]] = 1;
 
-            // Keep one 0.2 m air shell around the component so the
+            // Keep one 1 m air shell around the component so the
             // detached mesh retains the source SDF gradients at its surface.
             int fineMinX = minX + (componentMinX - 1) * scanStep;
             int fineMinY = minY + (componentMinY - 1) * scanStep;
