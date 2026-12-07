@@ -1936,8 +1936,8 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestNaiveFlatSurface()
     {
-        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 8);
-        using VoxelChunkBuildInput input = Capture(field, 1, 0, 1, 32);
+        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 40);
+        using VoxelChunkBuildInput input = Capture(field, 1, 1, 1, 32);
         VoxelMeshData[] meshes = VoxelChunkMesher.BuildNaiveSurfaceData(
             input,
             new TerrainPalette(),
@@ -1947,7 +1947,7 @@ internal static class Program
         {
             int vertices = CountVertices(meshes);
             int triangles = CountTriangles(meshes);
-            bool flat = AllVerticesAtHeight(meshes, 8f);
+            bool flat = AllVerticesAtHeight(meshes, 40f);
             bool upward = AllNormalsPointUp(meshes);
 
             bool correct =
