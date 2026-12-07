@@ -389,13 +389,13 @@ internal static class Program
                      soupVertices[offset + 1] +
                      soupVertices[offset + 2]) / 3f;
 
-                if (center.X < 2.5f)
+                if (center.X < 14.0f)
                 {
                     Require(soupMaterials[triangle] == 2,
                         "Triangle-soup export lost the left MaterialId.");
                     soupLeftTriangles++;
                 }
-                else if (center.X > 4.0f)
+                else if (center.X > 18.0f)
                 {
                     Require(soupMaterials[triangle] == 3,
                         "Triangle-soup export lost the right MaterialId.");
