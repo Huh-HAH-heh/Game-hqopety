@@ -21,8 +21,8 @@ public static class UndergroundGenerator
         const int minY = 22;
         const int maxY = 27;
 
-        const ushort floorZ = 30;
-        const ushort ceilingZ = 60;
+        const ushort floorZ = 6;
+        const ushort ceilingZ = 12;
 
         for (int y = minY;
              y <= maxY;

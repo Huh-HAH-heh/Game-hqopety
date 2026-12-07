@@ -49,7 +49,7 @@ public static class SurfaceGenerator
                 worldMap.SetSolidHeight(
                     x,
                     y,
-                    120,
+                    24,
                     GroundMaterialId);
             }
         }
@@ -80,7 +80,7 @@ public static class SurfaceGenerator
                 worldMap.SetSolidHeight(
                     x,
                     y,
-                    80,
+                    16,
                     GroundMaterialId);
             }
         }
@@ -105,7 +105,7 @@ public static class SurfaceGenerator
                 worldMap.SetSolidHeight(
                     x,
                     y,
-                    160,
+                    32,
                     MountainMaterialId);
             }
         }
@@ -177,7 +177,7 @@ public static class SurfaceGenerator
                 worldMap.SetSolidHeight(
                     x,
                     y,
-                    checked((ushort)(height * 10)),
+                    checked((ushort)(height * 2)),
                     BaseMaterialId);
             }
         }
