@@ -1913,7 +1913,7 @@ internal static class Program
     private static (bool Passed, string Detail) TestFlatSurface()
     {
         SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 8);
-        using TerrainBuildInput input = new(field, 1, 1, 1, step: 1, cellsPerAxis: 32);
+        using TerrainBuildInput input = new(field, 1, 0, 1, step: 1, cellsPerAxis: 32);
         input.CaptureAll();
         SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
 
@@ -1937,7 +1937,7 @@ internal static class Program
     private static (bool Passed, string Detail) TestNaiveFlatSurface()
     {
         SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 8);
-        using VoxelChunkBuildInput input = Capture(field, 1, 1, 1, 32);
+        using VoxelChunkBuildInput input = Capture(field, 1, 0, 1, 32);
         VoxelMeshData[] meshes = VoxelChunkMesher.BuildNaiveSurfaceData(
             input,
             new TerrainPalette(),
@@ -2551,7 +2551,7 @@ internal static class Program
         const float terrainHeightMeters = 8f;
         SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 8);
 
-        using TerrainBuildInput input = new(field, 1, 1, 1, step: 1, cellsPerAxis: 32);
+        using TerrainBuildInput input = new(field, 1, 0, 1, step: 1, cellsPerAxis: 32);
         input.CaptureAll();
         SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
         try
@@ -2583,7 +2583,7 @@ internal static class Program
         try
         {
             bool solidCovered = IsCutSurfaceCovered(meshes, 8.05f, 8.05f);
-            bool tunnelOpen = !IsCutSurfaceCovered(meshes, 9.45f, 9.45f);
+            bool tunnelOpen = !IsCutSurfaceCovered(meshes, 11.5f, 11.5f);
             bool upward = AllNormalsPointUp(meshes);
             int triangles = CountTriangles(meshes);
 
