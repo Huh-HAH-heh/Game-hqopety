@@ -22,7 +22,7 @@ internal static class Program
 
             SurfacePacket[] cut = VoxelChunkMesher.BuildCutSurfaceData(
                 field,
-                layer: 10,
+                layer: 2,
                 step: 1,
                 sourceVersion: 37,
                 baseVersion: 31,
@@ -39,12 +39,12 @@ internal static class Program
                 Require(cutSummary.Triangles > 0, "Cut surface produced no triangles.");
                 ValidateSurfaceMetadata(left, chunkX: 0);
                 ValidateSurfaceMetadata(right, chunkX: 1);
-                ValidateCutMetadata(cut, layer: 10, sourceVersion: 37, baseVersion: 31, requestRevision: 29);
+                ValidateCutMetadata(cut, layer: 2, sourceVersion: 37, baseVersion: 31, requestRevision: 29);
                 ValidateCutSectionPreservesTunnel(cut);
                 ValidateNoDuplicateTriangles(left, right);
 
                 Console.WriteLine(
-                    $"PASS SurfaceNets coarseStep=2 samplesPerTile=1331 " +
+                    $"PASS SurfaceNets nativeStep=1 samplesPerTile=6859 " +
                     $"left={leftSummary.Vertices}v/{leftSummary.Triangles}t " +
                     $"right={rightSummary.Vertices}v/{rightSummary.Triangles}t " +
                     $"cut={cutSummary.Vertices}v/{cutSummary.Triangles}t");
@@ -73,18 +73,18 @@ internal static class Program
             baseDensity: static (x, y, z) =>
             {
                 float height =
-                    31.0f +
-                    MathF.Sin(x * 0.07f) * 1.5f +
-                    MathF.Cos(z * 0.08f) * 1.0f;
+                    6.2f +
+                    MathF.Sin(x * 0.35f) * 0.3f +
+                    MathF.Cos(z * 0.4f) * 0.2f;
 
                 return (height - (y + 0.5f)) * SparseVoxelField.VoxelSizeMeters;
             },
             baseMaterial: static (_, _, _) => (ushort)1);
 
-        // Horizontal tunnel crosses the render-tile boundary at X=3.2 m.
+        // Horizontal tunnel crosses the native 1 m render-tile boundary at X=16 m.
         field.CarveCapsule(
-            new Vector3(1.0f, 2.0f, 1.6f),
-            new Vector3(5.4f, 2.0f, 1.6f),
+            new Vector3(13.8f, 2.0f, 1.6f),
+            new Vector3(18.2f, 2.0f, 1.6f),
             0.8f);
 
         return field;
@@ -99,13 +99,13 @@ internal static class Program
             chunkX,
             chunkY: 0,
             chunkZ: 0,
-            step: 2,
-            cellsPerAxis: 8,
+            step: 1,
+            cellsPerAxis: 16,
             sourceVersion: 19,
             baseVersion: 23,
             requestRevision: 17);
 
-        Require(input.TotalSamples == 1331, "Coarse render capture did not use the expected 11^3 density samples.");
+        Require(input.TotalSamples == 6859, "Native render capture did not use the expected 19^3 density samples.");
 
         input.CaptureAll();
         return VoxelChunkMesher.BuildSurfaceData(input);
@@ -127,7 +127,7 @@ internal static class Program
                     metadata.OriginY == 0 &&
                     metadata.OriginZ == 0,
                 "Surface metadata origin is incorrect.");
-            Require(metadata.Step == 2 && metadata.CellsPerAxis == 8,
+            Require(metadata.Step == 1 && metadata.CellsPerAxis == 16,
                 "Surface metadata sampling scale is incorrect.");
             Require(metadata.SourceVersion == 19 &&
                     metadata.BaseVersion == 23 &&
@@ -168,8 +168,8 @@ internal static class Program
     {
         // Cut rectangles are greedily merged, so triangle centroids may be far
         // from a covered point. Test geometric coverage instead of centroid location.
-        Vector3 solidProbe = new(3.2f, 0f, 3.0f);
-        Vector3 tunnelProbe = new(3.2f, 0f, 1.6f);
+        Vector3 solidProbe = new(16.0f, 0f, 3.0f);
+        Vector3 tunnelProbe = new(16.0f, 0f, 1.6f);
         bool hasSolidCap = false;
         bool filledTunnelInterior = false;
 
