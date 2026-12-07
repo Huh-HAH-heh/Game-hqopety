@@ -276,7 +276,7 @@ The following are risks to investigate and design around. They are not proof tha
 - Do not silently decimate geometry or change sample step based on camera distance.
 - Make render resolution an explicit quality/correctness decision, not an accidental mesher constant.
 
-**Open question:** must default surface extraction stay at Step=1 so it matches the 1 m source, with coarser modes kept explicit and opt-in?
+**Decision:** default surface extraction is locked to Step=1 to match the 1 m source. Coarser extraction steps remain explicit, opt-in modes and cannot add source detail.
 
 ### R7. What exactly happens when terrain is cut?
 
