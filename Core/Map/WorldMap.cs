@@ -1849,7 +1849,7 @@ public sealed class WorldMap
             return baseDistance + displacement * surfaceAmplitude;
         }
 
-        // Keep the procedural cave network 12.8 m below the base surface.
+        // Keep the procedural cave network about 13 m below the base surface.
         if (baseDistance > surfaceBand &&
             baseDistance < SparseVoxelField.ProceduralCaveDepthVoxels)
         {

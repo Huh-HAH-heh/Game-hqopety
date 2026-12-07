@@ -1891,9 +1891,9 @@ public sealed class SparseVoxelField : IVoxelFieldSource
         return chunkY == 0 || (chunkY >= firstChunkY && chunkY <= lastChunkY);
     }
     /// <summary>
-    /// Returns potential 6.4 m vertical cells for one 6.4 m horizontal column.
+    /// Returns potential 32 m vertical cells for one 32 m horizontal column.
     /// The first 32 spatial levels are packed into the returned ulong. Each bit
-    /// groups two existing 16-sample edit-brick bands (2 x 3.2 m = 6.4 m).
+    /// groups two existing 16-sample edit-brick bands (2 x 16 m = 32 m).
     /// Higher levels are queried with HasPotentialVerticalSpatialCell.
     /// </summary>
     public ulong GetPotentialVerticalSpatialCellMask(int macroX, int macroZ)
@@ -1918,7 +1918,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
     }
 
     /// <summary>
-    /// Checks one 6.4 m vertical spatial cell, including levels above the
+    /// Checks one 32 m vertical spatial cell, including levels above the
     /// 64-band packed mask. No per-cell storage is allocated.
     /// </summary>
     public bool HasPotentialVerticalSpatialCell(int macroX, int macroZ, int spatialY)
@@ -3767,7 +3767,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
                 _editedHighSpatialYs.Add((macroX, macroZ), highChunks);
             }
 
-            // The high-Y index is grouped at the 6.4 m spatial-cell level.
+            // The high-Y index is grouped at the 32 m spatial-cell level.
             highChunks.Add(chunkY / SpatialMacroChunkCount);
             return;
         }

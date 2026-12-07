@@ -1886,21 +1886,22 @@ internal static class Program
             static (_, _, _) => (ushort)1,
             static (_, _, _, _) => (-1, -1));
 
-        field.CarveSphere(new Vector3(1f, 7f, 1f), 0.35f);
-        field.CarveSphere(new Vector3(20f, 7f, 20f), 0.35f);
+        field.CarveSphere(new Vector3(1.5f, 7.5f, 1.5f), 0.6f);
+        field.CarveSphere(new Vector3(40.5f, 7.5f, 40.5f), 0.6f);
         ulong packedMask = field.GetPotentialVerticalSpatialCellMask(0, 0);
-        bool lowLevelIndexed = (packedMask & (1UL << 1)) != 0 && (packedMask & 1UL) == 0;
+        bool lowLevelIndexed = (packedMask & 1UL) != 0 &&
+            (packedMask & (1UL << 1)) == 0;
 
         IVoxelFieldSource localSnapshot = field.CreateChunkSnapshot(
-            0, 1, 0, step: 2, cellsPerAxis: SparseVoxelField.ChunkSize);
-        bool localEditPresent = localSnapshot.GetDensity(5, 35, 5) < 0f;
-        bool distantEditExcluded = localSnapshot.GetDensity(100, 35, 100) > 0f;
+            0, 0, 0, step: 1, cellsPerAxis: SparseVoxelField.ChunkSize);
+        bool localEditPresent = localSnapshot.GetDensity(1, 7, 1) < 0f;
+        bool distantEditExcluded = localSnapshot.GetDensity(40, 7, 40) > 0f;
 
         field.ExpandTo(256, 1400, 256);
-        field.CarveSphere(new Vector3(1f, 110f, 1f), 0.35f);
+        field.CarveSphere(new Vector3(1.5f, 110.5f, 1.5f), 0.6f);
         bool highLevelIndexed =
-            field.HasPotentialVerticalSpatialCell(0, 0, 17) &&
-            !field.HasPotentialVerticalSpatialCell(0, 0, 16);
+            field.HasPotentialVerticalSpatialCell(0, 0, 3) &&
+            !field.HasPotentialVerticalSpatialCell(0, 0, 2);
 
         bool passed = lowLevelIndexed && localEditPresent && distantEditExcluded && highLevelIndexed;
         return (passed,
@@ -2056,8 +2057,8 @@ internal static class Program
         SurfacePacket[] right = TerrainSurfaceMesher.BuildSurfaceData(rightInput);
         try
         {
-            // Sample centres are at 6.3m and 6.5m; the crossing is 6.4m.
-            const float boundaryX = 6.4f;
+            // Sample centres are at 31.5m and 32.5m; the crossing is 32m.
+            const float boundaryX = 32f;
             int leftBoundaryVertices = CountPlaneVertices(left, boundaryX, positiveX: true);
             int rightBoundaryVertices = CountPlaneVertices(right, boundaryX, positiveX: false);
             bool passed = leftBoundaryVertices > 0 && rightBoundaryVertices == 0 && CountTriangles(right) == 0;
