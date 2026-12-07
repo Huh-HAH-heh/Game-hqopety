@@ -12,6 +12,7 @@ public sealed class WorldMap
     private readonly int _baseVoxelWidth;
     private readonly int _baseVoxelHeight;
     private readonly int _baseVoxelDepth;
+    private readonly TerrainBaseField _baseTerrain;
 
     public const byte StateEmpty = 0;
     public const byte StateSolid = 1;
@@ -48,11 +49,9 @@ public sealed class WorldMap
     private readonly TerrainTileRegion?[] _tileRegions;
     private readonly TerrainLayer[] _layers;
     private readonly WorldRegion[] _worldRegions;
-    private readonly ushort[] _surfaceHeights;
     private readonly ushort[] _volumeSurfaceHeights;
     private readonly bool[] _navigationBlocked;
     private readonly bool[] _simpleFillColumns;
-    private readonly ushort[] _columnMaterialIds;
     private readonly byte[] _voxelSurfaceCacheState;
     private readonly ushort[] _voxelSurfaceHeightCache;
     private readonly TileRange[]?[] _rangeCache;
@@ -110,30 +109,22 @@ public sealed class WorldMap
             }
         }
 
-        _surfaceHeights = new ushort[columnCount];
+        _baseTerrain = new TerrainBaseField(width, height, layerCount);
         _volumeSurfaceHeights = new ushort[columnCount];
         Blocks = new BlockTerrain(width, height, layerCount);
         _navigationBlocked = new bool[columnCount];
         _simpleFillColumns = new bool[columnCount];
         WriteSimpleFillFlags(0, _simpleFillColumns.Length, true);
-        _columnMaterialIds = new ushort[columnCount];
         _voxelSurfaceCacheState = new byte[columnCount];
         _voxelSurfaceHeightCache = new ushort[columnCount];
         _rangeCache = new TileRange[]?[columnCount];
 
-        _baseVoxelWidth = checked(width * HeightUnitsPerMeter);
-        _baseVoxelHeight = layerCount;
-        _baseVoxelDepth = checked(height * HeightUnitsPerMeter);
+        _baseVoxelWidth = _baseTerrain.Width;
+        _baseVoxelHeight = _baseTerrain.Height;
+        _baseVoxelDepth = _baseTerrain.Depth;
 
         Water = new WaterLayer(width, height);
-        Voxels = new SparseVoxelField(
-            _baseVoxelWidth,
-            _baseVoxelHeight,
-            _baseVoxelDepth,
-            SampleBaseVoxelDensity,
-            SampleBaseVoxelMaterial,
-            GetBaseVoxelSurfaceRange,
-            SampleBaseVoxelDensityColumn);
+        Voxels = new SparseVoxelField(_baseTerrain);
         Voxels.Changed += OnVoxelFieldChanged;
     }
 
@@ -236,13 +227,13 @@ public sealed class WorldMap
                         {
                             levels = Math.Clamp(
                                 (int)MathF.Round(
-                                    _surfaceHeights[columnIndex] /
+                                    _baseTerrain.GetHeightByIndex(columnIndex) /
                                         (float)HeightUnitsPerMeter,
                                     MidpointRounding.AwayFromZero),
                                 0,
                                 LayerCount / HeightUnitsPerMeter);
                             materialId = levels > 0
-                                ? _columnMaterialIds[columnIndex]
+                                ? _baseTerrain.GetMaterialByIndex(columnIndex)
                                 : (ushort)0;
                         }
                         else
@@ -585,15 +576,14 @@ public sealed class WorldMap
         Span<ushort> heights,
         Span<ushort> materialIds)
     {
-        if (heights.Length < _surfaceHeights.Length ||
-            materialIds.Length < _columnMaterialIds.Length)
+        if (heights.Length < _baseTerrain.SampleCount ||
+            materialIds.Length < _baseTerrain.SampleCount)
         {
             throw new ArgumentException(
                 "Base surface buffers are smaller than the world tile grid.");
         }
 
-        _surfaceHeights.AsSpan().CopyTo(heights);
-        _columnMaterialIds.AsSpan().CopyTo(materialIds);
+        _baseTerrain.CopyTo(heights, materialIds);
     }
 
     // ============================================================
@@ -621,10 +611,10 @@ public sealed class WorldMap
             !Voxels.HasEditsInColumn(x * HeightUnitsPerMeter + HeightUnitsPerMeter / 2, y * HeightUnitsPerMeter + HeightUnitsPerMeter / 2))
         {
             int filledLayers = Math.Clamp(
-                (_surfaceHeights[index] + LayerHeightUnits - 1) / LayerHeightUnits,
+                (_baseTerrain.GetHeightByIndex(index) + LayerHeightUnits - 1) / LayerHeightUnits,
                 0,
                 LayerCount);
-            return z < filledLayers ? _columnMaterialIds[index] : (ushort)0;
+            return z < filledLayers ? _baseTerrain.GetMaterialByIndex(index) : (ushort)0;
         }
 
         return Voxels.GetMaterialId(
@@ -707,7 +697,7 @@ public sealed class WorldMap
         if (_simpleFillColumns[column])
         {
             int filledLayers = Math.Clamp(
-                (_surfaceHeights[column] + LayerHeightUnits - 1) /
+                (_baseTerrain.GetHeightByIndex(column) + LayerHeightUnits - 1) /
                     LayerHeightUnits,
                 0,
                 LayerCount);
@@ -743,10 +733,10 @@ public sealed class WorldMap
 
         if (_simpleFillColumns[index])
         {
-            if (_columnMaterialIds[index] == 0)
+            if (_baseTerrain.GetMaterialByIndex(index) == 0)
                 return false;
             int filledLayers = Math.Clamp(
-                (_surfaceHeights[index] + LayerHeightUnits - 1) / LayerHeightUnits,
+                (_baseTerrain.GetHeightByIndex(index) + LayerHeightUnits - 1) / LayerHeightUnits,
                 0, LayerCount);
             return first < filledLayers;
         }
@@ -834,14 +824,14 @@ public sealed class WorldMap
 
         int highest = -1;
 
-        for (int i = 0; i < _surfaceHeights.Length; i++)
+        for (int i = 0; i < _baseTerrain.SampleCount; i++)
         {
             int x = i % TileWidth;
             int y = i / TileWidth;
             ushort height = HasVoxelEditsInColumn(x, y)
                 ? GetVoxelSurfaceHeightUnits(x, y, i)
                 : _simpleFillColumns[i]
-                    ? _surfaceHeights[i]
+                    ? _baseTerrain.GetHeightByIndex(i)
                     : GetSurfaceHeightUnits(x, y);
             if (height == 0)
                 continue;
@@ -999,11 +989,11 @@ public sealed class WorldMap
             !Voxels.HasEditsInColumn(globalX * HeightUnitsPerMeter + HeightUnitsPerMeter / 2, globalY * HeightUnitsPerMeter + HeightUnitsPerMeter / 2))
         {
             int filledLayers = Math.Clamp(
-                (_surfaceHeights[index] + LayerHeightUnits - 1) /
+                (_baseTerrain.GetHeightByIndex(index) + LayerHeightUnits - 1) /
                     LayerHeightUnits,
                 0,
                 LayerCount);
-            if (filledLayers == 0 || _columnMaterialIds[index] == 0)
+            if (filledLayers == 0 || _baseTerrain.GetMaterialByIndex(index) == 0)
             {
                 cached = new TileRange[1];
                 cached[0] = new TileRange
@@ -1021,7 +1011,7 @@ public sealed class WorldMap
                 {
                     StartZ = 0,
                     EndZ = checked((ushort)filledLayers),
-                    MaterialId = _columnMaterialIds[index],
+                    MaterialId = _baseTerrain.GetMaterialByIndex(index),
                     State = StateSolid
                 };
                 cached[1] = new TileRange
@@ -1251,16 +1241,19 @@ public sealed class WorldMap
                 region.UniformSurfaceMaterialId == normalizedMaterial)
                 return;
 
+            _baseTerrain.SetRegion(
+                region.TileOriginX, region.TileOriginY,
+                region.TileWidth, region.TileHeight,
+                normalizedHeight, normalizedMaterial);
+
             for (int row = 0; row < region.TileHeight; row++)
             {
                 int index = GetColumnIndex(
                     region.TileOriginX,
                     region.TileOriginY + row);
-                WriteSurfaceHeights(index, region.TileWidth, normalizedHeight);
                 Array.Clear(_voxelSurfaceCacheState, index, region.TileWidth);
                 Array.Clear(_voxelSurfaceHeightCache, index, region.TileWidth);
                 Array.Clear(_volumeSurfaceHeights, index, region.TileWidth);
-                WriteColumnMaterials(index, region.TileWidth, normalizedMaterial);
                 WriteSimpleFillFlags(index, region.TileWidth, true);
                 Array.Clear(_rangeCache, index, region.TileWidth);
             }
@@ -1306,47 +1299,16 @@ public sealed class WorldMap
             if (UsesDiscreteBlockTerrain)
                 throw new InvalidOperationException(
                     "Surface patches must be generated before enabling discrete block terrain.");
-            if (patchSize <= 0 || TileWidth % patchSize != 0 || TileHeight % patchSize != 0)
-                throw new ArgumentOutOfRangeException(nameof(patchSize));
 
-            int patchesX = TileWidth / patchSize;
-            int patchesY = TileHeight / patchSize;
-            if (patchHeights.Length != checked(patchesX * patchesY))
-                throw new ArgumentException(
-                    "Patch height grid does not match the world dimensions.",
-                    nameof(patchHeights));
+            _baseTerrain.ReplaceFromPatches(
+                patchHeights, patchSize, materialId,
+                LayerCount * LayerHeightUnits);
 
             Array.Clear(_volumeSurfaceHeights);
-
-            for (int patchY = 0; patchY < patchesY; patchY++)
-            {
-                int firstTileY = patchY * patchSize;
-                int patchRow = patchY * patchesX;
-
-                for (int localY = 0; localY < patchSize; localY++)
-                {
-                    int rowStart = GetColumnIndex(0, firstTileY + localY);
-                    for (int patchX = 0; patchX < patchesX; patchX++)
-                    {
-                        int sourceIndex = patchRow + patchX;
-                        int targetIndex = rowStart + patchX * patchSize;
-                        int height = Math.Min(
-                            (int)patchHeights[sourceIndex],
-                            LayerCount * LayerHeightUnits);
-                        ushort storedHeight = checked((ushort)height);
-                        ushort storedMaterial = height > 0 && materialId != 0
-                            ? materialId
-                            : (ushort)0;
-
-                        WriteSurfaceHeights(targetIndex, patchSize, storedHeight);
-                        Array.Clear(_voxelSurfaceCacheState, targetIndex, patchSize);
-                        Array.Clear(_voxelSurfaceHeightCache, targetIndex, patchSize);
-                        WriteColumnMaterials(targetIndex, patchSize, storedMaterial);
-                        WriteSimpleFillFlags(targetIndex, patchSize, true);
-                        Array.Clear(_rangeCache, targetIndex, patchSize);
-                    }
-                }
-            }
+            Array.Clear(_voxelSurfaceCacheState);
+            Array.Clear(_voxelSurfaceHeightCache);
+            Array.Clear(_rangeCache);
+            WriteSimpleFillFlags(0, _simpleFillColumns.Length, true);
 
             for (int i = 0; i < _worldRegions.Length; i++)
                 _worldRegions[i].MarkTerrainChanged();
@@ -1354,9 +1316,7 @@ public sealed class WorldMap
             NavigationVersion++;
             TerrainVersion++;
             TerrainGeometryVersion++;
-
             Voxels.InvalidateBaseField();
-        
         }
         finally
         {
@@ -1398,19 +1358,16 @@ public sealed class WorldMap
                 clampedHeight > 0 && materialId != 0 ? clampedHeight : 0));
             ushort storedMaterial = storedHeight > 0 ? materialId : (ushort)0;
 
-            // The procedural base remains in the compact height/material arrays.
-            Volatile.Write(ref _surfaceHeights[index], storedHeight);
+            _baseTerrain.SetColumn(globalX, globalY, storedHeight, storedMaterial);
             _volumeSurfaceHeights[index] = 0;
             _voxelSurfaceCacheState[index] = 0;
             _voxelSurfaceHeightCache[index] = 0;
             Volatile.Write(ref _simpleFillColumns[index], true);
-            Volatile.Write(ref _columnMaterialIds[index], storedMaterial);
             _rangeCache[index] = null;
 
             Voxels.ResetBaseColumn(globalX, globalY);
             Voxels.InvalidateBaseField();
             Volatile.Write(ref _simpleFillColumns[index], true);
-            Volatile.Write(ref _columnMaterialIds[index], storedMaterial);
             MarkTerrainChanged(globalX, globalY);
         
         }
@@ -1446,7 +1403,7 @@ public sealed class WorldMap
             return GetVoxelSurfaceHeightUnits(globalX, globalY, index);
 
         if (_simpleFillColumns[index])
-            return _surfaceHeights[index];
+            return _baseTerrain.GetHeightByIndex(index);
 
         int topLayer = FindTopOccupiedLayer(globalX, globalY, LayerCount - 1);
         return topLayer < 0
@@ -1505,16 +1462,14 @@ public sealed class WorldMap
     {
         int index = GetColumnIndex(globalX, globalY);
         _volumeSurfaceHeights[index] = 0;
-        Volatile.Write(ref _surfaceHeights[index], (ushort)0);
         _rangeCache[index] = null;
         _voxelSurfaceCacheState[index] = 0;
         _voxelSurfaceHeightCache[index] = 0;
         Volatile.Write(ref _simpleFillColumns[index], true);
-        Volatile.Write(ref _columnMaterialIds[index], (ushort)0);
+        _baseTerrain.SetColumn(globalX, globalY, 0, 0);
         Voxels.ResetBaseColumn(globalX, globalY);
         Voxels.InvalidateBaseField();
         Volatile.Write(ref _simpleFillColumns[index], true);
-        Volatile.Write(ref _columnMaterialIds[index], (ushort)0);
     }
 
     private void RecalculateSurfaceHeight(int columnIndex)
@@ -1660,16 +1615,16 @@ public sealed class WorldMap
         hash = Add(hash, checked((ushort)TileWidth));
         hash = Add(hash, checked((ushort)TileHeight));
         hash = Add(hash, checked((ushort)LayerCount));
-        for (int index = 0; index < _surfaceHeights.Length; index++)
+        for (int index = 0; index < _baseTerrain.SampleCount; index++)
         {
-            hash = Add(hash, _surfaceHeights[index]);
-            hash = Add(hash, _columnMaterialIds[index]);
+            hash = Add(hash, _baseTerrain.GetHeightByIndex(index));
+            hash = Add(hash, _baseTerrain.GetMaterialByIndex(index));
             hash = Add(hash, _volumeSurfaceHeights[index]);
         }
 
         // Keep the hash useful even when the world contains more than one
         // million columns; no string serialization or temporary world copy.
-        hash ^= (ulong)_surfaceHeights.Length;
+        hash ^= (ulong)_baseTerrain.SampleCount;
         hash *= prime;
         return hash;
     }
@@ -1724,257 +1679,6 @@ public sealed class WorldMap
 
     public void SmoothVoxelSphere(Vector3 centerMeters, float radiusMeters, float strength = 0.5f) =>
         Voxels.SmoothSphere(centerMeters, radiusMeters, strength);
-
-    /// <summary>
-    /// Returns the height range of the procedural base inside a voxel X/Z macro.
-    /// Surface heights are already stored in whole metres, so this query avoids
-    /// sampling the 3D volume merely to discover its vertical exterior band.
-    /// </summary>
-    private (int Min, int Max) GetBaseVoxelSurfaceRange(
-        int minX,
-        int maxX,
-        int minZ,
-        int maxZ)
-    {
-        if (minX >= _baseVoxelWidth || minZ >= _baseVoxelDepth ||
-            maxX <= 0 || maxZ <= 0 || maxX <= minX || maxZ <= minZ)
-            return (-1, -1);
-
-        // Bilinear base sampling can read one height anchor beyond either
-        // macro edge. Include that halo so the range can never understate it.
-        int firstTileX = Math.Clamp(minX / HeightUnitsPerMeter - 1, 0, TileWidth - 1);
-        int firstTileZ = Math.Clamp(minZ / HeightUnitsPerMeter - 1, 0, TileHeight - 1);
-        int lastTileX = Math.Clamp((Math.Min(maxX, _baseVoxelWidth) - 1) / HeightUnitsPerMeter + 1, 0, TileWidth - 1);
-        int lastTileZ = Math.Clamp((Math.Min(maxZ, _baseVoxelDepth) - 1) / HeightUnitsPerMeter + 1, 0, TileHeight - 1);
-
-        int minimum = int.MaxValue;
-        int maximum = -1;
-        for (int z = firstTileZ; z <= lastTileZ; z++)
-        for (int x = firstTileX; x <= lastTileX; x++)
-        {
-            int height = Volatile.Read(ref _surfaceHeights[GetColumnIndex(x, z)]);
-            if (height <= 0)
-                continue;
-
-            minimum = Math.Min(minimum, height);
-            maximum = Math.Max(maximum, height);
-        }
-
-        return maximum < 0 ? (-1, -1) : (minimum, maximum);
-    }
-
-    /// <summary>
-    /// Samples the procedural base as a continuous signed-distance approximation.
-    /// Surface anchors are stored at 1 m tile centres, then reconstructed bilinearly
-    /// on the shared 1 m voxel lattice. Positive values are solid; negative are air.
-    /// Density is measured in voxel units, matching SparseVoxelField's edit scale.
-    /// </summary>
-    private void SampleBaseVoxelDensityColumn(
-        int voxelX,
-        int voxelZ,
-        int startY,
-        int step,
-        Span<float> destination)
-    {
-        if ((uint)voxelX >= (uint)_baseVoxelWidth ||
-            (uint)voxelZ >= (uint)_baseVoxelDepth)
-        {
-            destination.Fill(-1f);
-            return;
-        }
-
-        float surfaceHeight = SampleBaseSurfaceHeight(
-            voxelX, voxelZ,
-            out float slopeX,
-            out float slopeZ);
-        float gradientLength = MathF.Sqrt(
-            1f + slopeX * slopeX + slopeZ * slopeZ);
-
-        for (int i = 0; i < destination.Length; i++)
-        {
-            int voxelY = startY + i * step;
-            destination[i] = voxelY < 0 || voxelY >= _baseVoxelHeight
-                ? -1f
-                : ComposeBaseVoxelDensity(
-                    voxelX, voxelY, voxelZ,
-                    surfaceHeight, gradientLength);
-        }
-    }
-
-    private float SampleBaseVoxelDensity(int voxelX, int voxelY, int voxelZ)
-    {
-        if ((uint)voxelX >= (uint)_baseVoxelWidth ||
-            (uint)voxelZ >= (uint)_baseVoxelDepth ||
-            voxelY < 0 ||
-            voxelY >= _baseVoxelHeight)
-            return -1f;
-
-        float surfaceHeight = SampleBaseSurfaceHeight(
-            voxelX, voxelZ,
-            out float slopeX,
-            out float slopeZ);
-        float gradientLength = MathF.Sqrt(
-            1f + slopeX * slopeX + slopeZ * slopeZ);
-
-        return ComposeBaseVoxelDensity(
-            voxelX, voxelY, voxelZ,
-            surfaceHeight, gradientLength);
-    }
-
-    private static float ComposeBaseVoxelDensity(
-        int voxelX,
-        int voxelY,
-        int voxelZ,
-        float surfaceHeight,
-        float gradientLength)
-    {
-        float baseDistance =
-            (surfaceHeight - (voxelY + 0.5f)) / gradientLength;
-
-        // Keep the untouched surface gently irregular. The old 2.2 m,
-        // high-frequency displacement dominated the 1 m base relief and
-        // produced a cratered / lunar appearance at coarse render LODs.
-        // Density is measured in one-metre voxels. The base surface displacement
-        // remains bounded to 0.4 m while the source sampling pitch is 1 m.
-        float sourceScale = 10f / SparseVoxelField.SamplesPerMeter;
-        float surfaceBand = 2.4f * SparseVoxelField.SamplesPerMeter;
-        float surfaceAmplitude = 0.4f * SparseVoxelField.SamplesPerMeter;
-        float caveScale = 2.4f * SparseVoxelField.SamplesPerMeter;
-        if (baseDistance >= -surfaceBand && baseDistance <= surfaceBand)
-        {
-            float displacement = SampleBaseVolumeNoise(
-                voxelX * 0.014f * sourceScale,
-                voxelY * 0.020f * sourceScale,
-                voxelZ * 0.014f * sourceScale);
-            return baseDistance + displacement * surfaceAmplitude;
-        }
-
-        // Keep the procedural cave network about 13 m below the base surface.
-        if (baseDistance > surfaceBand &&
-            baseDistance < SparseVoxelField.ProceduralCaveDepthVoxels)
-        {
-            float tunnelA = SampleBaseVolumeNoise(
-                voxelX * 0.022f * sourceScale,
-                voxelY * 0.037f * sourceScale,
-                voxelZ * 0.022f * sourceScale);
-            float tunnelB = SampleBaseVolumeNoise(
-                voxelX * 0.022f * sourceScale + 19.1f,
-                voxelY * 0.037f * sourceScale - 31.7f,
-                voxelZ * 0.022f * sourceScale + 7.3f);
-            float tunnelField = MathF.Abs(tunnelA) +
-                MathF.Abs(tunnelB) * 0.72f;
-            return MathF.Min(baseDistance, (tunnelField - 0.24f) * caveScale);
-        }
-
-        return baseDistance;
-    }
-
-    private static float SampleBaseVolumeNoise(float x, float y, float z)
-    {
-        int x0 = (int)MathF.Floor(x);
-        int y0 = (int)MathF.Floor(y);
-        int z0 = (int)MathF.Floor(z);
-
-        float tx = SmoothNoise(x - x0);
-        float ty = SmoothNoise(y - y0);
-        float tz = SmoothNoise(z - z0);
-
-        float x00 = LerpNoise(NoiseHash3D(x0, y0, z0), NoiseHash3D(x0 + 1, y0, z0), tx);
-        float x10 = LerpNoise(NoiseHash3D(x0, y0 + 1, z0), NoiseHash3D(x0 + 1, y0 + 1, z0), tx);
-        float x01 = LerpNoise(NoiseHash3D(x0, y0, z0 + 1), NoiseHash3D(x0 + 1, y0, z0 + 1), tx);
-        float x11 = LerpNoise(NoiseHash3D(x0, y0 + 1, z0 + 1), NoiseHash3D(x0 + 1, y0 + 1, z0 + 1), tx);
-
-        return LerpNoise(
-            LerpNoise(x00, x10, ty),
-            LerpNoise(x01, x11, ty),
-            tz);
-    }
-
-    private static float SmoothNoise(float value) =>
-        value * value * (3f - 2f * value);
-
-    private static float LerpNoise(float a, float b, float t) =>
-        a + (b - a) * t;
-
-    private static float NoiseHash3D(int x, int y, int z)
-    {
-        unchecked
-        {
-            uint hash = (uint)x * 0x8DA6B343u ^
-                (uint)y * 0xD8163841u ^
-                (uint)z * 0xCB1AB31Fu;
-            hash ^= hash >> 16;
-            hash *= 0x7FEB352Du;
-            hash ^= hash >> 15;
-            hash *= 0x846CA68Bu;
-            hash ^= hash >> 16;
-            return (hash & 0x00FFFFFFu) * (2f / 16777215f) - 1f;
-        }
-    }
-
-    private ushort SampleBaseVoxelMaterial(int voxelX, int voxelY, int voxelZ)
-    {
-        if ((uint)voxelX >= (uint)_baseVoxelWidth ||
-            voxelY < 0 ||
-            voxelY >= _baseVoxelHeight ||
-            (uint)voxelZ >= (uint)_baseVoxelDepth)
-            return 0;
-
-        int tileX = Math.Clamp(voxelX / HeightUnitsPerMeter, 0, MaxTileX);
-        int tileZ = Math.Clamp(voxelZ / HeightUnitsPerMeter, 0, MaxTileY);
-        ushort materialId = Volatile.Read(
-            ref _columnMaterialIds[GetColumnIndex(tileX, tileZ)]);
-
-        // Volumetric overhangs can be solid outside the 2D material column.
-        return materialId == 0 ? (ushort)1 : materialId;
-    }
-
-    /// <summary>
-    /// Reconstructs the 1 m height anchors at a voxel-centre position.
-    /// Returns height in vertical voxel units and slopes per horizontal voxel.
-    /// </summary>
-    private float SampleBaseSurfaceHeight(
-        int voxelX,
-        int voxelZ,
-        out float slopeX,
-        out float slopeZ)
-    {
-        // Height anchors are located at tile centres, not tile corners.
-        float gridX = (voxelX + 0.5f) * SparseVoxelField.VoxelSizeMeters - 0.5f;
-        float gridZ = (voxelZ + 0.5f) * SparseVoxelField.VoxelSizeMeters - 0.5f;
-
-        int rawX0 = (int)MathF.Floor(gridX);
-        int rawZ0 = (int)MathF.Floor(gridZ);
-        float tx = gridX - rawX0;
-        float tz = gridZ - rawZ0;
-
-        int x0 = Math.Clamp(rawX0, 0, MaxTileX);
-        int x1 = Math.Clamp(rawX0 + 1, 0, MaxTileX);
-        int z0 = Math.Clamp(rawZ0, 0, MaxTileY);
-        int z1 = Math.Clamp(rawZ0 + 1, 0, MaxTileY);
-
-        float h00 = Volatile.Read(ref _surfaceHeights[GetColumnIndex(x0, z0)]);
-        float h10 = Volatile.Read(ref _surfaceHeights[GetColumnIndex(x1, z0)]);
-        float h01 = Volatile.Read(ref _surfaceHeights[GetColumnIndex(x0, z1)]);
-        float h11 = Volatile.Read(ref _surfaceHeights[GetColumnIndex(x1, z1)]);
-
-        float row0 = h00 + (h10 - h00) * tx;
-        float row1 = h01 + (h11 - h01) * tx;
-        float height = row0 + (row1 - row0) * tz;
-
-        float derivativeTileX =
-            (h10 - h00) * (1f - tz) +
-            (h11 - h01) * tz;
-        float derivativeTileZ =
-            (h01 - h00) * (1f - tx) +
-            (h11 - h10) * tx;
-
-        // One voxel step and one height anchor both span 1 m.
-        slopeX = derivativeTileX * SparseVoxelField.VoxelSizeMeters;
-        slopeZ = derivativeTileZ * SparseVoxelField.VoxelSizeMeters;
-
-        return height;
-    }
 
     private void OnVoxelFieldChanged(SparseVoxelField.VoxelBounds bounds)
     {
@@ -2039,26 +1743,6 @@ public sealed class WorldMap
         {
             _voxelBaseSamplerLock.ExitWriteLock();
         }
-    }
-
-    private void WriteSurfaceHeights(
-        int startIndex,
-        int count,
-        ushort value)
-    {
-        int end = startIndex + count;
-        for (int index = startIndex; index < end; index++)
-            Volatile.Write(ref _surfaceHeights[index], value);
-    }
-
-    private void WriteColumnMaterials(
-        int startIndex,
-        int count,
-        ushort value)
-    {
-        int end = startIndex + count;
-        for (int index = startIndex; index < end; index++)
-            Volatile.Write(ref _columnMaterialIds[index], value);
     }
 
     private void WriteSimpleFillFlags(
