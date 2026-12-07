@@ -306,7 +306,7 @@ internal static class Program
     private static (bool Passed, string Detail) TestDensityCapture()
     {
         SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 8);
-        using TerrainBuildInput input = new(field, 1, 1, 1, step: 1,
+        using TerrainBuildInput input = new(field, 1, 0, 1, step: 1,
             cellsPerAxis: SparseVoxelField.SpatialMacroSize);
         input.CaptureAll();
 
