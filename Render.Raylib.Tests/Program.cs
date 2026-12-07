@@ -463,16 +463,16 @@ internal static class Program
                 return (
                     passed,
                     $"sameRegion=32m^3 " +
-                    $"1m samples={fineInput.TotalSamples} capture={fineCaptureMs:0.000}ms "
+                    $"1m samples={fineInput.TotalSamples} capture={fineCaptureMs:0.000}ms " +
                     $"mesh={fineMeshMs:0.000}ms vertices={CountVertices(fineMeshes)} " +
                     $"triangles={CountTriangles(fineMeshes)} payload={finePayloadBytes / 1048576d:0.000}MiB " +
                     $"capacity={fineCapacityBytes / 1048576d:0.000}MiB " +
-                    $"2m samples={coarseInput.TotalSamples} capture={coarseCaptureMs:0.000}ms "
+                    $"2m samples={coarseInput.TotalSamples} capture={coarseCaptureMs:0.000}ms " +
                     $"mesh={coarseMeshMs:0.000}ms vertices={CountVertices(coarseMeshes)} " +
                     $"triangles={CountTriangles(coarseMeshes)} payload={coarsePayloadBytes / 1048576d:0.000}MiB " +
                     $"capacity={coarseCapacityBytes / 1048576d:0.000}MiB " +
                     $"sampleReduction={sampleReduction:P1} meshPayloadReduction={payloadReduction:P1} " +
-                    $"broadTunnel=1m:{fineTunnelPresent}/2m:{coarseTunnelPresent} "
+                    $"broadTunnel=1m:{fineTunnelPresent}/2m:{coarseTunnelPresent} " +
                     $"thinFeature=1m:{thinFeatureDetectedAt1m}/2m-lost:{thinFeatureLostAt2m}" +
                     $" featureMatrixPass={featureMatrixPassed}{featureMatrix}");
             }
