@@ -10,7 +10,7 @@ public static class WorldMapVerticalSpaceSelfTest
         const int x = 24;
         const int y = 24;
 
-        map.SetSolidHeight(x, y, 400, materialId: 1);
+        map.SetSolidHeight(x, y, 40, materialId: 1);
         map.ClearVoxelRange(x, y, startLayer: 20, endLayerExclusive: 30);
 
         return map.GetMaterialId(x, y, 25) == 0 &&

@@ -503,12 +503,12 @@ public static class RaylibTerrainViewer
                                     Vector3 maximum = Vector3.Max(voxelStrokeStart, hitPosition);
                                     minimum.Z -= voxelBrushRadiusMeters;
                                     maximum.Z += voxelBrushRadiusMeters;
-                                    if (maximum.X - minimum.X < 0.2f)
+                                    if (maximum.X - minimum.X < SparseVoxelField.VoxelSizeMeters)
                                     {
                                         minimum.X -= voxelBrushRadiusMeters;
                                         maximum.X += voxelBrushRadiusMeters;
                 }
-                                    if (maximum.Y - minimum.Y < 0.2f)
+                                    if (maximum.Y - minimum.Y < SparseVoxelField.VoxelSizeMeters)
                                     {
                                         minimum.Y -= voxelBrushRadiusMeters;
                                         maximum.Y += voxelBrushRadiusMeters;
@@ -732,7 +732,7 @@ public static class RaylibTerrainViewer
         string root = string.IsNullOrWhiteSpace(localData)
             ? AppContext.BaseDirectory
             : localData;
-        return Path.Combine(root, "RimClone", "voxel-terrain-20cm.rvx");
+        return Path.Combine(root, "RimClone", "voxel-terrain-1m.rvx");
     }
 
     private static void LogDetachedFragments(int detachedCount)

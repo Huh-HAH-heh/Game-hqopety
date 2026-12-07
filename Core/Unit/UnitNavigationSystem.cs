@@ -28,7 +28,7 @@ public enum UnitNavigationStatus : byte
 /// </summary>
 public sealed class UnitNavigationSystem
 {
-    public const int NavigationCellsPerMeter = 2;
+    public const int NavigationCellsPerMeter = 1;
     public const float NavigationCellSize = 1f / NavigationCellsPerMeter;
 
     private const float MaxStepHeight = 1.5f;

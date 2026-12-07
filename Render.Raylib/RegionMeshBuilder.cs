@@ -35,7 +35,7 @@ internal static class RegionMeshBuilder
 {
     private const int SubChunksPerAxis = 2;
     private const int MaximumQuadsPerMesh = 15_000;
-    private const float UnitsPerMeter = 0.1f;
+    private const float MetersPerLayer = SparseVoxelField.VoxelSizeMeters * WorldMap.LayerHeightUnits;
 
 
     private const int CutHatchLinesPerPatch = 4;
@@ -222,8 +222,8 @@ internal static class RegionMeshBuilder
             bool airBelow = rangeIndex > 0 &&
                 ranges[rangeIndex - 1].State == WorldMap.StateEmpty;
 
-            float bottom = visibleStart * UnitsPerMeter;
-            float top = visibleEnd * UnitsPerMeter;
+            float bottom = visibleStart * MetersPerLayer;
+            float top = visibleEnd * MetersPerLayer;
 
             if (airAbove)
             {
@@ -415,8 +415,8 @@ internal static class RegionMeshBuilder
         int side,
         TerrainPalette palette)
     {
-        float bottom = startLayer * UnitsPerMeter;
-        float top = endLayer * UnitsPerMeter;
+        float bottom = startLayer * MetersPerLayer;
+        float top = endLayer * MetersPerLayer;
         Color wallColor = palette.GetCliffColor(materialId);
 
         Vector3 a;

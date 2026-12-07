@@ -129,7 +129,9 @@ internal static class Program
         bool navigationIsDerived =
             VoxelNavigationSystem.CellsPerMeter == 1 &&
             MathF.Abs(VoxelNavigationSystem.CellSizeMeters - 1f) < 0.000001f &&
-            MathF.Abs(VoxelNavigationSystem.SourceSamplesPerCell - 1f) < 0.000001f;
+            MathF.Abs(VoxelNavigationSystem.SourceSamplesPerCell - 1f) < 0.000001f &&
+            UnitNavigationSystem.NavigationCellsPerMeter == 1 &&
+            MathF.Abs(UnitNavigationSystem.NavigationCellSize - 1f) < 0.000001f;
 
         return (
             pitchMatches && worldDimensionsMatch && rendererMatchesSource && navigationIsDerived,
