@@ -305,7 +305,7 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestDensityCapture()
     {
-        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 40);
+        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 8);
         using TerrainBuildInput input = new(field, 1, 1, 1, step: 1,
             cellsPerAxis: SparseVoxelField.SpatialMacroSize);
         input.CaptureAll();
@@ -1062,9 +1062,9 @@ internal static class Program
     private static (bool Passed, string Detail) TestSparseEditBrickExport()
     {
         WorldMap world = new(regionsX: 1, regionsY: 1, layerCount: 24);
-        Vector3 center = new(3.2f, 1.2f, 1.0f);
-        world.AddVoxelSphere(center, 0.35f, materialId: 1);
-        world.PaintVoxelSphere(center, 0.20f, materialId: 2);
+        Vector3 center = new(16f, 1.5f, 1.5f);
+        world.AddVoxelSphere(center, 1.2f, materialId: 1);
+        world.PaintVoxelSphere(center, 0.8f, materialId: 2);
 
         long version = world.Voxels.Version;
         int storageCount = world.Voxels.EditedChunkStorageCount;
@@ -1850,7 +1850,7 @@ internal static class Program
     private static (bool Passed, string Detail) TestSharedHalo()
     {
         const int cells = SparseVoxelField.SpatialMacroSize;
-        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 40);
+        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 8);
         using TerrainBuildInput center = new(field, 1, 1, 1, step: 1, cellsPerAxis: cells);
         using TerrainBuildInput xNeighbor = new(field, 2, 1, 1, step: 1, cellsPerAxis: cells);
         using TerrainBuildInput yNeighbor = new(field, 1, 2, 1, step: 1, cellsPerAxis: cells);
@@ -1912,7 +1912,7 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestFlatSurface()
     {
-        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 40);
+        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 8);
         using TerrainBuildInput input = new(field, 1, 1, 1, step: 1, cellsPerAxis: 32);
         input.CaptureAll();
         SurfacePacket[] meshes = TerrainSurfaceMesher.BuildSurfaceData(input);
@@ -1936,7 +1936,7 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestNaiveFlatSurface()
     {
-        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 40);
+        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 8);
         using VoxelChunkBuildInput input = Capture(field, 1, 1, 1, 32);
         VoxelMeshData[] meshes = VoxelChunkMesher.BuildNaiveSurfaceData(
             input,
@@ -2012,9 +2012,9 @@ internal static class Program
                 meshes, out Vector3 minimum, out Vector3 maximum) &&
                 maximum.X - minimum.X > 2f &&
                 maximum.Y - minimum.Y > 2f &&
-                maximum.Z - minimum.Z > 0.4f &&
-                minimum.Y < 0.6f &&
-                maximum.Y > 3.0f;
+                maximum.Z - minimum.Z > 2.5f &&
+                minimum.Y < 2.5f &&
+                maximum.Y > 15.0f;
 
             bool passed = openingIsAir && pillarIsSolid && lintelIsSolid &&
                 hasThreeDimensionalExtent && validGeometry &&
@@ -2549,7 +2549,7 @@ internal static class Program
     {
         const float cutHeightMeters = 5f;
         const float terrainHeightMeters = 8f;
-        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 40);
+        SyntheticDensityField field = new(256, 256, 256, surfaceHeight: 8);
 
         using TerrainBuildInput input = new(field, 1, 1, 1, step: 1, cellsPerAxis: 32);
         input.CaptureAll();
@@ -2572,10 +2572,10 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestCutSurfaceGeometry()
     {
-        const int cutLayer = 25;
+        const int cutLayer = 5;
         SyntheticDensityField field = new(
             256, 256, 256,
-            surfaceHeight: 40,
+            surfaceHeight: 8,
             sectionTunnel: true);
         SurfacePacket[] meshes = TerrainSurfaceMesher.BuildCutSurfaceData(
             field, cutLayer, step: 2);
@@ -2606,7 +2606,7 @@ internal static class Program
 
         try
         {
-            const float expectedX = 5.025f;
+            const float expectedX = 25.125f;
             bool interpolated = false;
             foreach (SurfacePacket mesh in meshes)
             foreach (Vector3 vertex in mesh.Vertices)
@@ -2714,7 +2714,7 @@ internal static class Program
         try
         {
             bool hasInteriorSurface = CountVertices(meshes) > 0 &&
-                HasVertexNear(meshes, new Vector3(9.0f, 9.0f, 9.0f), 0.8f);
+                HasVertexNear(meshes, new Vector3(45f, 45f, 45f), 0.8f);
             return (
                 input.HasPotentialSurface && hasInteriorSurface,
                 $"potential={input.HasPotentialSurface} vertices={CountVertices(meshes)} tunnelWall={hasInteriorSurface}");
@@ -3137,9 +3137,9 @@ internal static class Program
                 return 1f;
 
             if (_sectionTunnel &&
-                x >= 45 && x < 49 &&
-                y >= 21 && y < 29 &&
-                z >= 45 && z < 49)
+                x >= 9 && x < 13 &&
+                y >= 4 && y < 6 &&
+                z >= 9 && z < 13)
                 return -1f;
 
             return _surfaceHeight - (y + 0.5f);
