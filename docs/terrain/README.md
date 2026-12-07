@@ -22,7 +22,7 @@ Terrain source and render-data work is being implemented on `feature/terrain-sou
 
 ## Current implementation versus target
 
-The active `SparseVoxelField` uses a 1 m isotropic lattice (one sample per metre on X/Y/Z). The base surface source, vertical layers, voxel edits and default meshing input share this pitch. The default terrain height remains 50 m (50 vertical cells). No 10 cm or 20 cm sub-grid is part of the authoritative source.
+The active `SparseVoxelField` uses a 1 m isotropic lattice (one sample per metre on X/Y/Z). The base surface source, vertical layers, voxel edits, navigation cells and default meshing input share this pitch. The default terrain height remains 50 m (50 vertical cells). No 10 cm or 20 cm sub-grid is part of the authoritative source.
 
 The intended target architecture uses a fixed 1 m authoritative source pitch; Surface Nets uses one source-cell step by default. Interpolated triangle intersections may lie between sample centres, but this does not add sub-metre source data.
 

@@ -13,7 +13,7 @@ namespace Core.Unit;
 /// </summary>
 public sealed class VoxelNavigationSystem
 {
-    public const int CellsPerMeter = 2;
+    public const int CellsPerMeter = 1;
     public const float SourceSamplesPerCell = (float)SparseVoxelField.SamplesPerMeter / CellsPerMeter;
     public const float CellSizeMeters = 1f / CellsPerMeter;
 

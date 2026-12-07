@@ -25,7 +25,7 @@ internal static class Program
             string.Equals(arg, "--column-index-only", StringComparison.Ordinal)))
         {
             Run("Adjacent spatial cells share cardinal and diagonal halo samples", TestSharedHalo, ref failures);
-            Run("6.4 m spatial index groups vertical edits and captures local snapshots", TestSpatialCellIndex, ref failures);
+            Run("32 m spatial index groups vertical edits and captures local snapshots", TestSpatialCellIndex, ref failures);
             Console.WriteLine();
             Console.WriteLine($"COLUMN INDEX RESULT: {(failures == 0 ? "PASS" : "FAIL")} | failed={failures}");
             return failures == 0 ? 0 : 1;
@@ -35,13 +35,13 @@ internal static class Program
             string.Equals(arg, "--resolution-contract-only", StringComparison.Ordinal)))
         {
             Run("World, render, storage and navigation resolutions are consistent", TestNativeResolutionContract, ref failures);
-            Run("Voxel save stores the 20 cm pitch and rejects legacy 10 cm edits", TestVoxelSavePitch, ref failures);
-            Run("Chunk input captures all 20 cm samples with a one-sample halo", TestDensityCapture, ref failures);
-            Run("GPU base-field formula matches the authoritative 20 cm density samples", TestBaseDensityParity, ref failures);
+            Run("Voxel save stores the 1 m pitch and rejects legacy 10/20 cm edits", TestVoxelSavePitch, ref failures);
+            Run("Chunk input captures all 1 m samples with a one-sample halo", TestDensityCapture, ref failures);
+            Run("GPU base-field formula matches the authoritative 1 m density samples", TestBaseDensityParity, ref failures);
             Run("Detached fragments use native source sampling and preserve 16-bit materials", TestDetachedFragmentMeshing, ref failures);
             Run("Surface Nets assigns the native shared chunk boundary once", TestChunkBoundarySurface, ref failures);
             Run("Adjacent spatial cells share cardinal and diagonal halo samples", TestSharedHalo, ref failures);
-            Run("6.4 m spatial index groups vertical edits and captures local snapshots", TestSpatialCellIndex, ref failures);
+            Run("32 m spatial index groups vertical edits and captures local snapshots", TestSpatialCellIndex, ref failures);
             Run("Source-resolution comparison retains thin feature checks", TestSourceResolutionComparison, ref failures);
             Console.WriteLine();
             Console.WriteLine($"RESOLUTION CONTRACT RESULT: {(failures == 0 ? "PASS" : "FAIL")} | failed={failures}");
@@ -49,7 +49,7 @@ internal static class Program
         }
 
         Run("World, render, storage and navigation resolutions are consistent", TestNativeResolutionContract, ref failures);
-        Run("Voxel save stores the 20 cm pitch and rejects legacy 10 cm edits", TestVoxelSavePitch, ref failures);
+        Run("Voxel save stores the 1 m pitch and rejects legacy 10/20 cm edits", TestVoxelSavePitch, ref failures);
         Run("Detached fragments use native source sampling and preserve 16-bit materials", TestDetachedFragmentMeshing, ref failures);
         Run("Chunk input captures a flat 35^3 density window", TestDensityCapture, ref failures);
         Run("Base surface snapshot copies exact height and material anchors", TestBaseSurfaceCopy, ref failures);
@@ -59,10 +59,10 @@ internal static class Program
         Run("GPU surface hash changes when only MaterialId or flags change", TestSurfaceHashIncludesTriangleMetadata, ref failures);
         Run("Sparse edit bricks export exact values and presence masks", TestSparseEditBrickExport, ref failures);
         Run("Packed sparse edit atlas round-trips overrides and hash slots", TestPackedSparseEditAtlas, ref failures);
-        Run("GPU base-field formula matches the authoritative 20 cm density samples", TestBaseDensityParity, ref failures);
+        Run("GPU base-field formula matches the authoritative 1 m density samples", TestBaseDensityParity, ref failures);
         Run("Adjacent chunks sample the same shared halo plane, including diagonals", TestSharedHalo, ref failures);
-        Run("6.4 m spatial index groups vertical edit bands and snapshots locally", TestSpatialCellIndex, ref failures);
-        Run("20 cm and 40 cm source grids compare geometry cost and feature loss", TestSourceResolutionComparison, ref failures);
+        Run("32 m spatial index groups vertical edit bands and snapshots locally", TestSpatialCellIndex, ref failures);
+        Run("1 m and 2 m extraction steps compare geometry cost and feature loss", TestSourceResolutionComparison, ref failures);
         Run("Flat procedural density produces a continuous horizontal surface", TestFlatSurface, ref failures);
         Run("Legacy naive-face baseline emits only exposed cubes", TestNaiveFlatSurface, ref failures);
         Run("Arbitrary arch field preserves its opening and 3D geometry", TestArbitraryArchSurface, ref failures);
@@ -105,11 +105,11 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestNativeResolutionContract()
     {
-        WorldMap world = new(regionsX: 1, regionsY: 1, layerCount: 20);
+        WorldMap world = new(regionsX: 1, regionsY: 1);
 
         bool pitchMatches =
-            SparseVoxelField.SamplesPerMeter == 5 &&
-            MathF.Abs(SparseVoxelField.VoxelSizeMeters - 0.2f) < 0.000001f &&
+            SparseVoxelField.SamplesPerMeter == 1 &&
+            MathF.Abs(SparseVoxelField.VoxelSizeMeters - 1f) < 0.000001f &&
             WorldMap.HeightUnitsPerMeter == SparseVoxelField.SamplesPerMeter &&
             WorldMap.LayerHeightUnits == 1 &&
             MathF.Abs(WorldMap.DefaultTerrainLayerCount * SparseVoxelField.VoxelSizeMeters - 50f) < 0.0001f;
@@ -117,7 +117,8 @@ internal static class Program
         bool worldDimensionsMatch =
             world.Voxels.Width == world.TileWidth * SparseVoxelField.SamplesPerMeter &&
             world.Voxels.Depth == world.TileHeight * SparseVoxelField.SamplesPerMeter &&
-            world.Voxels.Height == world.LayerCount;
+            world.Voxels.Height == world.LayerCount &&
+            world.LayerCount == WorldMap.DefaultTerrainLayerCount;
 
         bool rendererMatchesSource =
             VoxelTerrainRenderer.FixedRenderStep == 1 &&
@@ -126,10 +127,9 @@ internal static class Program
                 SparseVoxelField.SpatialMacroSize;
 
         bool navigationIsDerived =
-            VoxelNavigationSystem.CellsPerMeter == 2 &&
-            MathF.Abs(VoxelNavigationSystem.CellSizeMeters - 0.5f) < 0.000001f &&
-            MathF.Abs(VoxelNavigationSystem.CellSizeMeters / SparseVoxelField.VoxelSizeMeters - 2.5f) < 0.000001f &&
-            MathF.Abs(VoxelNavigationSystem.SourceSamplesPerCell - 2.5f) < 0.000001f;
+            VoxelNavigationSystem.CellsPerMeter == 1 &&
+            MathF.Abs(VoxelNavigationSystem.CellSizeMeters - 1f) < 0.000001f &&
+            MathF.Abs(VoxelNavigationSystem.SourceSamplesPerCell - 1f) < 0.000001f;
 
         return (
             pitchMatches && worldDimensionsMatch && rendererMatchesSource && navigationIsDerived,
@@ -148,7 +148,7 @@ internal static class Program
             static (_, _, _) => (ushort)1);
 
         SparseVoxelField source = CreateField();
-        source.CarveSphere(new Vector3(1f, 1f, 1f), 0.6f);
+        source.CarveSphere(new Vector3(5.5f, 5.5f, 5.5f), 0.6f);
 
         using MemoryStream save = new();
         source.SaveEdits(save, 0UL);
@@ -196,10 +196,35 @@ internal static class Program
             rejectedLegacy = exception.Message.Contains("10 samples/m", StringComparison.Ordinal);
         }
 
-        bool passed = version == 4 && samplesPerMeter == 5 && roundTrip && rejectedLegacy;
+        using MemoryStream previousPitchSave = new();
+        using (GZipStream gzip = new(previousPitchSave, CompressionLevel.Optimal, leaveOpen: true))
+        using (BinaryWriter writer = new(gzip))
+        {
+            writer.Write(0x31585652);
+            writer.Write(4);
+            writer.Write(32);
+            writer.Write(32);
+            writer.Write(32);
+            writer.Write(5);
+        }
+
+        previousPitchSave.Position = 0;
+        bool rejectedLegacy20Cm = false;
+        try
+        {
+            CreateField().LoadEdits(previousPitchSave);
+        }
+        catch (InvalidDataException exception)
+        {
+            rejectedLegacy20Cm = exception.Message.Contains("5 samples/m", StringComparison.Ordinal);
+        }
+
+        bool passed = version == 5 && samplesPerMeter == 1 && roundTrip &&
+            rejectedLegacy && rejectedLegacy20Cm;
         return (
             passed,
-            $"format={version} samplesPerMeter={samplesPerMeter} roundTrip={roundTrip} legacy10cmRejected={rejectedLegacy}");
+            $"format={version} samplesPerMeter={samplesPerMeter} roundTrip={roundTrip} " +
+            $"legacy10cmRejected={rejectedLegacy} legacy20cmRejected={rejectedLegacy20Cm}");
     }
 
     private static (bool Passed, string Detail) TestDetachedFragmentMeshing()
@@ -298,8 +323,8 @@ internal static class Program
 
     private static (bool Passed, string Detail) TestSourceResolutionComparison()
     {
-        // Both builds cover the same physical 6.4 m cube from the 20 cm source.
-        // Step=1 is authoritative; Step=2 is the 40 cm cost/feature-loss control.
+        // Both builds cover the same physical 32 m cube from the 1 m source.
+        // Step=1 is native; Step=2 is a deliberate 2 m coarse extraction control.
         SyntheticDensityField broadField = new(
             256, 256, 256,
             solidAll: true,
@@ -344,7 +369,7 @@ internal static class Program
             bool fineTunnelPresent = fineInput.HasPotentialSurface && CountTriangles(fineMeshes) > 0;
             bool coarseTunnelPresent = coarseInput.HasPotentialSurface && CountTriangles(coarseMeshes) > 0;
 
-            // One 20 cm source cell of air, deliberately placed between 40 cm samples.
+            // One 1 m source cell of air, deliberately placed between 2 m samples.
             DelegateDensityField thinFeatureField = new(
                 256, 256, 256,
                 static (x, y, z) =>
@@ -364,9 +389,9 @@ internal static class Program
             SurfacePacket[] thinCoarseMeshes = TerrainSurfaceMesher.BuildSurfaceData(thinCoarseInput);
             try
             {
-                bool thinFeatureDetectedAt20cm =
+                bool thinFeatureDetectedAt1m =
                     thinFineInput.HasPotentialSurface && CountTriangles(thinFineMeshes) > 0;
-                bool thinFeatureLostAt40cm =
+                bool thinFeatureLostAt2m =
                     !thinCoarseInput.HasPotentialSurface && thinCoarseMeshes.Length == 0;
 
                 string featureMatrix = string.Empty;
@@ -398,20 +423,20 @@ internal static class Program
                     SurfacePacket[] tunnelCoarseMeshes = TerrainSurfaceMesher.BuildSurfaceData(tunnelCoarseInput);
                     try
                     {
-                        bool detectedAt20cm =
+                        bool detectedAt1m =
                             tunnelFineInput.HasPotentialSurface && CountTriangles(tunnelFineMeshes) > 0;
-                        bool detectedAt40cm =
+                        bool detectedAt2m =
                             tunnelCoarseInput.HasPotentialSurface && CountTriangles(tunnelCoarseMeshes) > 0;
                         bool expectedFine = true;
                         bool expectedCoarse = widthCells >= 2 || phase == 0;
                         bool casePassed =
-                            detectedAt20cm == expectedFine &&
-                            detectedAt40cm == expectedCoarse;
+                            detectedAt1m == expectedFine &&
+                            detectedAt2m == expectedCoarse;
 
                         featureMatrixPassed &= casePassed;
                         featureMatrix +=
-                            $" w={widthCells * 0.2f:0.0}m/phase{phase}:" +
-                            $"20cm={detectedAt20cm},40cm={detectedAt40cm}";
+                            $" w={widthCells}m/phase{phase}:" +
+                            $"1m={detectedAt1m},2m={detectedAt2m}";
                     }
                     finally
                     {
@@ -424,7 +449,7 @@ internal static class Program
                     fineInput.TotalSamples == 42_875 &&
                     coarseInput.TotalSamples == 6_859 &&
                     fineTunnelPresent && coarseTunnelPresent &&
-                    thinFeatureDetectedAt20cm && thinFeatureLostAt40cm &&
+                    thinFeatureDetectedAt1m && thinFeatureLostAt2m &&
                     featureMatrixPassed &&
                     ValidateSurfacePackets(fineMeshes, out int fineInvalidIndices, out int fineInvalidNormals) &&
                     ValidateSurfacePackets(coarseMeshes, out int coarseInvalidIndices, out int coarseInvalidNormals) &&
@@ -437,18 +462,18 @@ internal static class Program
 
                 return (
                     passed,
-                    $"sameRegion=6.4m^3 " +
-                    $"20cm samples={fineInput.TotalSamples} capture={fineCaptureMs:0.000}ms " +
+                    $"sameRegion=32m^3 "
+                    $"1m samples={fineInput.TotalSamples} capture={fineCaptureMs:0.000}ms "
                     $"mesh={fineMeshMs:0.000}ms vertices={CountVertices(fineMeshes)} " +
                     $"triangles={CountTriangles(fineMeshes)} payload={finePayloadBytes / 1048576d:0.000}MiB " +
                     $"capacity={fineCapacityBytes / 1048576d:0.000}MiB " +
-                    $"40cm samples={coarseInput.TotalSamples} capture={coarseCaptureMs:0.000}ms " +
+                    $"2m samples={coarseInput.TotalSamples} capture={coarseCaptureMs:0.000}ms "
                     $"mesh={coarseMeshMs:0.000}ms vertices={CountVertices(coarseMeshes)} " +
                     $"triangles={CountTriangles(coarseMeshes)} payload={coarsePayloadBytes / 1048576d:0.000}MiB " +
                     $"capacity={coarseCapacityBytes / 1048576d:0.000}MiB " +
                     $"sampleReduction={sampleReduction:P1} meshPayloadReduction={payloadReduction:P1} " +
-                    $"broadTunnel=20cm:{fineTunnelPresent}/40cm:{coarseTunnelPresent} " +
-                    $"thinFeature=20cm:{thinFeatureDetectedAt20cm}/40cm-lost:{thinFeatureLostAt40cm}" +
+                    $"broadTunnel=1m:{fineTunnelPresent}/2m:{coarseTunnelPresent} "
+                    $"thinFeature=1m:{thinFeatureDetectedAt1m}/2m-lost:{thinFeatureLostAt2m}" +
                     $" featureMatrixPass={featureMatrixPassed}{featureMatrix}");
             }
             finally
@@ -1366,8 +1391,8 @@ internal static class Program
                 worldX, worldY, worldZ);
 
             // Compare the continuous trilinear field at the exact same world position.
-            // Multiplying a 20 cm centre by 5 samples/m can round a few ulps either
-            // side of the integer lattice coordinate, especially at the far edge.
+            // Multiplying a one-metre cell centre by one sample/m can round a few ulps
+            // either side of the integer lattice coordinate, especially at the far edge.
             float sourceDensity = world.Voxels.SampleDensity(
                 worldX * SparseVoxelField.SamplesPerMeter - 0.5f,
                 worldY * SparseVoxelField.SamplesPerMeter - 0.5f,
@@ -1850,7 +1875,7 @@ internal static class Program
 
         int mismatches = xMismatches + yMismatches + zMismatches + diagonalMismatches;
         return (mismatches == 0,
-            $"20cm halo mismatches X={xMismatches} Y={yMismatches} Z={zMismatches} diagonal={diagonalMismatches}");
+            $"1m halo mismatches X={xMismatches} Y={yMismatches} Z={zMismatches} diagonal={diagonalMismatches}");
     }
 
     private static (bool Passed, string Detail) TestSpatialCellIndex()

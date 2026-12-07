@@ -3320,7 +3320,7 @@ public sealed class SparseVoxelField : IVoxelFieldSource
                     changedMaxZ = Math.Max(changedMaxZ, z + 1);
                 }
 
-                if (solidSamples >= minimumCoarseCells && massKg > 0f)
+                if (solidSamples >= minimumComponentCells && massKg > 0f)
                 {
                     fragments.Add(new VoxelFragmentSnapshot(
                         density,

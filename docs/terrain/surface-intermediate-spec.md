@@ -164,42 +164,36 @@ Dynamic visibility states (fog of war, camera occlusion, temporary fade) should 
 
 
 
-## 7. Authoritative source resolution — under decision
+## 7. Authoritative source resolution — standardized at 1 m
 
-**User direction:** consider reducing precision in the authoritative terrain data itself, rather than storing a 10 cm field and only simplifying the derived surface.
+**Decision:** every authoritative terrain source cell is exactly 1 m × 1 m × 1 m. There is one source sample per metre on X, Y and Z. No 10 cm, 20 cm or 50 cm source/navigation grid remains in the active terrain contract.
 
-**Candidate for the first implementation:** isotropic 20 cm spacing on X/Y/Z.
+### Required implementation values
 
-For the same physical world volume, changing from 10 cm to 20 cm spacing produces 1/8 as many 3D cells/samples:
-- X/Z: 23040 -> 11520 samples for 2304 m.
-- Y: 500 -> 250 samples for 50 m.
-- Theoretical lattice count: approximately 265.4 billion -> 33.2 billion.
-- A 16³ storage brick would span 3.2 m per side instead of 1.6 m.
+- `SparseVoxelField.SamplesPerMeter = 1` and `VoxelSizeMeters = 1`.
+- `WorldMap.HeightUnitsPerMeter = 1`, with one vertical layer representing one metre.
+- The default world height remains 50 m and therefore contains 50 vertical cells, not 250 or 500.
+- The generated base height field has one X/Z anchor per metre and is quantized in whole metres.
+- `VoxelNavigationSystem` uses one navigation cell per metre, aligned with the source grid.
+- The active Raylib renderer uses `FixedRenderStep = 1`: one source cell per render cell. Larger meshing steps are deliberate coarse extraction modes, not the default world resolution.
+- A 16³ sparse storage brick covers 16 m × 16 m × 16 m. Chunk-local coordinates remain integer source-cell coordinates.
+- Surface intersections and interpolated triangle vertices may lie at fractional metre positions. Interpolation locates the zero crossing between 1 m samples; it does not create a finer authoritative lattice.
 
-These are coordinate-space counts, not a proposal to allocate a dense array. The sparse procedural/edit storage remains sparse; the reduction applies to edited/captured sample counts and work over equal physical volumes.
+### Physical feature limits
 
-**Expected trade-off:** features only one or two cells thick become unreliable. At 20 cm, thin walls, narrow tunnels and small protrusions around 0.2–0.4 m may disappear, change shape or become unstable depending on their alignment to the grid. A safer minimum feature size may need to be around 0.4–0.6 m; tests must establish the actual limit.
+A one-metre source pitch cannot faithfully encode arbitrary features thinner than one cell. Features close to one metre are phase-sensitive; robust openings and walls need multiple cells of thickness. This is an explicit limitation of the chosen source resolution, not something to hide with finer collision/navigation data. Geometry generation, queries and gameplay must agree on the same limitation.
 
-### Existing implementation coupling
+### Save compatibility
 
-The current code is not resolution-agnostic:
-- `SparseVoxelField.VoxelSizeMeters` is a hard-coded 0.1 m constant.
-- Cell-to-world conversion, CSG brushes, ray queries, surface queries and collision/support queries repeatedly use this constant.
-- `WorldMap` compatibility APIs describe vertical layers in 0.1 m increments and translate them into the 0.1 m voxel lattice.
-- Storage uses 16³ bricks; changing the spacing also changes each brick's physical dimensions.
-- The current save header stores format version, dimensions and world signature, but does not explicitly serialize the physical voxel spacing. The current loader accepts formats 2 and 3. Simply changing 0.1 to 0.2 would risk interpreting old saves with the wrong physical scale.
-- The active Raylib renderer currently fixes `MinimumDetailStep=4` and `FixedRenderStep=4`. With 0.1 m source cells this is a 0.4 m render sampling pitch. If source cells become 0.2 m and the renderer step remains 4, the physical render pitch becomes 0.8 m. To preserve the current 0.4 m render pitch, the corresponding renderer step must become 2.
-- The 10 cm versus 20 cm comparison deliberately uses step 1 versus step 2 on the 10 cm reference field. It measures native feature preservation and full-resolution extraction cost; it is not a benchmark of the active fixed-step-4 renderer. Historical CI timings cannot be extrapolated to the active renderer.
+Save format 5 writes the source pitch explicitly as samples per metre. Older formats are parsed only far enough to identify their pitch; 10-sample/m and 5-sample/m saves are rejected with a clear incompatibility error. There is no silent coordinate reinterpretation or implicit resampling. A dedicated migration can be designed later if old edited worlds must be retained.
 
-Therefore, do not change the constant in isolation. A resolution change requires:
-1. an explicit authoritative voxel-spacing definition used consistently by storage, generation, edits, queries, physics/support and meshing;
-2. a decision whether legacy gameplay vertical layers remain 0.1 m or are also moved to the new terrain spacing;
-3. a new save-format version that records the voxel spacing (or an explicit migration rule for old saves);
-4. a render-step remapping rule that preserves the chosen physical render pitch (4 at 10 cm → 2 at 20 cm for a 0.4 m render pitch);
-5. tests for CSG dimensions, ray hits, character support, navigation surfaces, cave/tunnel minimum size and save/load coordinate parity;
-6. a second renderer benchmark using the actual render pitch and page size after a real 20 cm storage prototype exists.
+### Validation rules
 
-**Status:** 20 cm remains a candidate, not approved. The active storage is still 10 cm. The neutral 10/20 cm test is migrated to the active Surface Nets builder and is pending local execution. Do not modify the source-grid constant or save format until the feature matrix and migration path are reviewed.
+1. World bounds and default height remain 2304 m × 2304 m × 50 m for the standard 12 × 12 region map.
+2. Storage, generation, volume edits, CSG brushes, ray queries, terrain sampling, navigation and the default mesher all use 1 m cells.
+3. Default meshing captures every native source cell (`Step=1`). Coarser steps are diagnostic/explicit quality modes only and may lose features.
+4. Save/load round trips preserve 1 m edit coordinates; previous 10 cm and 20 cm files are rejected rather than mis-scaled.
+5. Tests cover world dimensions, one-metre navigation, chunk halos, material IDs, detached fragments, CSG, ray hits and boundary seams.
 
 ## 8. Architecture risks and failure modes
 
@@ -274,7 +268,7 @@ The following are risks to investigate and design around. They are not proof tha
 
 ### R6. Sampling resolution can erase small features
 
-**Failure mode:** a mesher that samples more coarsely than the authoritative 0.1 m field can miss thin walls, narrow openings, small protrusions or tunnels. This can make the render geometry contradict the stored world.
+**Failure mode:** a mesher that samples more coarsely than the authoritative 1 m field can miss thin walls, narrow openings, small protrusions or tunnels. The default path must therefore use Step=1.
 
 **Mitigation proposals:**
 - State the minimum feature size that must be visible and preserve it in the surface sampling contract.
@@ -282,7 +276,7 @@ The following are risks to investigate and design around. They are not proof tha
 - Do not silently decimate geometry or change sample step based on camera distance.
 - Make render resolution an explicit quality/correctness decision, not an accidental mesher constant.
 
-**Open question:** is exact 0.1 m surface extraction required everywhere, or is a larger fixed render interval acceptable if a minimum visible feature size is specified?
+**Open question:** must default surface extraction stay at Step=1 so it matches the 1 m source, with coarser modes kept explicit and opt-in?
 
 ### R7. What exactly happens when terrain is cut?
 
@@ -295,7 +289,7 @@ A cutaway has two separate visual operations:
 
 An alternative is to intersect the existing 3D surface triangles with the cut plane, join the resulting line segments into closed contours and triangulate those contours. This avoids re-sampling the field but makes contour stitching, page-border joining and holes more complex. It is not the preferred first implementation.
 
-**Performance implication:** moving the cut plane changes only the shader parameter for the main mesh, but the cap is different at each height. Therefore only the cap cache needs a rebuild. To keep interaction responsive, cap builds should be asynchronous, latest-request-wins, revision-checked, and optionally snapped to the source voxel pitch (for example, 20 cm if that spacing is later approved). During fast scrolling, keep the last valid cap or temporarily show an unfilled cut; do not stall the frame waiting for a cap. Cap work can be limited to pages intersecting the active view/section region, but that scope must be chosen consistently to avoid visible cap gaps.
+**Performance implication:** moving the cut plane changes only the shader parameter for the main mesh, but the cap is different at each height. Therefore only the cap cache needs a rebuild. To keep interaction responsive, cap builds should be asynchronous, latest-request-wins, revision-checked, and snapped to the 1 m source voxel pitch. During fast scrolling, keep the last valid cap or temporarily show an unfilled cut; do not stall the frame waiting for a cap. Cap work can be limited to pages intersecting the active view/section region, but that scope must be chosen consistently to avoid visible cap gaps.
 
 **Open questions:**
 - Is an open cut acceptable while moving the control, with the filled cap appearing when ready?
@@ -380,38 +374,26 @@ The first project validates renderer-neutral packets, halo/seam behavior, materi
 
 ## 10. Full implementation plan
 
-**Execution branch:** `feature/terrain-render-data-baseline`. Do not implement this work directly on `main` or overwrite the preserved historical Stride branch. Reuse current Raylib code only after checking it against the new contracts; old renderer paths that violate them can be replaced rather than carried forward.
+**Execution branch:** `feature/terrain-source-resolution`. Do not implement this work directly on `main` or overwrite the preserved historical Stride branch. Reuse current Raylib code only after checking it against the new contracts; old renderer paths that violate them can be replaced rather than carried forward.
 
 **Principle:** implement one working vertical slice at a time. Do not replace storage, mesher, scheduler and GPU allocator in one large change. Each phase must have a buildable commit, focused tests and a stop/go gate.
 
-### Phase 0 — Finish the design contract
+### Phase 0 — Standardize the authoritative source pitch (decision complete)
 
-Before changing runtime code, close the decisions that affect data layout:
-1. Confirm authoritative isotropic voxel pitch (20 cm is the current proposal; the active source is still 10 cm).
-2. Confirm per-triangle `MaterialId` and per-triangle bit flags, or specify a different granularity.
-3. Set the minimum world feature that must survive sampling (thin wall, tunnel diameter, protrusion).
-4. Decide whether section caps are required in the first milestone; decide open-cut behaviour while a cap is being rebuilt and whether cut height snaps to the source grid.
-5. Decide if fog-of-war is surface-only 2D or needs independent underground/floor visibility.
-6. Define whether the surface mesh is also the collision/raycast mesh, and which volume queries remain against the source.
-7. Define save migration behaviour for old 10 cm voxel saves.
-8. Establish target PC and initial latency/memory acceptance targets.
+The source pitch is fixed at 1 m isotropic. The implementation now uses one sample per metre in the sparse field, one-metre base height anchors, one-metre vertical layers and one-metre navigation cells. The standard world remains 2304 m × 2304 m × 50 m.
 
-**Gate:** no ambiguous choice is silently hard-coded into the storage or packet format.
+The old 10 cm and 20 cm experiments are historical comparisons only. They do not define the active source data or default render step.
 
-### Phase 1 — Audit and isolate the authoritative source grid
+### Phase 1 — Validate the one-metre source contract (in progress)
 
-Inspect all uses of the source spacing and logical world coordinates. The current code has hard-coded 10 cm assumptions in `SparseVoxelField`, `WorldMap`, world generation, edits/CSG, ray queries, surface queries, collision/support and save/load.
+1. Build the active Raylib renderer and test harness.
+2. Run the explicit native-resolution contract: 1 m source, navigation and default render step; 50 m default vertical extent; 1 m save pitch.
+3. Verify 1 m save/load round-trip and explicit rejection of older 10 cm/20 cm edit files.
+4. Run chunk halo/seam, material, detached-fragment and source-density parity tests.
+5. Run the complete Raylib CPU geometry suite and build the full game application.
+6. Profile the actual feature scale accepted by a 1 m lattice. Do not claim sub-metre tunnel/wall preservation.
 
-Tasks:
-1. **First CI comparison: PASS.** A headless test builds the same 6.4 m physical region from the current 10 cm field at Step=1 (64³ cells) and Step=2 (32³ cells, equivalent 20 cm sampling). It records capture/mesh time, sample count, vertices, triangles, CPU payload/capacity and verifies a broad tunnel survives while a deliberately one-cell-thin air slot is lost at 20 cm. Initial result: sample count -85.7%, capture 4.665 → 0.400 ms, surface build 78.194 → 5.603 ms, triangles 442 → 114. A second independent CI run reproduced identical geometry counts (223/442 versus 59/114) and measured capture 2.784 → 0.405 ms and meshing 58.713 → 9.371 ms. The expanded 14-case tunnel matrix now detects 0.2–1.0 m square air channels at both tested grid phases; 0.1 m is detected only when aligned to the coarse lattice. This is still synthetic and tests presence/mesh generation, not geometric error or character clearance. No target-PC measurement yet. It does not change authoritative storage or validate save migration. See [source-resolution-comparison.md](performance-results/source-resolution-comparison.md) for methodology, commands, limitations and complete result.
-2. The first expansion is implemented: square tunnel cross-sections 0.1–1.0 m are tested at aligned and half-step-offset Y/Z phases. Next expand to slopes, arches, wall thicknesses/orientations, small openings and deformation brushes. Quantify feature loss, surface triangle count, source capture cost, edit cost and memory.
-2. Introduce one explicit source-grid spacing definition and central coordinate conversion helpers. Avoid scattered literal `0.1f` values.
-3. Keep physical world bounds and gameplay metre coordinates stable while defining how logical vertical layers map to the selected source grid.
-4. If 20 cm is approved, resample procedural base values and edited source data onto the new isotropic lattice. Do not merely divide indices or change one constant.
-4. Add a new save format version that records source pitch and relevant coordinate metadata. Continue to read legacy versions through an explicit 10 cm migration path; reject incompatible world signatures rather than silently mis-scaling edits.
-5. Verify density sign, interpolation, material lookup and world-bound behaviour after resampling.
-
-**Gate:** old saves migrate to the same physical world within the agreed feature tolerance; CSG dimensions, ray hits, support surfaces and world bounds pass deterministic tests.
+**Gate:** all compile/test steps pass, the world remains 2304 m × 2304 m × 50 m, and no active terrain/navigation path silently uses a sub-metre source grid.
 
 ### Phase 2 — Establish a CPU-only surface extraction baseline
 
@@ -572,6 +554,7 @@ After every phase:
 
 | Date | Change |
 |---|---|
+| 2026-12-07 | Superseded the earlier 10 cm/20 cm proposal: standardized active terrain source, vertical layers, navigation and default render sampling to an isotropic 1 m pitch; default world height is 50 m / 50 cells; save format 5 records the pitch and rejects incompatible older edit files. |
 | 2026-12-04 | Created the specification and recorded the initial source-of-truth, renderer-boundary and source-change-only reuse decisions. |
 | 2026-12-04 | Confirmed that material data and flags belong in the intermediate surface representation; geometry can be reused for material-only edits. |
 | 2026-12-04 | Added proposals for shader-based cutaway, separately generated section caps, world-anchored fog-of-war and palette-based material visualization. These proposals are awaiting user decisions. |
