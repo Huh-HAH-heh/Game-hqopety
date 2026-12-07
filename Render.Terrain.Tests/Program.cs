@@ -341,13 +341,13 @@ internal static class Program
                         (positions[i0] + positions[i1] + positions[i2]) / 3f;
                     ushort materialId = materials[triangle];
 
-                    if (center.X < 2.5f)
+                    if (center.X < 14.0f)
                     {
                         Require(materialId == 2,
                             $"Left terrain triangle has MaterialId={materialId}, expected 2.");
                         leftMaterialTriangles++;
                     }
-                    else if (center.X > 4.0f)
+                    else if (center.X > 18.0f)
                     {
                         Require(materialId == 3,
                             $"Right terrain triangle has MaterialId={materialId}, expected 3.");
