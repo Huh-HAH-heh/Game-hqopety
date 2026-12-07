@@ -1769,7 +1769,7 @@ internal static class VoxelChunkMesher
         IVoxelFieldSource field,
         int layer,
         TerrainPalette palette,
-        int step = 4,
+        int step = 1,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(field);

@@ -966,7 +966,7 @@ public static class VoxelChunkMesher
     public static SurfacePacket[] BuildCutSurfaceData(
         IVoxelFieldSource field,
         int layer,
-        int step = 4,
+        int step = 1,
         CancellationToken cancellationToken = default,
         long sourceVersion = 0,
         long baseVersion = 0,
