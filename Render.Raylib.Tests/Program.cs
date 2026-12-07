@@ -462,7 +462,7 @@ internal static class Program
 
                 return (
                     passed,
-                    $"sameRegion=32m^3 "
+                    $"sameRegion=32m^3 " +
                     $"1m samples={fineInput.TotalSamples} capture={fineCaptureMs:0.000}ms "
                     $"mesh={fineMeshMs:0.000}ms vertices={CountVertices(fineMeshes)} " +
                     $"triangles={CountTriangles(fineMeshes)} payload={finePayloadBytes / 1048576d:0.000}MiB " +

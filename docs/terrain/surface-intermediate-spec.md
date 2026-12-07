@@ -526,7 +526,7 @@ Mandatory correctness tests:
 - material boundaries and material-only updates;
 - empty page creation/removal;
 - cut plane with multiple disconnected regions and holes;
-- save migration from existing 10 cm data if the new spacing is approved;
+- explicit rejection of legacy 10 cm and 20 cm edited saves; a separate migration is required before those files can be loaded;
 - stale job rejection and failed GPU replacement.
 
 Mandatory performance measurements on the target PC:
